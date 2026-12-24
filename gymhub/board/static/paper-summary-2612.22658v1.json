@@ -1,0 +1,413 @@
+{
+  "version": "2612.22658v1",
+  "sha256": "0657f2a92525be26a61ddcb7df00ce766e2ecedfa3eca116d6318bf660154604",
+  "writer": "gpt-6-luna",
+  "reviewer": "gpt-6-luna",
+  "tree": [
+    {
+      "page": 1,
+      "top": 0.5732676767676768,
+      "left": 317.25,
+      "title": "Introduction",
+      "children": [],
+      "summary": "The introduction presents ScaleMore as a framework for learning object-centric motion priors from heterogeneous manipulation videos and transferring them to robot policies. Its three elements are a smooth, embodiment-agnostic latent representation grounded in 3D foundation-model features, action-free motion pretraining, and joint motion–action post-training; the authors report an empirical scaling trend and gains on simulated and real-world benchmarks."
+    },
+    {
+      "page": 2,
+      "top": 0.46647222222222223,
+      "left": 317.25,
+      "title": "Related Works",
+      "children": [],
+      "summary": "The related-work section contrasts vision-language-action policies, which the authors say lack explicit modeling of physical evolution, with world-action models that predict future states but may incur the cost of pixel generation. It positions ScaleMore among motion-centric and latent-motion approaches: rather than predict 2D flow, explicit 3D trajectories, full-frame transitions, or embodiment-specific movements, it targets manipulated-object dynamics in a smooth latent space for cross-domain learning."
+    },
+    {
+      "page": 3,
+      "top": 0.6141502525252525,
+      "left": 317.25,
+      "title": "ScaleMore",
+      "children": [
+        {
+          "page": 3,
+          "top": 0.7878257575757576,
+          "left": 317.25,
+          "title": "Spatiotemporal Object Motion Representation",
+          "children": [],
+          "summary": "The motion tokenizer combines temporally aligned features from a frozen 3D foundation model with cross-attention queries sampled from the manipulated object in the initial frame. An auxiliary decoder uses initial 3D point coordinates to reconstruct dense tracked trajectories from the latent motion, trained with an L1 loss; separating the K latent query points from the N decoding points is intended to make the representation encode a continuous, point-agnostic object-motion field. The trajectories are pseudo-ground truth from an off-the-shelf tracker, not raw-video annotations."
+        },
+        {
+          "page": 4,
+          "top": 0.5292272727272728,
+          "left": 317.25,
+          "title": "Scalable Motion Generation Pretraining",
+          "children": []
+        },
+        {
+          "page": 5,
+          "top": 0.49000126262626265,
+          "left": 58.5,
+          "title": "Joint Motion-Action Post-Training",
+          "children": []
+        },
+        {
+          "page": 5,
+          "top": 0.8337070707070707,
+          "left": 58.5,
+          "title": "Training and Inference Pipeline",
+          "children": [],
+          "summary": "Training is staged: the tokenizer encoder and decoder are first trained with trajectory reconstruction, after which the decoder is discarded and the encoder frozen. The motion expert is then pretrained on the cross-domain corpus with the vision-language backbone frozen; finally, the motion and action experts are jointly post-trained on action-labeled downstream data. At inference, both experts synchronously denoise future motion representations and robot actions from the current observation and instruction, but only actions are executed."
+        }
+      ],
+      "summary": "ScaleMore proceeds in three stages: train an encoder-decoder motion tokenizer, freeze its encoder to create motion targets for large-scale pretraining, and jointly post-train the motion expert with an action expert. The excerpt describes pretraining on over 548,600 trajectories from 14 human, robot, and simulation sources, then coupling motion and action experts through bidirectional attention and a joint flow-matching loss; the reported motion-loss scaling trend is referenced but not quantified here."
+    },
+    {
+      "page": 5,
+      "top": 0.26483207070707065,
+      "left": 317.25,
+      "title": "Experiments",
+      "children": [
+        {
+          "page": 5,
+          "top": 0.49603535353535355,
+          "left": 317.25,
+          "title": "Comparisons on Benchmarks",
+          "children": [
+            {
+              "page": 5,
+              "top": 0.5209280303030303,
+              "left": 317.25,
+              "title": "Evaluation on RoboTwin 2.0",
+              "children": [],
+              "summary": "RoboTwin 2.0 covers 50 bimanual manipulation tasks. The authors post-train on 50 demonstrations per task and evaluate over 100 trials per task in clean conditions; for out-of-domain testing, they deploy the same policy without further tuning across randomized environmental perturbations. ScaleMore reports 86.68% in-domain success and 61.24% out-of-domain, versus the strongest listed baselines of 84.40% and 46.00%, respectively; its average is 73.96%, compared with 61.65% for 4D-WAM."
+            },
+            {
+              "page": 6,
+              "top": 0.34226515151515147,
+              "left": 58.5,
+              "title": "Evaluation on LIBERO",
+              "children": []
+            },
+            {
+              "page": 6,
+              "top": 0.7004431818181818,
+              "left": 58.5,
+              "title": "Evaluation on RoboCasa24",
+              "children": [],
+              "summary": "RoboCasa24 comprises 24 kitchen manipulation tasks. Following the cited Cosmos Policy protocol, the authors post-train on 50 demonstrations per task and evaluate 50 trials per task across three seeds, totaling 3,600 trials. ScaleMore reports 70.7% success, compared with 67.1% for the strongest listed WAM baseline, Cosmos Policy, and 54.0% for the strongest listed VLA baseline, ABot-M0. The authors present this as a new state-of-the-art result on the benchmark."
+            }
+          ],
+          "summary": "Across RoboTwin 2.0, LIBERO/LIBERO-Plus, and RoboCasa24, ScaleMore reports success rates of 73.96% average, 90.0% out-of-domain, and 70.7%, respectively. On RoboTwin, it reaches 86.68% in-domain and 61.24% under randomized perturbations; on LIBERO it reaches 98.8% in-domain, while transfer to LIBERO-Plus is tested over 10,030 trials with environmental and instruction perturbations. These are benchmark results reported by the authors, using distinct training and evaluation protocols."
+        },
+        {
+          "page": 6,
+          "top": 0.5950681818181818,
+          "left": 317.25,
+          "title": "Evaluation on Real-world Tasks",
+          "children": []
+        },
+        {
+          "page": 7,
+          "top": 0.4261464646464646,
+          "left": 58.5,
+          "title": "Analysis of Motion Scaling and Robustness",
+          "children": [
+            {
+              "page": 7,
+              "top": 0.4478661616161616,
+              "left": 58.5,
+              "title": "Scaling Trend",
+              "children": [],
+              "summary": "To test scalability of the spatiotemporal motion representation, the authors vary both training compute and motion-expert parameter count. They report that minimum training loss decreases log-linearly as compute grows, and that the best-loss points across model capacities and compute budgets also follow a log-linear trend. The trend persists at the largest tested settings, which the authors take to suggest further scaling may help; due to resource constraints, their main experiments use the 2.8B version."
+            },
+            {
+              "page": 7,
+              "top": 0.7608232323232323,
+              "left": 58.5,
+              "title": "Motion Robustness",
+              "children": [],
+              "summary": "The authors compare trajectory reconstruction after adding Gaussian noise, scaled relative to each representation’s L₂ norm, to 500 object trajectories sampled from RoboTwin 2.0. At noise levels from 20% to 100%, the 1024-dimensional latent representation has errors of 13.21–13.55 mm and the 512-dimensional version 14.54–15.21 mm, while explicit 3D coordinates rise from 16.26 to 81.28 mm. They attribute the smaller latent-space errors to learned-basis smoothing, but this conclusion is based on the stated perturbation and reconstruction test."
+            },
+            {
+              "page": 8,
+              "top": 0.4690530303030303,
+              "left": 58.5,
+              "title": "Benefits from Motion to Action",
+              "children": []
+            }
+          ],
+          "summary": "The authors report log-linear decreases in motion-training loss as either compute or motion-expert capacity increases, with the trend continuing at the largest tested settings; resource limits led them to use the 2.8B model in the main experiments. In a controlled noise test on 500 RoboTwin object trajectories, latent motion representations reconstruct with lower error than explicit 3D coordinates, and the 1024-dimensional latent features outperform 512-dimensional features. The excerpt also describes more accurate placement in a qualitative comparison with π₀.₅ and says ablations support benefits for manipulation, without giving their numerical results here."
+        },
+        {
+          "page": 8,
+          "top": 0.6655492424242424,
+          "left": 58.5,
+          "title": "Ablation Study",
+          "children": []
+        }
+      ]
+    },
+    {
+      "page": 8,
+      "top": 0.6171199494949495,
+      "left": 317.25,
+      "title": "Conclusion",
+      "children": []
+    },
+    {
+      "page": 13,
+      "top": 0.1571237373737374,
+      "left": 58.5,
+      "title": "Network Architectures",
+      "children": [
+        {
+          "page": 13,
+          "top": 0.2300315656565656,
+          "left": 58.5,
+          "title": "Motion Tokenizer",
+          "children": [],
+          "summary": "The motion tokenizer combines a frozen 3D DVLT backbone, whose 768-dimensional patch features are taken after 12 recurrent steps, with a trainable six-block object-centric Transformer. It initializes queries from four sampled pixels within the initial object masks and aggregates spatiotemporal features using 3D rotary positional embeddings, producing four 1024-dimensional motion tokens per frame. During training, a two-block decoder uses the tokens and initial 3D point coordinates to reconstruct trajectories; the excerpt does not specify a separate inference-time decoding role."
+        },
+        {
+          "page": 13,
+          "top": 0.1571237373737374,
+          "left": 317.25,
+          "title": "Motion and Action Experts",
+          "children": [],
+          "summary": "The motion and action experts share a Transformer design but have separate parameters and hidden widths of 2816 and 1024. In a flow-matching framework, each conditions on timestep and the PaliGemma vision-language context to predict velocity fields for noisy motion tokens or noisy action chunks. During joint post-training and inference, bidirectional attention connects the experts across all 18 Transformer blocks, using shared temporal rotary embeddings and learned slot embeddings to distinguish the four motion slots."
+        }
+      ]
+    },
+    {
+      "page": 13,
+      "top": 0.41695454545454547,
+      "left": 317.25,
+      "title": "Pretraining Data Construction",
+      "children": [
+        {
+          "page": 13,
+          "top": 0.5281439393939394,
+          "left": 317.25,
+          "title": "Availability of Data Annotations",
+          "children": []
+        },
+        {
+          "page": 14,
+          "top": 0.694945707070707,
+          "left": 58.5,
+          "title": "Automatic Annotation Pipeline",
+          "children": []
+        }
+      ],
+      "summary": "The motion corpus combines 14 sources spanning human demonstrations, real-world robot trajectories, and simulation: 171.84 hours of human data, 110.26 hours of robot data, and 74.27 hours of simulated data, totaling 356.37 hours and 548,570 clips or episodes. For sources without geometric annotations, the authors describe grounding objects, segmenting dynamic intervals, and tracking 3D points using estimated depth and camera information. Filtered training windows contain 11 frames and corresponding 3D trajectories; some annotations are reused from prior releases, while others are generated by this pipeline."
+    },
+    {
+      "page": 15,
+      "top": 0.4533611111111111,
+      "left": 58.5,
+      "title": "Training of Motion Tokenizer",
+      "children": []
+    },
+    {
+      "page": 15,
+      "top": 0.7564179292929293,
+      "left": 58.5,
+      "title": "Pretraining of Motion Expert",
+      "children": []
+    },
+    {
+      "page": 15,
+      "top": 0.8005580808080809,
+      "left": 317.25,
+      "title": "Post-training&Evaluation on RoboTwin 2.0",
+      "children": [
+        {
+          "page": 16,
+          "top": 0.45754545454545453,
+          "left": 58.5,
+          "title": "Benchmark and Evaluation Setup",
+          "children": [],
+          "summary": "RoboTwin 2.0 comprises 50 bimanual manipulation tasks; the evaluation policy is trained on 50 clean demonstrations per task, or 2,500 total. It receives a head-camera image, two wrist-camera images, robot state, and a language instruction. Evaluation runs 100 trials per task in the standard clean setting and in randomized environmental perturbations without further tuning, for 10,000 trials total, using official task-specific step limits."
+        },
+        {
+          "page": 16,
+          "top": 0.6627398989898989,
+          "left": 58.5,
+          "title": "Training Details",
+          "children": [],
+          "summary": "For post-training, the motion expert is initialized from its pretrained checkpoint, while the VLM and action expert are initialized from π₀.₅; a frozen tokenizer supplies motion targets from head-camera views. Actions use 14 dimensions: six joint offsets relative to each chunk’s initial joint positions and one absolute gripper command per arm, with state and action dimensions normalized using their first and 99th percentiles. The VLM, motion expert, and action expert are jointly optimized with motion-loss weight 0.1; at inference, the policy predicts 50-step action chunks, executes 20 steps, then replans."
+        },
+        {
+          "page": 16,
+          "top": 0.38101515151515153,
+          "left": 317.25,
+          "title": "Detailed Results",
+          "children": [],
+          "summary": "In the reported RoboTwin 2.0 comparison, motion pretraining raises overall out-of-domain success from 55.96% to 61.24%. The authors report task-level gains of up to 22 percentage points for opening a microwave, 19 for placing a shoe, 18 for hammering, and 17 for lifting a pot. They interpret gains across rotation, transport, and tool-use tasks as evidence that pretrained motion priors aid generalization to environmental changes."
+        },
+        {
+          "page": 16,
+          "top": 0.5544760101010101,
+          "left": 317.25,
+          "title": "Full-Data Training and Evaluation",
+          "children": [],
+          "summary": "In an additional RoboTwin 2.0 experiment, the authors train on 50 clean and 500 randomized demonstrations per task, totaling 27,500 demonstrations across 50 tasks, for 90,000 updates with a peak learning rate of 5 × 10⁻⁵. They report Clean and Random success rates and their arithmetic mean; compared with π₀.₅, ScaleMore improves average success from 79.75% to 91.10% and Random success from 76.76% to 90.84%. The excerpt provides no per-task results for this full-data comparison."
+        }
+      ]
+    },
+    {
+      "page": 16,
+      "top": 0.8071085858585859,
+      "left": 317.25,
+      "title": "Post-training&Evaluation on LIBERO",
+      "children": [
+        {
+          "page": 17,
+          "top": 0.755824494949495,
+          "left": 58.5,
+          "title": "Benchmark and Evaluation Setup",
+          "children": [],
+          "summary": "LIBERO comprises four suites—Spatial, Object, Goal, and Long—with ten tasks each. Following OpenVLA, the authors pool 1,693 filtered demonstrations to post-train a single policy that receives external- and wrist-camera images, robot state, and a language instruction. In-domain evaluation uses the default environment and 50 trials per task, totaling 2,000 trials. The same policy is evaluated without further tuning on LIBERO-Plus (10,030 perturbation trials) and LIBERO-PRO (8,000 trials across four perturbation categories)."
+        },
+        {
+          "page": 17,
+          "top": 0.6532954545454547,
+          "left": 317.25,
+          "title": "Training Details",
+          "children": [],
+          "summary": "Training uses a frozen motion tokenizer to precompute motion targets from each demonstration’s external-camera view. Actions use LIBERO’s seven-dimensional representation: end-effector translation increments, axis-angle rotation increments, and a gripper command; states and actions are normalized per dimension using the first and 99th percentiles. The policy predicts 10-step action chunks and executes each full chunk before replanning. The excerpt also reports ScaleMore’s 98.8% in-domain average success, with 100.0% on Object and 97.2% on Long."
+        },
+        {
+          "page": 18,
+          "top": 0.3578762626262626,
+          "left": 58.5,
+          "title": "Detailed Results",
+          "children": [
+            {
+              "page": 18,
+              "top": 0.3769659090909091,
+              "left": 58.5,
+              "title": "In-domain Evaluation on LIBERO",
+              "children": [],
+              "summary": "On the four in-domain LIBERO suites, ScaleMore achieves 98.8% average success, compared with 96.9% for π0.5. The largest difference is on Long tasks: 97.2% versus 92.4%. The authors suggest that motion priors particularly benefit long-horizon tasks; the excerpt reports success rates but does not establish that mechanism causally."
+            },
+            {
+              "page": 18,
+              "top": 0.5058573232323232,
+              "left": 58.5,
+              "title": "Out-of-domain Evaluation on LIBERO-Plus",
+              "children": []
+            },
+            {
+              "page": 18,
+              "top": 0.6624368686868687,
+              "left": 58.5,
+              "title": "Out-of-domain Evaluation on LIBERO-PRO",
+              "children": [],
+              "summary": "On LIBERO-PRO, ScaleMore’s average success is 60.05%, compared with 53.31% for π0.5. The largest reported gain is under Task perturbations: 26.25% success and a 25.50-percentage-point improvement; Position perturbations reach 30.70%, up 9.95 points. The authors suggest these results indicate better generalization to changed task requirements and object placements."
+            }
+          ],
+          "summary": "ScaleMore reaches 98.8% average in-domain success on LIBERO, compared with 96.9% for π0.5; its largest suite-level gain is on Long, rising from 92.4% to 97.2%. Without further tuning, it achieves 90.0% on LIBERO-Plus versus 84.4% for π0.5, with the largest reported gains under robot initial-state and camera perturbations. On LIBERO-PRO, the average rises from 53.31% to 60.05%, including a 25.50-point gain under Task perturbations. The authors suggest motion priors support long-horizon performance and robustness, but these comparisons do not establish the cause of the gains."
+        }
+      ],
+      "summary": "LIBERO evaluation uses one policy post-trained on 1,693 filtered demonstrations from four suites, with in-domain testing over 2,000 trials and out-of-domain testing on LIBERO-Plus and LIBERO-PRO without further tuning. The reported results show ScaleMore at 98.8% average in-domain success, versus 96.9% for π0.5; out-of-domain success is 90.0% on LIBERO-Plus and 60.05% on LIBERO-PRO, compared with 84.4% and 53.31%, respectively. The authors interpret these gains as evidence that motion priors improve performance and generalization."
+    },
+    {
+      "page": 18,
+      "top": 0.8240479797979797,
+      "left": 58.5,
+      "title": "Post-training&Evaluation on RoboCasa24",
+      "children": [
+        {
+          "page": 18,
+          "top": 0.09090909090909091,
+          "left": 317.25,
+          "title": "Benchmark and Evaluation Setup",
+          "children": [],
+          "summary": "RoboCasa24 comprises 24 kitchen-manipulation tasks involving articulated objects, appliances, and object rearrangement. Following Cosmos Policy, the authors pool 50 demonstrations per task to post-train one policy on 1,200 demonstrations; its inputs are two external-camera images, a wrist-camera image, robot state, and a language instruction. Evaluation uses 50 trials per task for each of three random seeds, totaling 3,600 trials, with success rates aggregated across seeds."
+        },
+        {
+          "page": 18,
+          "top": 0.28904797979797986,
+          "left": 317.25,
+          "title": "Training Details",
+          "children": []
+        },
+        {
+          "page": 18,
+          "top": 0.5535227272727272,
+          "left": 317.25,
+          "title": "Detailed Results",
+          "children": []
+        }
+      ]
+    },
+    {
+      "page": 18,
+      "top": 0.6971742424242424,
+      "left": 317.25,
+      "title": "Post-training&Evaluation on Real Tasks",
+      "children": [
+        {
+          "page": 18,
+          "top": 0.7829621212121212,
+          "left": 317.25,
+          "title": "Task and Evaluation Setup",
+          "children": []
+        },
+        {
+          "page": 19,
+          "top": 0.531314393939394,
+          "left": 317.25,
+          "title": "Training Details",
+          "children": [],
+          "summary": "For each real-world task, the motion expert is initialized from a pretrained checkpoint, while the VLM and action expert are initialized from π0.5. A frozen motion tokenizer precomputes motion targets from head-camera views; 29-dimensional actions encode torso and end-effector poses plus two absolute gripper commands, with pose targets relative to each chunk’s initial poses. States and actions are normalized per dimension using the task training data’s first and 99th percentiles. The jointly optimized policy predicts 50-step chunks and executes 20 steps before replanning."
+        },
+        {
+          "page": 19,
+          "top": 0.803590909090909,
+          "left": 317.25,
+          "title": "Detailed Results",
+          "children": []
+        }
+      ]
+    },
+    {
+      "page": 20,
+      "top": 0.42647348484848485,
+      "left": 58.5,
+      "title": "Additional Analyses",
+      "children": [
+        {
+          "page": 20,
+          "top": 0.544419191919192,
+          "left": 58.5,
+          "title": "Details of Scaling Analysis",
+          "children": []
+        },
+        {
+          "page": 20,
+          "top": 0.2601742424242424,
+          "left": 317.25,
+          "title": "Motion Prediction Quality",
+          "children": [],
+          "summary": "On RoboTwin 2.0 out-of-domain evaluation after 50,000 updates, increasing the motion expert from 0.4B to 2.8B parameters lowers trajectory ADE and FDE by 15.2% and 21.9%; the 5.8B model performs worse, so 2.8B is selected as the default. Against the compared methods, the authors report that this model has the lowest errors on EgoDex and RoboTwin 2.0, including after baseline fine-tuning on RoboTwin; its respective ADE/FDE reductions are 21.1%/25.2% and 20.0%/25.9%. Errors are Euclidean distances in meters, averaged over evaluated object points and prediction steps for ADE, or at the final step for FDE."
+        },
+        {
+          "page": 22,
+          "top": 0.09090909090909091,
+          "left": 58.5,
+          "title": "Inference Efficiency",
+          "children": []
+        }
+      ],
+      "summary": "In the reported scaling experiments, motion-pretraining loss continues to decrease with model size and compute without observed saturation through the tested 5.8B scale. However, on RoboTwin 2.0 out-of-domain trajectory prediction after 50,000 updates, the 2.8B expert performs best among five tested sizes: ADE 0.0745 m and FDE 0.1153 m; scaling to 5.8B raises both errors. The 2.8B model also reports lower ADE/FDE than the listed comparison methods on EgoDex and RoboTwin 2.0, though EgoDex is in the learned models’ pretraining corpora. On one NVIDIA A800 at batch size 1, its mean latency for a 50-step chunk is 210.8 ms over 100 warmed runs, versus 86.7 ms for π0.5."
+    },
+    {
+      "page": 22,
+      "top": 0.39016035353535355,
+      "left": 58.5,
+      "title": "More Ablation Studies",
+      "children": [],
+      "summary": "In RoboTwin 2.0 out-of-domain success-rate ablations, motion pretraining raises success from 55.96% to 61.24% with latent motion, a 5.28-point gain, while explicit-coordinate prediction gains 1.20 points, from 54.04% to 55.24%. An expanded π0.5 action expert with a parameter count comparable to the combined experts reaches 49.56%, which the authors interpret as evidence that the benefits are not explained by capacity alone. The default motion-loss weight λ=0.1 achieves the highest tested rate; λ=0.05 gives 60.74%, while λ=0.5 and 1.0 yield 58.80% and 58.88%."
+    }
+  ]
+}

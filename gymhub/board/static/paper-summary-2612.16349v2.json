@@ -1,0 +1,265 @@
+{
+  "version": "2612.16349v2",
+  "sha256": "454f88c09aeb49375a411815807d68913591d9ac8684b876e9d9613c3abe6ece",
+  "writer": "gpt-6-luna",
+  "reviewer": "gpt-6-luna",
+  "tree": [
+    {
+      "page": 1,
+      "top": 0.7694772727272726,
+      "left": 317.25,
+      "title": "Introduction",
+      "children": [],
+      "summary": "The introduction identifies a key limitation of sparse video attention: discarding unselected blocks removes their attention mass, and renormalizing the remaining blocks can distort details. The authors propose representing attention as regional mass plus an intra-region distribution, then reconstructing unselected regions using calibrated spatial templates. They report that Frame Attention, using about 10% exact attention, improves similarity and VBench results over the compared sparse methods and runs 5.3× faster than FlashAttention and 1.7× faster end to end in their evaluations."
+    },
+    {
+      "page": 2,
+      "top": 0.46948484848484845,
+      "left": 317.25,
+      "title": "Related Work",
+      "children": [],
+      "summary": "Prior sparse video-attention methods select blocks using spatial, temporal, or content-based patterns, but commonly discard unselected regions and renormalize over those retained. Hybrid approaches instead approximate omitted contributions using mechanisms such as linear attention, low-rank representations, or pooled proxies. The authors position Frame Attention as distinct: it estimates frame-level attention masses and uses offline-calibrated intra-frame distributions to preserve spatial structure in the attention that is not computed exactly."
+    },
+    {
+      "page": 3,
+      "top": 0.14602525252525259,
+      "left": 58.5,
+      "title": "Preliminaries and Motivation",
+      "children": [
+        {
+          "page": 3,
+          "top": 0.17249747474747482,
+          "left": 58.5,
+          "title": "Tiled Computation and Online Softmax",
+          "children": [],
+          "summary": "FlashAttention computes exact softmax attention without materializing the full attention matrix by processing key tiles and merging their partial outputs with online softmax statistics. For each region, its locally normalized output is weighted according to the region’s log-sum-exp relative to the accumulated normalization. Combining all regions this way reproduces dense attention exactly; skipping regions instead changes the normalization to cover only retained keys."
+        },
+        {
+          "page": 3,
+          "top": 0.503989898989899,
+          "left": 58.5,
+          "title": "Region-wise Attention Approximation",
+          "children": []
+        }
+      ],
+      "summary": "The section formulates attention over disjoint key regions: each region contributes a locally normalized output, weighted by its share of the global softmax normalization. Hard sparse methods omit unselected regions, so their attention-map error is 2(1−α), where α is the dense attention mass on selected regions; in Wan, selected blocks cover only about two thirds of attention. SLA adds a separately normalized linear-attention branch for some omitted regions, but may skip others. The authors argue neither approach uses video’s within-frame spatial structure."
+    },
+    {
+      "page": 3,
+      "top": 0.786530303030303,
+      "left": 317.25,
+      "title": "Frame Attention",
+      "children": [
+        {
+          "page": 3,
+          "top": 0.8140492424242424,
+          "left": 317.25,
+          "title": "Shared Frame Patterns",
+          "children": [],
+          "summary": "The authors observe that, in pretrained Wan, a query’s normalized spatial attention within a key frame follows a similar pattern across frames, while patterns differ by head and generalize across inputs. A template calibrated on other inputs reduces average conditional KL divergence by 66.3% relative to a uniform pattern; calibrating separately for each denoising step adds little benefit. The shared template is an approximation, not an exact account of frame-specific variation. It also enables reuse: template-weighted value summaries for each key frame can serve queries from all frames."
+        },
+        {
+          "page": 4,
+          "top": 0.3659520202020202,
+          "left": 317.25,
+          "title": "Selective Exact Computation and Aggregation",
+          "children": [],
+          "summary": "Frame Attention estimates block importance from mean-pooled queries and keys, selects the top-k regions, and computes exact attention over their union. It reserves some selection budget for the first latent frame in heads with attention sinks. For unselected blocks, it restricts and renormalizes the calibrated spatial template, computes a template-weighted value summary, and weights summaries using estimated masses: routing scores give frame-level masses, while template weights allocate mass across blocks. A learned gate conditioned on the query hidden state mixes the normalized exact and reconstructed outputs."
+        },
+        {
+          "page": 5,
+          "top": 0.42812878787878783,
+          "left": 317.25,
+          "title": "Efficient Implementation",
+          "children": [],
+          "summary": "Both attention branches are implemented as hardware-efficient Triton kernels. The exact branch uses block-sparse scheduling with online softmax over selected support; the template branch computes each summary once per attention call and reuses it across query frames. Forward and backward kernel details are deferred to Appendix C."
+        },
+        {
+          "page": 5,
+          "top": 0.5510202020202021,
+          "left": 317.25,
+          "title": "Approximation and Computational Analysis",
+          "children": [],
+          "summary": "For a query whose selected regions contain attention mass α, hard sparsification has L1 error 2(1−α), while reconstructing unselected regions with templates has error Σ_{r∉Ω} π_r d_r, bounded above by 2(1−α) when masses are exact. In the reported Wan setting, selected blocks cover 67% of attention on average at a 10% budget; in the separate 540-query analysis they cover 44%. With estimated masses, per-head templates produce lower attention-map error than dropping, a linear kernel, or block means on Wan, LTX, and H3. The template branch costs O(FM²d), versus O(F²M²d) for dense attention, because each key-frame summary is reused across query frames."
+        }
+      ]
+    },
+    {
+      "page": 7,
+      "top": 0.5098295454545455,
+      "left": 58.5,
+      "title": "Experiments",
+      "children": [
+        {
+          "page": 7,
+          "top": 0.5374608585858586,
+          "left": 58.5,
+          "title": "Experimental Setup",
+          "children": [],
+          "summary": "The evaluation covers text-to-video generation with Wan2.1-1.3B and LTX-Video, plus 33B MiniMax-H3, comparing trainable sparse methods SLA, VMoBA, and VSA at roughly a 10% exact-attention budget. Each model also has a dense-attention baseline fine-tuned under the same adaptation setting. Similarity is measured against that dense reference using PSNR, SSIM, LPIPS, and a reference-guided GPT-6.1-sol score on 100 EvalCrafter prompts with matched seeds; VBench and VideoScore2 assess generation quality and related dimensions."
+        },
+        {
+          "page": 7,
+          "top": 0.5212765151515152,
+          "left": 317.25,
+          "title": "Generation Quality",
+          "children": [],
+          "summary": "On Wan2.1-1.3B and LTX-Video, the authors report that Frame Attention is the closest sparse method to the fine-tuned dense reference by PSNR, SSIM, LPIPS, and GPT-6.1-sol ratings; its judge scores are 5.69 and 5.60, respectively. They also report the highest VBench scores among sparse methods on both backbones, 84.94% for Wan and 81.69% for LTX-Video, without sacrificing generation quality. VideoScore2 results vary by dimension: Frame Attention leads on visual quality and text alignment for Wan and on overall score for LTX-Video."
+        },
+        {
+          "page": 8,
+          "top": 0.35795580808080807,
+          "left": 58.5,
+          "title": "Scaling to MiniMax-H3",
+          "children": []
+        },
+        {
+          "page": 8,
+          "top": 0.6195075757575758,
+          "left": 58.5,
+          "title": "Efficiency",
+          "children": [],
+          "summary": "On one H100 with a 9.4% exact-attention budget, Frame Attention is reported to outperform SLA and VMoBA in inference and training. At 32K tokens it is 5.3× faster than FlashAttention-2 in inference and 4.0× in training; at 128K, the respective speedups are 9.8× and 4.7×. End-to-end Wan2.1-1.3B generation of an 81-frame 480p video takes 56.7 seconds, a reported 1.74× speedup over dense attention and 8% faster than SLA, with 10.3 seconds spent on VAE decoding. The authors also report preserved relative quality at up to 95% sparsity and compact offset-based template storage with a 84.93% overall VBench score."
+        },
+        {
+          "page": 8,
+          "top": 0.309770202020202,
+          "left": 317.25,
+          "title": "Design Analysis",
+          "children": [],
+          "summary": "In retrained Wan ablations at the same setting and exact-attention budget, replacing per-head spatial templates with a uniform pattern lowers the overall score from 84.94% to 83.94%; sharing a template across heads lowers it to 83.80%, with the largest declines in semantic score. The authors interpret this as evidence that head-specific patterns help reconstruct unselected attention, consistent with the attention-map error results. Removing sink-aware routing or adding neighboring frames yields scores of 84.92% and 84.90%, close to the full model, so the main comparisons use sink-aware routing alone."
+        }
+      ],
+      "summary": "The experiments compare Frame Attention with SLA, VMoBA, and VSA on Wan2.1-1.3B and LTX-Video, and with SLA and VMoBA on 33B MiniMax-H3, using about a 10% exact-attention budget and a dense model fine-tuned under the same adaptation setting as reference. On 100 EvalCrafter prompts, the authors report that Frame Attention is closest to the dense reference on both smaller backbones and leads the sparse methods on several generation-quality measures; results also favor it at 33B. On one H100, it is 5.3× faster in inference and 4.0× in training than FlashAttention-2 at 32K tokens, and generates an 81-frame 480p Wan video in 56.7 seconds. These are reported experimental outcomes, not guarantees beyond the tested models and settings."
+    },
+    {
+      "page": 8,
+      "top": 0.692895202020202,
+      "left": 317.25,
+      "title": "Conclusion",
+      "children": [],
+      "summary": "Frame Attention reconstructs attention outside selected sparse blocks rather than discarding it, using calibrated templates based on recurring intra-frame spatial patterns. The authors report that on Wan and LTX-Video it produces outputs closest to dense attention and the highest overall VBench scores among the sparse methods, while running 5.3× faster than FlashAttention; they also report effectiveness on the 33B-parameter MiniMax-H3. These are reported experimental findings, not guarantees across other models or settings."
+    },
+    {
+      "page": 11,
+      "top": 0.1571237373737374,
+      "left": 58.5,
+      "title": "Training and Evaluation Settings",
+      "children": [],
+      "summary": "The authors fine-tune Wan2.1-1.3B, LTX-Video, and MiniMax-H3 for 4K, 5K, and 1K steps, respectively, using AdamW at a learning rate of 5 × 10⁻⁵, global batch size 32, and LoRA rank 256 with α = 512. Sparse methods use approximately 10% of keys for exact attention; Frame Attention uses 64-token query blocks and spatial key blocks of about 64 tokens, with templates calibrated offline and held fixed during adaptation and inference. Evaluation uses matched prompts and seeds against each backbone’s adapted Dense model, including 352 VBench videos and 100 prompts for similarity metrics; the learned-judge score is based on sampled frames and should not be read as a measure of continuous motion quality."
+    },
+    {
+      "page": 11,
+      "top": 0.7480732323232322,
+      "left": 317.25,
+      "title": "Additional Experimental Results",
+      "children": [
+        {
+          "page": 11,
+          "top": 0.7732638888888889,
+          "left": 317.25,
+          "title": "Generation Quality",
+          "children": []
+        },
+        {
+          "page": 12,
+          "top": 0.2263093434343434,
+          "left": 58.5,
+          "title": "Inference Ablations",
+          "children": []
+        },
+        {
+          "page": 12,
+          "top": 0.5098194444444444,
+          "left": 58.5,
+          "title": "Template Approximation",
+          "children": [],
+          "summary": "Across selected layers, heads, query frames, and denoising timesteps, the per-head spatial template has the lowest L1 attention-map error among the tested alternatives, including shared-head and relative-offset templates, block means, and linear or Gaussian kernels. The sampled blocks cover 44%, 53%, and 48% of attention in Wan, LTX-Video, and MiniMax-H3, respectively, below Wan’s 67% average across all layers and heads, so omitted attention is more costly in these sampled settings. Calibrating at each timestep reduces reconstruction error by at most 3.5%; for Wan, using separate templates for all 50 steps changes overall VBench by only 0.08 despite requiring 50 times the storage."
+        },
+        {
+          "page": 12,
+          "top": 0.19070580808080806,
+          "left": 317.25,
+          "title": "Cross-Resolution Transfer",
+          "children": []
+        }
+      ],
+      "summary": "The additional experiments report that Frame Attention has the highest mean across eight VBench dimensions among sparse methods on both Wan and LTX-Video, and compare it with a reproduction of SLA2 under matched Wan training and exact-attention budgets. In inference ablations on Wan, tail compensation improves overall VBench performance, while exact attention is particularly important for semantic alignment; these tests disable branches in the same trained model rather than comparing separately trained alternatives. Template analyses find the per-head template has the lowest attention-map error among tested variants, and per-step recalibration yields at most a 3.5% error reduction; using 50 timestep-specific template sets changes overall VBench by only 0.08."
+    },
+    {
+      "page": 12,
+      "top": 0.7381805555555556,
+      "left": 317.25,
+      "title": "Implementation Details",
+      "children": [],
+      "summary": "The exact branch is implemented as a Triton block-sparse kernel: compact indices route each query block to selected key blocks, which are read from their original buffers, and an online softmax jointly normalizes attention over the selected support without materializing the attention matrix. The template branch computes value summaries once per attention call and reuses them across query frames; routing uses binary search and prefix sums rather than sorting each score row. Templates can be stored as 2D relative-offset distributions with O(M) entries per head; the authors report 8.4 MiB for Wan2.1 at 480p, 5.1 MiB for LTX-Video, and 36.3 MiB for MiniMax-H3 in FP32, with about half the storage in BF16."
+    },
+    {
+      "page": 14,
+      "top": 0.742030303030303,
+      "left": 58.5,
+      "title": "Theoretical Analysis",
+      "children": [
+        {
+          "page": 14,
+          "top": 0.771385101010101,
+          "left": 58.5,
+          "title": "Tiled Attention with Online Softmax",
+          "children": []
+        },
+        {
+          "page": 14,
+          "top": 0.6150328282828282,
+          "left": 317.25,
+          "title": "Dropping and Reconstructing Unselected Attention",
+          "children": []
+        },
+        {
+          "page": 15,
+          "top": 0.6274621212121212,
+          "left": 58.5,
+          "title": "Optimal Shared Spatial Pattern",
+          "children": [],
+          "summary": "For a fixed query position, the authors consider a normalized shared template S for spatial distributions within key frames and minimize the attention-mass-weighted conditional KL divergence. They decompose this objective into mutual information between frame identity and spatial position plus KL divergence from the spatial marginal m to S, so the optimum is S=m and the irreducible residual is that mutual information. Across calibration contexts, the same result holds for the appropriately weighted mean marginal; it does not imply that this template matches each input marginal or minimizes L1 error."
+        },
+        {
+          "page": 15,
+          "top": 0.7345795454545455,
+          "left": 317.25,
+          "title": "Effect of Estimated Region Weights",
+          "children": []
+        }
+      ]
+    },
+    {
+      "page": 16,
+      "top": 0.8224595959595961,
+      "left": 58.5,
+      "title": "Extended Related Work",
+      "children": [
+        {
+          "page": 16,
+          "top": 0.846334595959596,
+          "left": 58.5,
+          "title": "Video Diffusion Transformers",
+          "children": [],
+          "summary": "Video diffusion transformers represent videos as sequences of latent spatiotemporal tokens; cited systems include Latte, CogVideoX, HunyuanVideo, and Wan. Full 3D attention lets each token attend across all spatiotemporal positions, unlike factorized spatial and temporal attention, but its quadratic cost in token count is a major obstacle to longer videos and higher resolutions."
+        },
+        {
+          "page": 16,
+          "top": 0.23854292929292936,
+          "left": 317.25,
+          "title": "Efficient Attention for Video Generation",
+          "children": []
+        },
+        {
+          "page": 16,
+          "top": 0.8171780303030304,
+          "left": 317.25,
+          "title": "Structure-Aware Spatiotemporal Attention",
+          "children": []
+        }
+      ]
+    }
+  ]
+}

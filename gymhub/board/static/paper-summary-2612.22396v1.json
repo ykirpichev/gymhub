@@ -1,0 +1,207 @@
+{
+  "version": "2612.22396v1",
+  "sha256": "63993d6f4bbf0d5e2949a9f1ba25ebf224960b3f6bca9d14a6384708079a7e43",
+  "writer": "gpt-6-luna",
+  "reviewer": "gpt-6-luna",
+  "tree": [
+    {
+      "page": 3,
+      "top": 0.15592060720521686,
+      "left": 70.866,
+      "title": "Introduction",
+      "children": [],
+      "summary": "The report defines video-generation intelligence operationally as physical consistency and causal faithfulness: dynamics should obey applicable constraints, and consequences should follow instructions and interventions in the correct order. It presents two complementary approaches: HiDream-O1-Video learns audiovisual event coherence through planning, joint generation, and reward alignment, while HiDream-A1 uses executable, programmable worlds with retained state and semantic-conditioned rendering. The authors report API World Bench scores of 62.4 and 82.7, respectively, across a benchmark of 38 task families and 1,064 episodes; these results support their framework but do not establish a universal intelligence scale."
+    },
+    {
+      "page": 5,
+      "top": 0.5719892147430187,
+      "left": 70.866,
+      "title": "Physical and Causal Intelligence in Video Generation",
+      "children": [
+        {
+          "page": 5,
+          "top": 0.6126691135421491,
+          "left": 70.866,
+          "title": "A Shared Physical–Causal Objective",
+          "children": [],
+          "summary": "The proposed objective requires generated video to satisfy the instructed physical constraints, preserve causal prerequisites and temporal order, and maintain consequences across later observations and instructions. Counterfactual physics is defined as fidelity to the configured mechanism: if gravity or another mechanism changes, the rollout should change accordingly rather than reproduce familiar dynamics. The excerpt cautions that plausible appearance alone cannot establish correct intervention response or persistent consequences."
+        },
+        {
+          "page": 5,
+          "top": 0.7598890591407428,
+          "left": 70.866,
+          "title": "Native Omnimodal Coherence",
+          "children": [],
+          "summary": "For HiDream-O1-Video, an explanatory factorization separates production of a structured event plan and duration from joint generation of video and audio conditioned on that plan, duration, and context. The plan organizes entities, actions, timing, viewpoints, and sound; realization is expected to keep motion, causal dependencies, and audible events compatible. The authors clarify that this equation summarizes planning and realization, and does not imply an undisclosed planning head or training loss."
+        },
+        {
+          "page": 6,
+          "top": 0.4692477639596622,
+          "left": 70.866,
+          "title": "Executable and Interactive World Grounding",
+          "children": [],
+          "summary": "At each interaction, HiDream-A1’s coding agent maps the instruction and retained world state to an executable program, whose execution—including API-mediated edits and configured physical or behavioral evolution—produces the next world state. A semantic rollout of evolving scene and camera states guides video generation alongside retrieved object and background references and a rendering prompt. Entity-grounded memory supports appearance continuity, while retained engine state preserves consequences for the next instruction; the renderer must still depict execution faithfully."
+        }
+      ],
+      "summary": "The shared objective is to generate video whose dynamics satisfy specified physical constraints, whose actions preserve causal prerequisites and temporal order, and whose consequences remain consistent under later observations and instructions. Counterfactual correctness is defined relative to the configured world: changing gravity or another mechanism should change the resulting rollout, rather than defaulting to familiar everyday physics. The excerpt frames this as an objective, not as a reported empirical result."
+    },
+    {
+      "page": 6,
+      "top": 0.8678509068880733,
+      "left": 70.866,
+      "title": "HiDream-O1-Video: Native Modeling for Physical and Causal Coherence",
+      "children": [
+        {
+          "page": 7,
+          "top": 0.8609450165698607,
+          "left": 70.866,
+          "title": "Structure-Level Binding: Orchestrating Physical Interactions and Causal Event Structure",
+          "children": [],
+          "summary": "HiDream-O1-Video converts informal requests into a structured plan covering duration, scene and visual content, first-frame constraints, characters and actions, framing and camera movement, dialogue, and background sound. This orchestration is intended to resolve causal prerequisites and temporal order before synthesis, but is explicitly not an executable physical simulation. Duration is planned within the 5–20-second output range to fit event progression; the example specifies a throw, catch with the other hand, and a two-second stationary hold."
+        },
+        {
+          "page": 8,
+          "top": 0.5593141621827079,
+          "left": 70.866,
+          "title": "Distribution-Level Binding: Synchronized Audiovisual Supervision",
+          "children": []
+        },
+        {
+          "page": 9,
+          "top": 0.1834146978821461,
+          "left": 70.866,
+          "title": "Preference-Level Binding: Multimodal Reward Alignment",
+          "children": [],
+          "summary": "HiDream-O1-Video applies diffusion reinforcement learning during post-training with a multimodal reward model that evaluates visual quality, semantics, motion, physical plausibility, and sound together. The authors argue that joint event-level rewards can favor audiovisual sequences whose details and causal relationships are coherent; they describe this as a design objective, not evidence that every generated event is physically reliable."
+        },
+        {
+          "page": 9,
+          "top": 0.5683533478245376,
+          "left": 70.866,
+          "title": "From Learned Causal Binding to Agentic World Interaction",
+          "children": [],
+          "summary": "The authors describe HiDream-O1-Video’s causal binding as operating through event orchestration, synchronized native audiovisual modeling, and multimodal reward alignment, and say released demonstrations provide evidence of learned behaviors. They explicitly leave broader physical and counterfactual reliability for controlled evaluation. HiDream-A1 extends the approach by turning instructions into executable world operations with persistent state and memory, enabling repeated interaction rather than appearance generation alone."
+        }
+      ],
+      "summary": "HiDream-O1-Video is described as accepting text, image, and video inputs and generating 1080p sequences with content-adaptive durations of 5–20 seconds. Its proposed multi-level causal binding combines pre-generation event orchestration, native text–video–audio generation under synchronized supervision, and diffusion reinforcement learning with multimodal rewards. The authors say this design targets physical regularities and coherent audiovisual consequences, while noting that demonstrations do not settle broader physical or counterfactual reliability, which requires controlled evaluation."
+    },
+    {
+      "page": 9,
+      "top": 0.8514604045659172,
+      "left": 70.866,
+      "title": "HiDream-A1 (HiDream-API-World): Agentic, Programmable, and Interactive World Modeling",
+      "children": [
+        {
+          "page": 10,
+          "top": 0.8781123424675433,
+          "left": 70.866,
+          "title": "Agent-Driven Virtual-World Simulation",
+          "children": [],
+          "summary": "HiDream-A1’s coding agent converts an instruction and optional reference image into an executable program that initializes a virtual-engine world with geometry, entities, physical properties, internal states, and behavior scripts. Persistent entity IDs let subsequent instructions edit and evolve the retained world rather than reconstructing it from each image. Camera movement changes observation, not simulation: off-camera entities continue under configured dynamics, including rules altered for counterfactual requests."
+        },
+        {
+          "page": 12,
+          "top": 0.13850859375927976,
+          "left": 70.866,
+          "title": "Semantic-Guided World Rendering",
+          "children": [],
+          "summary": "HiDream-A1 uses the engine to determine world evolution and supplies sampled, camera-projected semantic rollouts to a pretrained reference-conditioned video diffusion model. A semantic ControlNet branch guides spatial and temporal structure, while object and background references guide appearance and text prompts specify realization and correspondence; semantic labels are category-level, not instance IDs. The authors train only ControlNet parameters on about 200,000 semantic-to-real pairs, using 124-frame, 832 × 480 clips and a learning rate of 1 × 10⁻⁵. Rendering must still depict the executed events correctly."
+        },
+        {
+          "page": 13,
+          "top": 0.20288398721923298,
+          "left": 70.866,
+          "title": "World Memory across Interaction Rounds",
+          "children": [],
+          "summary": "World Memory complements authoritative engine state by retaining selected generated appearances linked to persistent entity IDs and historical camera views. Object references are compatibility-filtered and capped at four per entity; background references are retrieved using overlap with upcoming camera views, recency, and redundancy reduction. This memory is intended to preserve recognizable appearance across interaction rounds without freezing instructed changes or replacing executable state, and the first round has no historical references."
+        },
+        {
+          "page": 14,
+          "top": 0.5026523655109337,
+          "left": 70.866,
+          "title": "API World Bench",
+          "children": [],
+          "summary": "API World Bench evaluates instruction-driven world evolution across 38 task families and 1,064 episodes, covering seven categories: spatial understanding, temporal control, physical factuality, causal reasoning, planning, cross-view consistency, and counterfactual prediction. Its controlled variants, process-level checks, and observable outcomes test more than final-frame plausibility, including parameter-dependent dynamics. Scores combine semantic checks and task-specific measurements with tolerances, then average episodes within families, families within categories, and weight categories equally. The benchmark enables behavioral comparisons but does not imply identical system architectures or resources."
+        }
+      ],
+      "summary": "HiDream-A1 builds an executable virtual world from an instruction and, when available, a reference first frame; a coding agent configures geometry, entities, physical properties, and behavior in an engine such as Godot. The engine governs world evolution, while a generative video model renders semantic rollouts with learned appearance. Persistent world state and visual memory support later interactions, but correct simulation does not guarantee that the renderer faithfully depicts the programmed events."
+    },
+    {
+      "page": 17,
+      "top": 0.6934017508225541,
+      "left": 70.866,
+      "title": "Evaluation: Evidence for Physical and Causal Intelligence",
+      "children": [
+        {
+          "page": 18,
+          "top": 0.4021285441090879,
+          "left": 70.866,
+          "title": "HiDream-O1-Video on VBench",
+          "children": [],
+          "summary": "On the November 2026 VBench leaderboard, HiDream-O1-Video ranks first among 74 entries, with a Total Score of 89.74 and Quality Score of 89.43. Its high dimension scores include 99.30 for subject consistency and motion smoothness, 99.07 for background consistency, and 98.06 for spatial relationship. VBench weights normalized Quality and Semantic aggregates at 0.8 and 0.2, so the displayed raw dimension scores cannot be averaged to reconstruct the Total Score; these results measure visual quality and alignment, not persistence under intervention."
+        },
+        {
+          "page": 18,
+          "top": 0.6369549466082267,
+          "left": 70.866,
+          "title": "HiDream-O1-Video on the Artificial Analysis Video Arena",
+          "children": [],
+          "summary": "In Artificial Analysis blind pairwise human-preference evaluation, HiDream-O1-Video-1.1 ranks fourth on the silent image-to-video leaderboard, with an Elo of 1131, and ninth on the audio-enabled leaderboard, with an Elo of 1129. The rankings were reported in an announcement dated 8 December 2026. These preference results complement, rather than replace, VBench’s visual-quality measures and API World Bench’s controlled behavioral tests."
+        },
+        {
+          "page": 18,
+          "top": 0.7798892967014693,
+          "left": 70.866,
+          "title": "HiDream-O1-Video and HiDream-A1 on API World Bench",
+          "children": []
+        },
+        {
+          "page": 20,
+          "top": 0.41210253120954043,
+          "left": 70.866,
+          "title": "HiDream-A1 on Physics-IQ Verified",
+          "children": []
+        },
+        {
+          "page": 20,
+          "top": 0.7917732720426659,
+          "left": 70.866,
+          "title": "Qualitative Interventions and Specified Consequences",
+          "children": []
+        },
+        {
+          "page": 23,
+          "top": 0.667133473494162,
+          "left": 70.866,
+          "title": "Persistent Evolution and Causal Continuity",
+          "children": [],
+          "summary": "In a camera-away-and-return example, HiDream-A1 depicts a chair and person in their changed configuration after movement occurred outside the camera’s view, illustrating continuity beyond the latest visible frame. A qualitative ablation that retains the initial input, engine state sequence, camera trajectory, and semantic control but removes World Memory shows appearance inconsistencies; the full system better preserves visual attributes. The excerpt reports no numerical memory gain and does not isolate the independent effects of the engine and semantic-control branch."
+        }
+      ],
+      "summary": "On API World Bench, HiDream-O1-Video scores 62.4 overall, the highest among the listed pure video-generation systems, while HiDream-A1 scores 82.7 and leads all seven categories in that comparison. HiDream-O1-Video’s temporal-control score is 54.2, below Seedance 2.5’s 62.6; HiDream-A1’s lowest scores are planning (72.2) and cross-view consistency (72.5). The authors interpret the results as evidence of progress in learned physical and causal behavior alongside a substantial gap to executable grounding; they note that renderer fidelity and failures across the interaction pipeline remain limitations."
+    },
+    {
+      "page": 24,
+      "top": 0.5765598831201225,
+      "left": 70.866,
+      "title": "Conclusion",
+      "children": [],
+      "summary": "The report presents HiDream-O1-Video and HiDream-A1 as complementary approaches: native multimodal generation aims to produce coherent events, while agentic world modeling makes mechanisms programmable and consequences persistent through executable evolution, semantic-conditioned rendering, and entity-grounded memory. The authors characterize the evidence as showing strong native fidelity and behavioral progress alongside a substantial gap to explicit world grounding. Their conclusion is that video generation is moving toward controllable correspondence between intended actions, evolving world conditions, and rendered outcomes, not that this correspondence is already fully solved."
+    },
+    {
+      "page": 25,
+      "top": 0.10574421836581974,
+      "left": 70.866,
+      "title": "References",
+      "children": []
+    },
+    {
+      "page": 28,
+      "top": 0.12964757866229557,
+      "left": 70.866,
+      "title": "Contributions and Acknowledgments",
+      "children": [],
+      "summary": "The contributors are listed alphabetically by last name, and the corresponding authors are Ting Yao and Tao Mei. The excerpt provides contributor and correspondence information but does not describe technical findings or methods."
+    }
+  ]
+}

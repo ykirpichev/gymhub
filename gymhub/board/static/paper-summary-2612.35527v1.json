@@ -1,0 +1,215 @@
+{
+  "version": "2612.35527v1",
+  "sha256": "98e121df9a00bfce1d888ce48088e071bab8eaf6070346159514ee394f4fda7f",
+  "writer": "gpt-6-luna",
+  "reviewer": "gpt-6-luna",
+  "tree": [
+    {
+      "page": 1,
+      "top": 0.7286199494949495,
+      "left": 108,
+      "title": "Introduction",
+      "children": []
+    },
+    {
+      "page": 3,
+      "top": 0.4500858585858586,
+      "left": 108,
+      "title": "Related Work",
+      "children": [],
+      "summary": "Prior approaches reduce KV memory, sparsify or evict historical states, accelerate each retrieval, or reuse selection across time or layers. The authors distinguish StrideKV by targeting CPU-offloaded retrieval: it schedules when to retrieve, while retaining query-dependent selection on retrieval steps, and reuses both selected positions and their loaded KV states in between. Unlike request-dependent reuse policies, its shared periodic schedule aligns refreshes across a synchronous batch; the scheduling strategy is presented as complementary to methods that improve the retrieval operation itself."
+    },
+    {
+      "page": 4,
+      "top": 0.6104684343434343,
+      "left": 108,
+      "title": "Understanding Retrieval in Batched Decoding",
+      "children": [
+        {
+          "page": 4,
+          "top": 0.6522323232323232,
+          "left": 108,
+          "title": "Retrieval dominates decoding time",
+          "children": [],
+          "summary": "ShadowKV selects historical KV entries and loads them onto the GPU at every decoding step. At 60K context, profiling Llama-3-8B-1M on an A100 with a 2,048-token retrieval budget attributes 68.3%, 76.1%, and 77.1% of the critical path to retrieval at batch sizes 8, 16, and 32, respectively. Even at 15K context, retrieval takes 61.5–75.0% across those batch sizes. At batch size 8, selection activity increases from 4.21 to 8.63 ms per step between 10K and 60K context, while attention stays at 2.17–2.19 ms and FFN at 7.43–7.46 ms."
+        },
+        {
+          "page": 5,
+          "top": 0.41450378787878783,
+          "left": 108,
+          "title": "Distinct requests amplify batch-level correction frequency",
+          "children": [],
+          "summary": "In synchronous decoding, a batch must wait for any request requiring a correction at the current layer and step, so distinct requests with unaligned correction events amplify batch-level correction frequency. Under independent events with per-request probability p, the probability of at least one correction is 1 − (1 − p)^B; for p = 0.1 and B = 32, this is 96.6%, unlike replicated requests whose events align. In the authors’ ShadowKV-Adaptive test at γ = 0.8, 15,360-token context, and 2,048-token budget, distinct-request correction frequency rises from 13.98% at B = 1 to 83.50% at B = 32."
+        },
+        {
+          "page": 5,
+          "top": 0.849215909090909,
+          "left": 108,
+          "title": "Adaptive throughput gains diminish with batch size",
+          "children": [],
+          "summary": "ShadowKV-Adaptive’s throughput advantage over ShadowKV on distinct-request batches falls from 17.31% at B = 1 to about 8.5% at B = 4 and 8, then becomes a 2.83% and 3.14% loss at B = 16 and 32. Profiling full FreeKV on an 80 GB A100 at 60K context with a 2,048-token budget likewise shows batch-level correction pairs rising from 15.87% at B = 1 to 88.97% at B = 32. Speculative recall overlap with computation falls from 71.50% to 3.60%, while correction-time reselection increases from 1.62 to 107.71 ms per step; these measurements support the authors’ claim that adaptive gains do not persist at large batch sizes."
+        },
+        {
+          "page": 6,
+          "top": 0.6799848484848485,
+          "left": 108,
+          "title": "Retrieved working sets change slowly",
+          "children": [],
+          "summary": "Across 32 QA2 requests, 32 layers, 8 KV heads, and 50 anchor steps, the mean fraction of selected token positions retained is 79.11% at a one-step lag and remains above 71% at a four-step lag. The authors separately test prediction fidelity, since token overlap alone does not establish it: with a shared reference prefix, fixed reuse at s = 2 yields 99.41% top-1 agreement, KL 0.00147, and TV 0.00831; at s = 3, agreement is 99.25% and both divergence measures are larger. In free-running generation, s = 2 matches ShadowKV token-for-token on 21 of 32 requests and answers 22 QA2 questions correctly versus 21 for ShadowKV, a limited cohort rather than broad evidence of equivalence."
+        }
+      ],
+      "summary": "In ShadowKV profiling at 60K context on an A100, retrieval—selection, loading, and cache maintenance—takes 68.3%, 76.1%, and 77.1% of the critical path at batch sizes 8, 16, and 32; at 15K it accounts for 61.5–75.0%. Selection time rises from 4.21 to 8.63 ms per step as context grows from 10K to 60K at batch size 8 and a 2,048-token budget, while attention and FFN times remain nearly constant. The section also reports that distinct-request adaptive corrections become increasingly batch-wide, whereas selected working sets retain substantial overlap across nearby steps, motivating synchronized periodic reuse."
+    },
+    {
+      "page": 7,
+      "top": 0.5854116161616162,
+      "left": 108,
+      "title": "StrideKV",
+      "children": [
+        {
+          "page": 7,
+          "top": 0.6185479797979798,
+          "left": 108,
+          "title": "Periodic retrieval and GPU-resident reuse",
+          "children": [],
+          "summary": "StrideKV replaces per-token historical KV retrieval with a shared periodic schedule: at steps divisible by stride s, it selects and loads a working set onto the GPU; on intervening steps, it reuses the same selected positions and KV states without historical selection or loading. Each decoding step still appends the current token’s KV entries to a recent set, and attention uses both that set and the retrieved working set. The shared clock aligns retrieval-free steps across requests."
+        },
+        {
+          "page": 8,
+          "top": 0.22567550505050507,
+          "left": 108,
+          "title": "Retrieval cost and the stride tradeoff",
+          "children": [],
+          "summary": "Across T decoding steps, stride s reduces retrieval rounds per layer from T to ⌈T/s⌉, skipping both historical selection and loading while leaving mandatory per-token work unchanged. In a serial-cost model, if fraction f of baseline time is attributable to the skipped retrieval-related work, ideal speedup is [(1 − f) + f/s]⁻¹; actual gains also depend on overhead, cache hits, and overlap. Larger strides make the working set older by up to s − 1 steps, trading retrieval cost against possible prediction error; the authors default to s = 2."
+        }
+      ],
+      "summary": "StrideKV retrieves a historical working set every s decoding steps, retaining its selected positions and GPU-resident key/value states on intervening steps; thus reuse steps skip both historical selection and loading. All requests share the same retrieval clock, so no request in a synchronous batch performs historical retrieval on a reuse step. Attention still uses the retrieved working set together with a recent set that accumulates newly generated tokens. Over T steps, each layer performs ⌈T/s⌉ retrieval rounds instead of T; the authors’ serial-cost model gives ideal speedup [ (1 − f) + f/s ]⁻¹, where f is the baseline time share attributable to skipped retrieval work, but actual gains depend on overhead, cache hits, and overlap."
+    },
+    {
+      "page": 8,
+      "top": 0.4784709595959596,
+      "left": 108,
+      "title": "Experiments",
+      "children": [
+        {
+          "page": 8,
+          "top": 0.5851338383838384,
+          "left": 108,
+          "title": "Accuracy evaluation",
+          "children": [],
+          "summary": "On ten RULER tasks at 128K context, StrideKV with s = 2 differs from ShadowKV’s average score by +0.29, −0.80, −1.44, and −0.43 percentage points across four models, a mean decrease of 0.60 points. The Qwen2-7B-Instruct results use 4× YaRN to extend pretraining context from 32K, so its lower absolute scores reflect that evaluated setup. On LongBench v2, for 297 untruncated examples with sparse retrieval active, StrideKV scores 27.27% (81/297), one example below ShadowKV and two below full attention."
+        },
+        {
+          "page": 9,
+          "top": 0.7427815656565657,
+          "left": 108,
+          "title": "Throughput evaluation",
+          "children": [],
+          "summary": "On a single A100, StrideKV with s = 2 delivers 2.93–4.05× full-attention throughput across Llama-3-8B-1M and GLM-4-9B-1M at 60K, 122K, and 244K contexts. Reported rates for Llama-3-8B-1M are 627.88, 326.74, and 162.12 tokens/s; for GLM-4-9B-1M they are 848.21, 361.04, and 178.16 tokens/s. Methods use their largest feasible batch sizes, and StrideKV improves throughput over ShadowKV by 34.4–66.0% at matched batch sizes; gains combine sparse computation, batching, and reduced retrieval."
+        },
+        {
+          "page": 11,
+          "top": 0.10336111111111107,
+          "left": 108,
+          "title": "Controlled comparison with prior reuse schedules",
+          "children": [],
+          "summary": "In a controlled comparison on Llama-3-8B-1M, StrideKV and three adapted reuse schedules share ShadowKV’s backend, selector, kernels, and retrieval budget; FreeKV is compared as a full CPU-offloaded system. At 60K context and batch size 48, StrideKV reaches 627.88 tokens/s and 86.05% mean 128K RULER accuracy, versus ShadowKV’s 378.33 tokens/s and 85.76%. Against FreeKV, it is 6.10× faster and 7.68 percentage points more accurate in these reported settings. The authors attribute variation among prior reuse schedules’ throughput to synchronization and head dependencies."
+        },
+        {
+          "page": 11,
+          "top": 0.618395202020202,
+          "left": 108,
+          "title": "Ablation: effect of stride",
+          "children": []
+        }
+      ],
+      "summary": "The experiments assess accuracy, throughput, comparisons with prior reuse schedules and FreeKV, and stride ablations. On 128K RULER across four models, stride 2 changes average scores relative to ShadowKV by +0.29, −0.80, −1.44, and −0.43 percentage points, respectively; the reported mean decrease is 0.60 points. On an A100, it improves throughput over ShadowKV by 34.4–66.0% at matched batch sizes across two models and three context lengths. These results concern the reported configurations, including CPU-offloaded sparse KV methods."
+    },
+    {
+      "page": 12,
+      "top": 0.5363775252525252,
+      "left": 108,
+      "title": "Conclusion",
+      "children": [],
+      "summary": "The authors frame StrideKV as a response to the cost of historical KV retrieval during synchronous, batched long-context decoding with CPU offloading. Their method uses a batch-shared periodic schedule to select and load historical entries, then reuse the GPU-resident working set between retrievals. They report that s = 2 improves throughput over ShadowKV by 34.4–66.0% across 60K–244K contexts while maintaining accuracy close to ShadowKV on four-model 128K RULER and LongBench v2 evaluations. These are reported experimental results, not a general guarantee."
+    },
+    {
+      "page": 17,
+      "top": 0.10336111111111107,
+      "left": 108,
+      "title": "Additional Experimental Protocols and Results",
+      "children": [
+        {
+          "page": 17,
+          "top": 0.1261363636363636,
+          "left": 108,
+          "title": "Adaptive predicate and execution",
+          "children": []
+        },
+        {
+          "page": 17,
+          "top": 0.535064393939394,
+          "left": 108,
+          "title": "Matched batch-composition protocol",
+          "children": [],
+          "summary": "The controlled throughput protocol compares per-step ShadowKV, ShadowKV-Adaptive (γ = 0.8), and fixed stride s = 2 on an NVIDIA A100 using BF16, context 15,360, retrieval budget 2,048, rank 160, and chunk size 8. Batch sizes 1–32 were run in separate sequential processes; each method used matched restored states and shared reference prefixes, with eight warmup and 50 measured decoding steps. Replicated and distinct-request compositions were interleaved, but there was only one process per batch size and no confidence intervals. A separate experiment recorded correction masks; throughput runs did not."
+        },
+        {
+          "page": 18,
+          "top": 0.3331780303030302,
+          "left": 108,
+          "title": "Correction counts and denominators",
+          "children": [],
+          "summary": "Correction rates use 32 unique requests, each contributing 50 post-warmup steps across 32 layers and 8 KV heads, for denominators of 51,200 request decisions and 409,600 KV-head decisions. At each fixed batch size, replicated and distinct compositions had zero differences in corresponding request-level and KV-head-level decisions, and replica slots agreed within groups. The measured request correction rate was about 13.98% and the KV-head rate about 3.18–3.19%. Counts can vary across physical batch sizes; the agreement check establishes within-batch-size correspondence, not bitwise equality across batch sizes."
+        },
+        {
+          "page": 18,
+          "top": 0.5353232323232323,
+          "left": 108,
+          "title": "Prediction-fidelity protocol",
+          "children": [],
+          "summary": "The fidelity protocol compares 32 RULER QA2 requests at batch size 4, context 15,360, retrieval budget 2,048, and up to 58 decoding steps, using a shared prefill snapshot and reference-generated prefix; positions after EOS are excluded. Under free-running greedy generation, ShadowKV (s = 1) and StrideKV (s = 2) produced identical complete sequences for 21 of 32 requests, while 11 diverged at the same first step as in shared-prefix replay. QA2 scores were 21/32 and 22/32 respectively, with identical scores on 31 requests; these results do not imply sequence-level equivalence."
+        },
+        {
+          "page": 18,
+          "top": 0.8627550505050505,
+          "left": 108,
+          "title": "Paired throughput values",
+          "children": []
+        },
+        {
+          "page": 20,
+          "top": 0.10336111111111107,
+          "left": 108,
+          "title": "Main experimental setup",
+          "children": [],
+          "summary": "The main evaluation covers 128K RULER accuracy on four models, LongBench v2 accuracy on Llama-3-8B-1M, and multi-length throughput on Llama-3-8B-1M and GLM-4-9B-1M. ShadowKV and StrideKV use BF16, key-compression rank 160, and 8-token chunks; StrideKV defaults to s = 2, with s ∈ {1, 2, 3} tested on three native 128K-plus models. Accuracy uses 2,048 retrieved tokens, while listed throughput settings use 1,024, 2,048, or 4,096 tokens at contexts of 60K, 122K, or 244K. The excerpt also specifies separate FreeKV settings, including 128 sink and 128 recent tokens in addition to its 2,048-token dynamic budget."
+        }
+      ],
+      "summary": "The appendix specifies adaptive correction using the mean cosine similarity of four query heads sharing each KV head: a strict comparison with γ triggers correction, while the first step initializes the working set. It also documents matched batch-composition, correction-count, and prediction-fidelity protocols, including shared-prefix and free-running comparisons. In A100 throughput tests at context 15,360 and retrieval budget 2,048, fixed stride s = 2 improved throughput over per-step ShadowKV by about 24% at B = 1 and 49% at B = 32; these are measured results from independent processes without reported confidence intervals."
+    },
+    {
+      "page": 21,
+      "top": 0.10336111111111107,
+      "left": 108,
+      "title": "Execution and Scheduling Illustrations",
+      "children": [],
+      "summary": "The illustration describes each decoding step as computing the current query, appending the current token’s KV entries to the GPU recent set, and then either retrieving historical KV entries or reusing the existing working set. Attention uses both the historical working set and recent set before the remaining model computation. Its scheduling comparison contrasts request-specific adaptive correction events with StrideKV’s synchronized periodic retrieval; the example uses stride 3 and depicts batch-level events when at least one request triggers correction."
+    },
+    {
+      "page": 22,
+      "top": 0.10336111111111107,
+      "left": 108,
+      "title": "Accuracy–Throughput Tradeoff",
+      "children": []
+    },
+    {
+      "page": 22,
+      "top": 0.5629469696969697,
+      "left": 108,
+      "title": "Per-Task Accuracy for Controlled Reuse Comparisons",
+      "children": [],
+      "summary": "In the controlled same-backend comparison on Llama-3-8B-1M, all five reuse schedules use the ShadowKV backend, the same selector and kernels, and a 2,048-token retrieval budget. StrideKV at stride 2 records 86.05% average 128K RULER accuracy, compared with 85.76% for ShadowKV, 84.19% for LServe, 84.97% for TokenSelect, and 83.91% for RefreshKV. Scores vary by task, so the table supports an aggregate comparison under these fixed conditions rather than uniform gains across tasks."
+    }
+  ]
+}

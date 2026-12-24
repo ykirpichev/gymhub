@@ -1,0 +1,345 @@
+{
+  "version": "2612.28817v1",
+  "sha256": "24d6329238c57ec4d3e3f3f416b10c2100bdc2fafe81b21b93ebda44f32267b9",
+  "writer": "gpt-6-luna",
+  "reviewer": "gpt-6-luna",
+  "tree": [
+    {
+      "page": 3,
+      "top": 0.10101082089109024,
+      "left": 62.362,
+      "title": "Introduction",
+      "children": [],
+      "summary": "ARC-AGI-3D is a benchmark for testing whether agents can turn underspecified goals into closed-loop behavior in everyday 3D scenes, combining visual inspection, planning, memory, and recovery. It covers 12 scenes in five domains and 48 task families, pairing standard and abstract prompts across four levels with two control tracks: a high-level interface intended to isolate decision-making and a native robot-control interface. The authors report that abstract prompts omit a mean 66.49% of reference semantic slots; their High-Level evaluation finds a 45.8% independent-task success rate for the top agent versus 88.1% for human participants, while L4 emergencies remain largely unsolved."
+    },
+    {
+      "page": 4,
+      "top": 0.3054056943306132,
+      "left": 62.362,
+      "title": "Related Work",
+      "children": [],
+      "summary": "The paper positions ARC-AGI-3D as a unified benchmark combining paired explicit and abstract goals, interactive rule discovery under energy budgets, unexpected mid-task events, cross-task transfer, and first-attempt human evaluation. Unlike suites that expose named skills or focus on narrow egocentric tasks, it pairs multi-step 3D tasks under matched states and predicates and offers both a dual-view high-level interface and a native robot-control interface. The authors’ comparison frames these features as addressing gaps in prior benchmarks, rather than establishing that the benchmark measures all aspects of real-world assistance."
+    },
+    {
+      "page": 5,
+      "top": 0.5942427157942248,
+      "left": 62.362,
+      "title": "ARC-AGI-3D Benchmark",
+      "children": [
+        {
+          "page": 5,
+          "top": 0.6268990010571452,
+          "left": 62.362,
+          "title": "Task Design and Instruction Abstraction",
+          "children": [],
+          "summary": "ARC-AGI-3D pairs standard and abstract prompts for 48 tasks across 12 scenes, keeping initial states and completion predicates matched. Tasks progress from direct execution (L1), through inspection to discover scene-specific rules (L2), to longer workflows requiring planning and memory (L3); L4 adds a timed emergency to L2. The authors measure abstraction by equally weighting semantic slots for actions, objects, destinations, quantities, states, and rules, reporting a mean implicitness rate of 66.49% across the 48 pairs. Difficulty is also designed to scale along five axes, including execution load, information acquisition, dependency coupling, and rule novelty."
+        },
+        {
+          "page": 6,
+          "top": 0.6468077777381842,
+          "left": 62.362,
+          "title": "Two Control Levels: High-Level and Native",
+          "children": [],
+          "summary": "The High-Level track controls a simulated Unitree G1 using keyboard-equivalent navigation and a pose-conditioned generic interact command that does not specify an object ID. Each step supplies head-camera and switchable third-person RGB views; actions include movement, turning, head pitch, camera switching, waiting, and interaction. The Native track exposes timed base, joint or end-effector, and gripper commands, with on-demand multi-camera views, task cues, and proprioception for five simulated robots. In MuJoCo 4.1.0, its evaluator checks physical support, settling, and contact termination; for book placement, the robot must align the book within 15° of upright and verify manipulation through wrist views and finger proprioception."
+        },
+        {
+          "page": 7,
+          "top": 0.260371307415458,
+          "left": 62.362,
+          "title": "Evaluation, Energy Budget, and Validation",
+          "children": [],
+          "summary": "The primary measure is deterministic task completion before termination, supplemented by final milestone progress, first-turn workflow coverage, and energy accounting. On the High-Level track, episodes begin with 100 energy units: travel costs 1 unit/m, sustained blocking costs 2 units/s, invalid interactions cost 5 units, and first-time milestones restore up to 3 units, capped at 100; zero energy ends the episode in failure. The authors report validating all 48 Native tasks on fixed starts using privileged-state planning and 50 Hz replay on Quanta X1 Pro/G, with no false positives in 48 negative controls. This validates the specified scenarios and evaluator checks, not broad autonomous robot performance; the authors leave observation-only Native evaluation as an open community track."
+        }
+      ],
+      "summary": "The benchmark contains 48 tasks across 12 scenes in five domains, with four independently solvable levels: direct execution (L1), rule discovery (L2), longer workflows requiring planning and memory (L3), and timed emergencies added to L2 (L4). Each task has standard and abstract prompts with identical starting states and completion predicates. The authors quantify omitted instruction detail by equally weighting semantic slots for actions, objects, destinations, quantities, states, and rules; human annotation gives a mean implicitness rate of 66.49%. Task difficulty is designed to vary across execution load, information gathering, implicitness, dependency coupling, and rule novelty."
+    },
+    {
+      "page": 7,
+      "top": 0.5912696433025693,
+      "left": 62.362,
+      "title": "Experiments",
+      "children": [
+        {
+          "page": 7,
+          "top": 0.6266733183670075,
+          "left": 62.362,
+          "title": "Experimental Setup",
+          "children": [],
+          "summary": "The study compares ten model–harness configurations on the High-Level track, scoring 96 independent episodes and 24 L2-to-L3 transfer chains per configuration. Each task variant is run once on seed 42 because of API and compute costs; model and task failures are retained, while infrastructure interruptions are replaced. The configurations include six models in a minimal stateless harness, two CLI agents, and two specialized harnesses using Astra. Twenty external volunteers are split between standard and abstract prompts (10 per condition) and each completes 48 tasks in randomized order; the reported human score uses each participant’s first attempt."
+        },
+        {
+          "page": 8,
+          "top": 0.30948461200394356,
+          "left": 62.362,
+          "title": "Main Results",
+          "children": [],
+          "summary": "On the 96 independent task variants, humans succeeded on 846/960 first attempts (88.1%), while the strongest system, VISTA with Astra, completed 44/96 (45.8%). Scaffolding improved Astra’s performance over stateless H0 (17/96, 17.7%): Codex CLI reached 39/96, VISTA 44/96, and Continual Harness 23/96; these are end-to-end system comparisons because prompts, tools, memory, and inference budgets differ. Success declined with difficulty, reaching at most 8/24 on L3 and 1/24 on L4; the authors report that 52 independent tasks remained unsolved even for VISTA."
+        },
+        {
+          "page": 8,
+          "top": 0.8138676074071435,
+          "left": 62.362,
+          "title": "Effect of Instruction Abstraction on Performance",
+          "children": [],
+          "summary": "The study measures workflow coverage from agents’ public text alongside physically completed goal nodes, since verbalizing a plan does not ensure execution. Abstract instructions initially reduced coverage for several H0 models, but visual interaction helped agents recover missing task details; VISTA, for example, rose from very low initial public coverage to 88.67% standard and 88.21% abstract coverage at episode end, and completed the most physical goal nodes. Recovery did not eliminate abstraction costs for stronger scaffolded systems: VISTA completed 25/48 standard versus 19/48 abstract tasks, with similar gaps for Codex CLI and Continual Harness. These findings concern the evaluated systems and prompts, not a general guarantee that exploration removes abstraction penalties."
+        },
+        {
+          "page": 10,
+          "top": 0.2129221157158298,
+          "left": 62.362,
+          "title": "Active Observation Across Harnesses",
+          "children": [],
+          "summary": "Across Astra-based harnesses, camera-switching behavior differed substantially. On 79 tasks common to all four systems, stateless H0 devoted about 25% of decisions to switching cameras both early and later, while Continual Harness reduced switching from 25.63% in its first 20 decisions to 12.09% afterward. Over all 96 independent tasks, Codex CLI and VISTA used lower whole-episode camera-switch shares (6.72% and 10.87%) and completed 39 and 44 tasks, compared with 14.23% and 23 completions for Continual Harness and 26.26% and 17 for H0. The authors interpret retained multi-view context as reducing redundant observation and freeing actions for execution, while noting that agents must still translate observations into localization, routing, and verification."
+        },
+        {
+          "page": 11,
+          "top": 0.5369264393210514,
+          "left": 62.362,
+          "title": "Effect of Prior Scene Experience",
+          "children": [],
+          "summary": "The L2-to-L3 protocol tests transfer after an L2 episode, resetting the physical L3 scene and energy budget while retaining experience according to each harness’s memory design. Savings are measured only on goal nodes attained in both paired runs, using dispatched moves, turns, and interactions for action cost and travel, blocking, and error charges for energy cost; some base-model estimates have very small samples. VISTA achieved the clearest positive result: across 71 shared nodes in 20 pairs, it saved 17.21% of actions and 17.75% of energy, and L3 completions rose from 8/24 independently to 12/24 after L2. Codex CLI and Claude Code also saved on both metrics, whereas Continual Harness and several H0 models showed negative or inconsistent transfer."
+        },
+        {
+          "page": 12,
+          "top": 0.425473636698381,
+          "left": 62.362,
+          "title": "Emergency Response",
+          "children": [],
+          "summary": "Among 231 trials in which an L4 emergency triggered, agents explicitly reported 60 events; overall, 19 events resolved after onset, an event-resolution rate no higher than 13.6%, and only three resolved events coincided with completion of the main task. With Astra, VISTA and Codex CLI reported faster than H0 (15.1 and 31.7 versus 166.6 game seconds on average) but had lower immediate-handling rates (55.6% and 57.1% versus 66.7%). Reporting and immediate handling were scored by offline AI-assisted review without an independent human inter-annotator reliability check, while event resolution was simulator-verified. The results indicate difficulty recognizing disruptions, acting on them, and resuming workflows."
+        }
+      ]
+    },
+    {
+      "page": 13,
+      "top": 0.37633776384088186,
+      "left": 62.362,
+      "title": "Conclusion",
+      "children": [],
+      "summary": "ARC-AGI-3D evaluates instruction abstraction and robot-control levels across 12 everyday scenes and 48 task families. In the High-Level evaluation, humans succeeded on 88.1% of first attempts versus 45.8% for the strongest evaluated agent; exploration reduced but did not eliminate abstraction-related execution loss, transfer depended on memory design, and emergencies remained difficult. The authors note that the High-Level study used a single public seed (seed 42) because of compute costs, and identify held-out, multi-seed evaluation as future work. Privileged-state replay established fixed-start solvability for all 48 Native-track tasks, but autonomous observation-only visuomotor evaluation remains an open track."
+    },
+    {
+      "page": 14,
+      "top": 0.10101082089109024,
+      "left": 62.362,
+      "title": "References",
+      "children": []
+    },
+    {
+      "page": 17,
+      "top": 0.10101082089109024,
+      "left": 62.362,
+      "title": "Disaggregated Model Matrix, Human Baseline, & Empirical Insights",
+      "children": [
+        {
+          "page": 17,
+          "top": 0.12491418118756606,
+          "left": 62.362,
+          "title": "Disaggregated 120-Task Evaluation Matrix",
+          "children": [],
+          "summary": "Across 120 tasks per configuration, VISTA completes 56 (46.7%), the best result; GPT-6 Astra with the minimal stateless H0 harness completes 20 (16.7%). On the 96 independent tasks, VISTA completes 44 and retains a mean 0.694 of milestones at termination, versus Astra H0’s 17 completions and 0.427 retained fraction. VISTA, Continual Harness, and Codex CLI each complete fewer abstract than standard variants; all six discordant VISTA instruction pairs favor standard instructions."
+        },
+        {
+          "page": 17,
+          "top": 0.6924515079167112,
+          "left": 62.362,
+          "title": "First-Attempt Human Baseline",
+          "children": [],
+          "summary": "Twenty external volunteers completed 960 first-attempt episodes under the agents’ two-view simulation and 100-unit energy budget, using individual actions rather than the agents’ allowance of up to five actions per decision. Humans completed 846/960 tasks overall (88.13%): 438/480 with standard instructions and 408/480 with abstract instructions. Mean durations were 232.7 and 264.5 seconds, respectively, and mean energy expenditure was 56.6 and 60.3 units; participants were recruited outside the research team and provided informed consent."
+        },
+        {
+          "page": 18,
+          "top": 0.4819501360035159,
+          "left": 62.362,
+          "title": "Per-Scene Bottlenecks and Cross-Task Experience Transfer",
+          "children": [],
+          "summary": "Human completion stayed high across scenes, from 75.0% on RF-03 laundry to 98.8% on RF-06 cold-chain laboratory, while automated performance varied sharply: no agent completed RF-07 meeting-room trials, despite human completion of 82.5%, and all agents reached at most 20.0% on RF-03. In L2→L3 transfer, VISTA improved from 8/24 independent completions to 12/24 after L2 (+16.7 percentage points), with no losses; Claude Code rose by 12.5 points. Continual Harness fell by 12.5 points, and some H0 totals conceal task-level gains and losses."
+        },
+        {
+          "page": 20,
+          "top": 0.10101082089109024,
+          "left": 62.362,
+          "title": "Energy Accounting and Path Length",
+          "children": []
+        },
+        {
+          "page": 20,
+          "top": 0.37587214481701886,
+          "left": 62.362,
+          "title": "Level 4 Emergency Handling Bottlenecks",
+          "children": [],
+          "summary": "Level 4 adds timed disruptions, such as fires, rainstorms, breaker trips, and patient alarms, without removing the main task. Only 4 of 240 episodes succeed (1.67%); three successes resolve an active event, and 16 of 19 post-onset resolutions still leave the main task unfinished. The reported breakdown includes missed hazard cues, delayed recognition of 15.1–166.6 seconds of game time, and weak resumption of interrupted workflows (event-resolution rate at most 13.6%). First-attempt humans complete 192/240 L4 tasks (80.00%); the human trials did not use the agents’ event-report protocol."
+        }
+      ]
+    },
+    {
+      "page": 20,
+      "top": 0.7188124339284229,
+      "left": 62.362,
+      "title": "High-Level Trajectories and Case Studies",
+      "children": [
+        {
+          "page": 21,
+          "top": 0.5103350794046728,
+          "left": 62.362,
+          "title": "Qualitative Case Studies Across L1–L4",
+          "children": [],
+          "summary": "The case studies show distinct execution bottlenecks across levels: repeated navigation and interaction penalties in library reshelving, disruption handling in a hotel, multi-room occlusion in laundry, coded supply routing in a clinic, and a latent-weight audit in parcel sorting. VISTA completes the library, hotel, clinic, and parcel examples but takes substantially longer than the cited human participants; Astra H0 depletes energy in these examples, sometimes after partial progress. In the laundry case, H0 stows two garments and nearly exhausts its balance, with nine penalties costing 45 units."
+        }
+      ],
+      "summary": "The selected trajectories illustrate that route plots omit some events and that recorded energy charges, rather than plotted distance alone, determine accounting. In a standard L2 library task, a human completes in 113.9 seconds, VISTA in 469.1 seconds with seven penalties, and Astra H0 repeatedly returns to the entrance before exhausting energy after 11 penalties. In a standard L4 hotel case, VISTA resolves the rain event and completes the task in 602.5 seconds, while Astra H0 exhausts energy with 42.9% progress; these examples are illustrative cases, not aggregate performance estimates."
+    },
+    {
+      "page": 24,
+      "top": 0.10101082089109024,
+      "left": 62.362,
+      "title": "Terminal Outcomes and Failure Modes",
+      "children": [
+        {
+          "page": 24,
+          "top": 0.46765373148511086,
+          "left": 62.362,
+          "title": "Empirical Terminal Outcome Patterns",
+          "children": [],
+          "summary": "Across 1,200 scored runs, energy depletion was the most common primary termination label (43.8%, 525 runs), accounting for 52.8% of failed runs; the authors interpret its prevalence, alongside human completion of 88.1% at mean energy 58.5 in the same environments, as evidence of inefficient agent routing and decisions rather than geometric infeasibility. Level failures were 15.8% and decision-step caps 10.3%; the evaluator distinguishes direct energy-guard terminations from other level-failure hooks. Voluntary stops, invalid JSON outputs, and physical falls were also observed, with falls rare (4 runs, 0.33%). Mean peak progress exceeded final retained progress by 2.9 percentage points, which the authors attribute to later disturbance of completed subgoals."
+        },
+        {
+          "page": 25,
+          "top": 0.10101082089109024,
+          "left": 62.362,
+          "title": "Recurring Failure Modes and Diagnostics",
+          "children": [],
+          "summary": "Failed-trace inspection identifies recurring navigation reversals or threshold crossings after landmarks leave the 69.4° first-person field of view, blocking drag in narrow passages such as 0.7 m aisles, and interaction attempts without an eligible target in range. Other patterns include repeatedly actuating fixtures whose prerequisites are unmet and continuing main-task actions during active L4 alarms. The energy ledger separates blocking from interaction penalties, but a five-unit penalty by itself cannot identify whether distance, alignment, or missing prerequisites caused an interaction failure; trace inspection is needed."
+        }
+      ]
+    },
+    {
+      "page": 25,
+      "top": 0.2586394897195595,
+      "left": 62.362,
+      "title": "Environment, Interface, & Semantic-Slot Specifications",
+      "children": [
+        {
+          "page": 25,
+          "top": 0.2912969627861122,
+          "left": 62.362,
+          "title": "Physics Simulation and Control Interface",
+          "children": [],
+          "summary": "The High-Level protocol couples MuJoCo rigid-body dynamics to synchronized Three.js rendering, with both people and agents controlling a 1.32 m, 35.0 kg Unitree G1 under matched constraints. Target interaction generally requires a horizontal range within 1.10 m, and targets beyond 0.35 m must also fall within 60° of torso forward; task state and hand availability can further affect eligibility. Episodes have limits of 150 decisions, 1,800 seconds of game time, and 14,400 seconds of wall time. The appendix reports finite state values, no engine warnings, and consistent resets across 48 Native-track configurations on Quanta X1 Pro/G at seed 42."
+        },
+        {
+          "page": 26,
+          "top": 0.10101082089109024,
+          "left": 62.362,
+          "title": "Dual-Perspective Camera Specifications",
+          "children": []
+        },
+        {
+          "page": 26,
+          "top": 0.29268075401774574,
+          "left": 62.362,
+          "title": "Catalog of the 12 Scenes Across Five Domains",
+          "children": [],
+          "summary": "The benchmark comprises 12 interactive scenes across five domains: industry and logistics, commercial services, domestic life, healthcare and laboratories, and outdoor sports. Each scene pairs a distinct layout and object set with four task levels, progressing from basic actions to more involved tasks or tasks under disturbances and alarms. Reported scene dimensions range from 8.5 × 6.2 m for household laundry to 20.0 × 41.0 m for the tennis court. Human reference success rates shown in the overview vary from 75.0% to 98.8%; these are descriptive references, not agent results."
+        },
+        {
+          "page": 28,
+          "top": 0.10101082089109024,
+          "left": 62.362,
+          "title": "Semantic-Slot Annotation Protocol",
+          "children": []
+        }
+      ]
+    },
+    {
+      "page": 28,
+      "top": 0.2586394897195595,
+      "left": 62.362,
+      "title": "Harness Token Expenditure & Runtime Latency Analysis",
+      "children": [
+        {
+          "page": 28,
+          "top": 0.2912969627861122,
+          "left": 62.362,
+          "title": "Call Volume and Amortized Token Efficiency",
+          "children": [],
+          "summary": "Across 96 independent tasks, the minimal H0 Astra configuration completed 17 tasks at 2.142 million amortized tokens per success, lower than the other listed H0 models; VISTA completed 44 tasks but used 3.574 million tokens per success. Compared with H0 Astra, VISTA made fewer calls per episode (65.70 vs. 98.90) but used far more tokens per call (24.93K vs. 3.83K). CLI token logs were unavailable, and the authors note that differing inference expenditure prevents isolating visual memory’s contribution without a compute-matched ablation."
+        },
+        {
+          "page": 29,
+          "top": 0.10101082089109024,
+          "left": 62.362,
+          "title": "Model Calls and Simulator Timing",
+          "children": [],
+          "summary": "Across 96 tasks using the GPT-6 Astra backbone, mean wall time ranged from 2,539.4 seconds per trial for H0 to 4,384.9 seconds for Continual Harness; calls per trial ranged from 65.7 for VISTA to 162.9 for Continual Harness. Wall time per call was 25.7–59.1 seconds, while physics and rendering took 34–36 milliseconds per environment step. Since these averages use different denominators, they do not establish what fraction of total runtime was spent on inference."
+        }
+      ],
+      "summary": "Across 96 independent tasks, the appendix reports calls per task, token use, and tokens amortized per successful completion, counting only the final provider attempt for each logical call; CLI agents lack comparable per-call token logs. Among minimal-harness models, Astra achieved 17/96 successes at 2.142 million tokens per success, while VISTA achieved 44/96 at 3.574 million; VISTA used fewer calls per episode but substantially more tokens per call. Because inference expenditure differs, the authors say a compute-matched ablation is needed to isolate visual memory’s contribution. Reported simulation costs are 34–36 ms per environment step, while wall time per model call is 25.7–59.1 seconds; these averages have different denominators."
+    },
+    {
+      "page": 29,
+      "top": 0.43716993906567364,
+      "left": 62.362,
+      "title": "Evaluation Prompts and Model Settings",
+      "children": [
+        {
+          "page": 29,
+          "top": 0.5423582653315754,
+          "left": 62.362,
+          "title": "Shared Interaction Instructions",
+          "children": [],
+          "summary": "High-Level agents operate the Unitree G1 using public camera views and HUD information, submitting batches of at most five discrete actions. Movement costs 1 energy unit per meter, blocking costs 2 per second, unsuccessful interaction costs 5, and a first-time milestone adds 3; zero energy fails the level. Task and incident clocks advance during action execution but pause during thinking and exclusive camera switches, and the level ends at completion or the 150-decision-step cap."
+        },
+        {
+          "page": 30,
+          "top": 0.4637102234258632,
+          "left": 62.362,
+          "title": "H0 Output and Observations",
+          "children": [],
+          "summary": "H0 receives a reconstructed request containing the current dual-view observation, its own note, and the last 40 steps of action-result text, and must return a single JSON object with notes, actions, and optional event notices. Notices report evidence visible in the supplied views or HUD but do not certify that an action succeeded or an event was resolved. Independent trials start with an empty note; in L2-to-L3 transfer, H0 carries forward its final L2 note but not the full conversation."
+        },
+        {
+          "page": 30,
+          "top": 0.774698594828303,
+          "left": 62.362,
+          "title": "Harness-Specific Instructions",
+          "children": [],
+          "summary": "Harness-specific instructions preserve the shared public observations, action interface, and optional event reporting while replacing H0’s JSON-only response requirement. CLI agents retain conversation and workspace notes across transfer; VISTA uses durable GUIDE.md and scratch WORKING.md files; Continual Harness adds memory, skills, and focused subagents under explicit interface and runtime limits. Transfer runs retain harness knowledge while receiving fresh L3 environment budgets, and the instructions caution agents to reassess goals and layouts before reusing knowledge."
+        },
+        {
+          "page": 31,
+          "top": 0.7735594911449238,
+          "left": 62.362,
+          "title": "Model Settings",
+          "children": [],
+          "summary": "The reported High-Level evaluations used seed 42, one scored run per instruction variant or transfer pair, and a maximum output budget of 32,768 tokens per model request. Qwen3.5-27B and Qwen3.6-27B used thinking mode with temperature 1.0, top_p 0.95, and top_k 20; unspecified sampling settings used provider or client defaults. The reported results evaluate complete system configurations, including prompts, memory, tools, parsing, and stopping behavior, so they do not isolate model effects."
+        }
+      ],
+      "summary": "The evaluation prompt defines a Unitree G1 task interface with head- and site-camera views, HUD state, prior action results, and harness-provided memory. Agents can submit up to five discrete actions per batch, subject to movement, interaction, energy, and camera-switch rules; levels end on completion or at 150 decision steps. These instructions describe the evaluation protocol, not measured agent performance."
+    },
+    {
+      "page": 33,
+      "top": 0.10101082089109024,
+      "left": 62.362,
+      "title": "Native-Track Physical Verification",
+      "children": [
+        {
+          "page": 33,
+          "top": 0.3608464288683795,
+          "left": 62.362,
+          "title": "Fixed-Start Replay and Stability Checks",
+          "children": [],
+          "summary": "The authors validate fixed-start solvability and evaluator behavior for all 48 Native-track tasks at seed 42 using a Quanta X1 Pro/G and reference trajectories planned with privileged information; evaluation replays only numerical commands at 50 Hz from the standard spawn. For the 44 rigid-body routes, physical checks rejected premature task-logic success on 31 routes, typically delaying acceptance by a median 0.22 s, and all applicable checks passed during a final 0.50 s hold. A 360-step negative control triggered no false successes (0/48); these results establish consistency for the tested platform and seed, not general task solvability across policies or starts."
+        },
+        {
+          "page": 34,
+          "top": 0.1646414614735892,
+          "left": 62.362,
+          "title": "Deformable Laundry Manipulation and Mesh Audit",
+          "children": [],
+          "summary": "The laundry tasks require stable garment placement, loading and washing, and hanging items; the revised pre-rolled volumetric garments use 45 vertices and 96 tetrahedra, with mass 0.17 kg and increased sliding friction, but their parameters are not calibrated to physical textiles. An audit found inverted tetrahedra in 14 of 16 garments under initial full-closure trajectories despite evaluator success; revised grasp commands and approach/retraction avoided inversion across all four levels. The 125,272-step revised routes had minimum volume ratio 𝐽 = 0.546, and all 403,771,392 audited physics-substep ratios remained positive; the authors also report bilateral contact throughout 22 grasps, with one transient frame lacking positive normal force on one finger."
+        }
+      ],
+      "summary": "Physical verification was applied when task logic first proposed success on rigid-body routes: across 44 routes, it rejected a premature proposal at least once on 31, most often for excessive object speed or absent support. All routes passed applicable checks during the final 0.50-second sample window, and 48 negative controls produced no false success. For deformable laundry, revising grasp trajectories eliminated mesh inversions across all four levels; revised routes maintained positive tetrahedral volume ratios through 50 Hz and finer 2.5 ms checks, though the garment material parameters were not physically calibrated."
+    }
+  ]
+}

@@ -1,0 +1,459 @@
+{
+  "version": "2612.35428v1",
+  "sha256": "66fadcdaad5dda9f1fe4bdbfeba8e0a947ca858ad2a616f0f5545040d76bb400",
+  "writer": "gpt-6-luna",
+  "reviewer": "gpt-6-luna",
+  "tree": [
+    {
+      "page": 3,
+      "top": 0.09090909090909091,
+      "left": 108,
+      "title": "Introduction",
+      "children": [],
+      "summary": "INTELLECT-4 is a 284B-total, 13B-active-parameter MoE post-trained from DeepSeek-V4-Flash-Base for long-running agent work; it supports a 1M-token context and low, high, and max reasoning efforts. The authors describe a two-stage recipe—SFT followed by asynchronous RL—and release the weights and much of the training stack to support reproducibility. They report outperforming DeepSeek-V4-Flash-0731, a model based on the same underlying base, on 13 of 14 evaluated benchmarks, though benchmark scores do not by themselves establish general capability."
+    },
+    {
+      "page": 4,
+      "top": 0.5539646464646465,
+      "left": 108,
+      "title": "Post-Training Infrastructure",
+      "children": [
+        {
+          "page": 5,
+          "top": 0.38145202020202024,
+          "left": 108,
+          "title": "Training and Evaluation (prime-rl)",
+          "children": [],
+          "summary": "prime-rl decouples inference, training, and rollout orchestration: workers retain token-level samples and return scores plus references, trainer ranks fetch the samples, and updated weights are broadcast to inference. For INTELLECT-4, the authors report 264 inference GPUs, 192 trainer GPUs, and over 20,000 rollouts in flight; episodes older than 64 policy steps are dropped, with remaining mismatch corrected in the loss. Serving optimizations, including bidirectional KV transfer, raised output throughput to 3.37 times vLLM’s default on the tested 24-B200 setup, but turn latency and load conditions differ across configurations."
+        },
+        {
+          "page": 9,
+          "top": 0.620739898989899,
+          "left": 108,
+          "title": "Agent Rollouts (verifiers)",
+          "children": [],
+          "summary": "verifiers separates task definitions and scoring from the agent harness, allowing tasksets to run with compatible harnesses and supporting multi-agent episodes such as solver–judge workflows. A worker-side interception layer records token IDs, log-probabilities, and routed experts outside the sandbox, while pass-by-reference keeps large samples out of the orchestrator. Rollout snapshots preserve sandbox and host-side state for recovery; reported snapshot times were 30 seconds at the median and 136 seconds at p95, with new model calls paused during snapshots."
+        },
+        {
+          "page": 11,
+          "top": 0.5223901515151516,
+          "left": 108,
+          "title": "CPU Infrastructure (Prime Sandboxes)",
+          "children": [],
+          "summary": "Prime Sandboxes runs each rollout in a Linux microVM with its own guest kernel, enabling ordinary Linux services and nested virtualization while isolating agent state. During INTELLECT-4 training the system peaked above 60,000 concurrent sandboxes and supported over 7,000 creations per minute; 95% of starts restored cached post-boot snapshots rather than booting from scratch. The platform also provides configurable network egress policies, pause/resume snapshots, and private networks for multi-service tasks."
+        },
+        {
+          "page": 12,
+          "top": 0.15512500000000004,
+          "left": 108,
+          "title": "Model Factory",
+          "children": [],
+          "summary": "Model Factory is the shared platform used for the pipeline’s GPU workloads, including RL training and inference, data generation, and evaluation. Its command-line interface schedules compute and reallocates GPUs between workloads, allowing the same cluster to support these different stages. The authors also report node health checks that replace failed nodes and restart affected jobs from their latest checkpoint; the excerpt provides no quantitative reliability or scheduling results."
+        },
+        {
+          "page": 12,
+          "top": 0.34106313131313126,
+          "left": 108,
+          "title": "Data Factory",
+          "children": [],
+          "summary": "Data Factory generates and curates SFT trajectories and RL tasksets using shared inference and sandbox infrastructure. Its pipeline separates task proposal, implementation, execution, and review, then uses audits and rollout analysis to detect defective instructions, environments, or verifiers and route issues for revision. Repeated solver rollouts calibrate difficulty relative to the policy, harness, and reasoning effort, helping avoid groups with no reward variation; calibration is ongoing as policy capabilities change."
+        }
+      ]
+    },
+    {
+      "page": 13,
+      "top": 0.6804469696969697,
+      "left": 108,
+      "title": "INTELLECT-4 Training",
+      "children": [
+        {
+          "page": 13,
+          "top": 0.7138080808080808,
+          "left": 108,
+          "title": "Model, Renderer, and RLM Harness",
+          "children": [],
+          "summary": "The authors selected DeepSeek-V4-Flash-Base because it had the lowest held-out UncheatableEval loss, measured in bits per byte, among base models with similar active parameter counts. Their renderer serializes interaction as a structured tree with explicit agent–environment boundaries: only the renderer can emit structural tokens, so tag-like text in user or tool content cannot alter control flow. Append-only serialization preserves exact prefixes for cache reuse; the accompanying supervisor schedules model calls, manages persistent or one-shot sub-agents, and wakes agents on events rather than requiring polling."
+        },
+        {
+          "page": 18,
+          "top": 0.09090909090909091,
+          "left": 108,
+          "title": "Training Data and Environments",
+          "children": [],
+          "summary": "Post-training uses supervised trajectories and verifiable RL tasksets across low, high, and max reasoning efforts. The SFT corpus has 5,257,333 sequences across 202 tasksets, totaling 74.0 billion tokens, of which 35.5 billion are trainable assistant tokens; software engineering and search supply 73.3% of those trainable tokens. The authors filter incomplete, invalid, or potentially leaked trajectories, while retaining some episodes with up to three malformed non-final tool calls by masking those turns; the RL mixture contains about 21,400 tasks."
+        },
+        {
+          "page": 21,
+          "top": 0.28332449494949496,
+          "left": 108,
+          "title": "Supervised Fine-Tuning",
+          "children": [],
+          "summary": "The authors fine-tuned DeepSeek-V4-Flash-Base for 3,600 steps on packed sequences of 512,000 tokens, using a global batch of 72 sequences (37.7 million tokens) and cross-entropy loss only on trainable tokens. Training used Muon for weight matrices and AdamW for other parameters, with a peak learning rate of 2 × 10⁻⁵, MXFP8 forward and BF16 backward precision, and Blackwell GPUs. The resulting checkpoint initializes RL; selected components, including the LM head and routers, remained in BF16."
+        },
+        {
+          "page": 22,
+          "top": 0.09090909090909091,
+          "left": 108,
+          "title": "Reinforcement Learning",
+          "children": [],
+          "summary": "INTELLECT-4’s RL run processed more than 5 million rollouts and 0.6 trillion tokens over 1,130 steps, using IcePop with exact score centering to control bias from asynchronous trainer–sampler mismatch. Sampling-support replay, replay of recorded MoE routes, and a 64-step staleness limit kept mismatch KL below 0.007 across more than 1,000 steps, according to the authors. On DeepSWE, pass@1 rose from 38.0% to 56.6% at max effort, while low effort reached 43.6%; the authors also report that a linear token-cost penalty shaped reward differently by reasoning effort."
+        }
+      ],
+      "summary": "The training section reports selecting DeepSeek-V4-Flash-Base because it had the lowest held-out next-token loss among tested base models with similar active parameter counts, measured in bits per byte on UncheatableEval. SFT used 5,257,333 sequences across 202 tasksets, totaling 74.0B tokens, before RL training on more than 5M rollouts and 0.6T tokens over 1,130 steps. The RL recipe pairs IcePop with exact score centering to control trainer–sampler mismatch; the authors report that centering prevented the mismatch-KL divergence seen with uncentered IcePop in their ablations."
+    },
+    {
+      "page": 24,
+      "top": 0.09090909090909091,
+      "left": 108,
+      "title": "Evaluation",
+      "children": [
+        {
+          "page": 24,
+          "top": 0.11216035353535356,
+          "left": 108,
+          "title": "Setup",
+          "children": [],
+          "summary": "The evaluation compares INTELLECT-4 with five open-weight models on 14 agentic benchmarks, using each model’s highest reasoning setting and recommended sampling parameters. INTELLECT-4 runs in its native Prime Agent harness, while competitors use Claude Code, DeepSeek Harness, or Pi; internal tests run in isolated Prime Sandboxes, and published or internally obtained scores are reported using the higher value. The authors normalize scores into unweighted overall, coding, and knowledge-work averages, and estimate episode cost from active parameters and measured token counts rather than provider prices."
+        },
+        {
+          "page": 25,
+          "top": 0.3420063131313132,
+          "left": 108,
+          "title": "Coding Benchmarks",
+          "children": [],
+          "summary": "The coding evaluation covers DeepSWE 1.1, SWE-sweep, ProgramBench, and Terminal-Bench 2.1, spanning feature work, bug discovery, program reconstruction, and command-line engineering. The authors report INTELLECT-4 as competitive with similarly sized or larger models on DeepSWE and Terminal-Bench, and first among the six models on the long-horizon SWE-sweep and ProgramBench tasks. They attribute an improvement on long-horizon software engineering to co-training with the model’s native harness."
+        },
+        {
+          "page": 25,
+          "top": 0.48767171717171715,
+          "left": 108,
+          "title": "Knowledge Work",
+          "children": [],
+          "summary": "The knowledge-work evaluation tests enterprise tool use on AutomationBench, PI-AutomationBench, EnterpriseOps-Gym, and APEX-Agents, plus document-grounded search and reasoning on GDP.pdf, PI-OfficeQA, and text-only HLE-Diamond. The authors report that INTELLECT-4 leads this group’s cost–performance Pareto frontier while using less than half the total parameter count of Inkling 2 Small. PI-AutomationBench and PI-OfficeQA are audited variants with repaired tasks or grading, and GDP.pdf is evaluated in text-only mode using LiteParse-parsed documents."
+        },
+        {
+          "page": 25,
+          "top": 0.6608863636363637,
+          "left": 108,
+          "title": "Frontier Agents",
+          "children": [],
+          "summary": "The authors evaluate INTELLECT-4 on RuneScapeBench, FutureSim, and GameDevBench, three agent benchmarks excluded from its reinforcement-learning training mix, using network-isolated Prime Sandboxes with deny-all egress. They report that skills such as persistent state tracking, error recovery, and context compaction generalize to long open-world episodes and forecasting markets, while Prime Agent improves Godot engineering results relative to the benchmarks’ original baselines; the latter comparison holds the harness constant across models."
+        },
+        {
+          "page": 26,
+          "top": 0.09090909090909091,
+          "left": 108,
+          "title": "Harness",
+          "children": [],
+          "summary": "With identical INTELLECT-4 weights, the Harness Tax evaluation reports a 71.6% pass rate at $0.067 mean cached episode cost in Prime Agent, versus 63.0% at $0.054 in Pi and 66.7% at $0.192 in Claude Code. The authors attribute Prime Agent’s higher accuracy per token to co-training with persistent Python state, programmatic tool composition, and native context compaction, which they say reduce tool-call round-trips and preserve intermediate state. Harness Tax is only a proxy for tool-call overhead, not a full measure of harness capability."
+        },
+        {
+          "page": 26,
+          "top": 0.529479797979798,
+          "left": 108,
+          "title": "Safety",
+          "children": [],
+          "summary": "In the reported safety tests, INTELLECT-4 has the lowest refusal rate on safe XSTest prompts (0.7%) among five models, while refusing 81.3% of unsafe prompts and scoring 0.010 on StrongREJECT. For tool-agent safety, it records 0.7% targeted attack success on AgentDojo, with 87.8% utility under attack, and ties for the highest ToolEmu safety score (2.28/3), with 23.8% failure incidence. These are benchmark results using Prime Agent at maximum reasoning effort and GLM-5.3 Flash as judge, not guarantees of safe real-world behavior."
+        }
+      ],
+      "summary": "Across 14 agentic benchmarks, INTELLECT-4 outperformed the same-base DeepSeek-V4-Flash-0731 on 13, and the authors place it on the cost–score Pareto frontier in overall, coding, and knowledge-work comparisons. Results use different production-grade harnesses for comparison models and Prime Agent for INTELLECT-4, so they are not a controlled model-only comparison; episode cost is a theoretical estimate based on token volume and architecture. The reported results also show mixed safety tradeoffs: INTELLECT-4 had the lowest safe-prompt over-refusal rate among the compared models and low AgentDojo attack success, but did not lead every safety measure."
+    },
+    {
+      "page": 27,
+      "top": 0.2982310606060605,
+      "left": 108,
+      "title": "Limitations",
+      "children": []
+    },
+    {
+      "page": 27,
+      "top": 0.4868232323232323,
+      "left": 108,
+      "title": "Conclusion & Future Work",
+      "children": [],
+      "summary": "The authors present INTELLECT-4 as a 284B-parameter Mixture-of-Experts model post-trained from DeepSeek-V4-Flash-Base, with data generation, supervised fine-tuning, reinforcement learning, and evaluation on one stack. They report asynchronous execution supporting more than 20,000 concurrent rollouts, 3.37× output throughput per GPU versus vLLM’s default setup on identical hardware, and mismatch KL below 0.007 over 1,000+ steps despite rollouts up to 64 steps stale. Across 14 agentic benchmarks, it outperforms DeepSeek-V4-Flash-0731 on 13; the authors propose extending its message schema for multi-agent interaction."
+    },
+    {
+      "page": 28,
+      "top": 0.09090909090909091,
+      "left": 108,
+      "title": "References",
+      "children": []
+    },
+    {
+      "page": 35,
+      "top": 0.09090909090909091,
+      "left": 108,
+      "title": "Author List",
+      "children": []
+    },
+    {
+      "page": 35,
+      "top": 0.21473989898989893,
+      "left": 108,
+      "title": "Renderer Details",
+      "children": [
+        {
+          "page": 35,
+          "top": 0.30534217171717176,
+          "left": 108,
+          "title": "Special tokens",
+          "children": [],
+          "summary": "The INTELLECT-4 renderer assigns its 17 structural tags, in order, to reserved placeholder-token slots 0–16 in the DeepSeek-V4 vocabulary, preserving vocabulary size and embedding-matrix shapes. All 17 tags therefore begin with embeddings that were untrained in the base model; the renderer instead reuses the base model’s begin- and end-of-sentence tokens."
+        },
+        {
+          "page": 35,
+          "top": 0.6221982323232323,
+          "left": 108,
+          "title": "Examples",
+          "children": [],
+          "summary": "The examples show the production renderer encoding a research-agent episode with parallel tool calls, multiple users, and the system’s tool declarations and metadata. The renderer emits a bare token sequence without whitespace; only the renderer produces special tokens, so literal tag-like text in tool output remains ordinary content and cannot close an environment block or end a turn. The excerpt identifies the agent’s two turns as trained spans."
+        }
+      ],
+      "summary": "The renderer assigns 17 structural, channel, and field tags to reserved DeepSeek-V4 vocabulary slots, preserving vocabulary size and embedding-matrix shapes; all 17 begin from placeholder embeddings untrained in the base model. It reuses the base model’s sentence-boundary tokens and emits a bare token sequence without whitespace. Because only the renderer emits special tokens, tag-like text inside tool output remains ordinary content and cannot close an environment block or end the agent’s turn, as illustrated by the prompt-injection example."
+    },
+    {
+      "page": 37,
+      "top": 0.09090909090909091,
+      "left": 108,
+      "title": "Inference Details",
+      "children": [
+        {
+          "page": 37,
+          "top": 0.14558333333333337,
+          "left": 108,
+          "title": "Benchmark setup",
+          "children": [],
+          "summary": "The benchmark setup compares configurations in which each row of Table 1 adds one change to the preceding row. All rows, including the vLLM baseline, use sampling-support capture and the R3 support for disaggregated serving introduced in vLLM 0.35; the excerpt provides no benchmark results."
+        },
+        {
+          "page": 37,
+          "top": 0.21546085858585856,
+          "left": 108,
+          "title": "Adaptive concurrency",
+          "children": [],
+          "summary": "The adaptive-concurrency controller measures time in pool turnovers, where each completed rollout advances the clock by 1/N for N in-flight rollouts, and evaluates decode throughput over windows of at least three minutes and half a turnover. It raises concurrency when the cap is limiting, searches around a baseline, and reduces or cancels excess rollouts under queueing or sustained throughput degradation. It also responds to trainer demand, pauses during weight updates, and caps active contexts per prefill GPU to fit prefix-cache capacity."
+        },
+        {
+          "page": 37,
+          "top": 0.5584924242424243,
+          "left": 108,
+          "title": "Sampling-support capture",
+          "children": [],
+          "summary": "Sampling-support capture packs each retained token ID and its log-probability into one 64-bit word. It stores supports at their actual size rather than padding them to 512 tokens, and transfers each step’s supports to the host in one asynchronous operation. On DeepSeek-V4-Flash, a support contains about 14 tokens on average."
+        },
+        {
+          "page": 37,
+          "top": 0.6421439393939393,
+          "left": 108,
+          "title": "Host-path optimizations",
+          "children": [],
+          "summary": "DeepSeek-V4-Flash’s KV-cache groups use block sizes of 64, 64, 256, 4, 8, and 64 tokens. Because vLLM hashes at the groups’ 4-token greatest common divisor, a 75k-token prompt requires about 19,000 chained SHA-256 hashes; an 80k-token request can also hold about 34,000 block objects, mostly pointing to a shared null block. The described optimizations move hashing out of the step loop, use shared memory for step synchronization, chunk prefix lookups, and represent runs of null blocks compactly. Moving prompt hashing to the API server reduces reported per-request overhead from 51 ms to 0.36 ms; in the full disaggregated setup, prefill bottlenecks limit throughput gains relative to decode-step-time gains."
+        }
+      ],
+      "summary": "The appendix describes inference-stack details including adaptive concurrency, sampling-support capture, and host-path optimizations. Its controller adjusts rollout concurrency using throughput, queued share, overload signals, and trainer demand, while limiting active contexts to prefill prefix-cache capacity. On DeepSeek-V4-Flash, sampling supports average about 14 tokens; separating prompt hashing from the engine step loop reduces reported per-request hashing overhead from 51 ms to 0.36 ms. In the full disaggregated setup, throughput gains are smaller than decode-step-time gains because prefill becomes the bottleneck."
+    },
+    {
+      "page": 38,
+      "top": 0.13123484848484848,
+      "left": 108,
+      "title": "Context Parallelism for DeepSeek-V4 Attention",
+      "children": []
+    },
+    {
+      "page": 40,
+      "top": 0.09090909090909091,
+      "left": 108,
+      "title": "Micro-batch Balancing",
+      "children": [],
+      "summary": "The trainer balances estimated training FLOPs rather than token counts because sparse-attention cost is nonlinear in sequence length. It packs rollouts by first-fit decreasing under a 256k-token micro-batch limit, estimates costs including the sliding window, compressed context, and sparse-attention indexer, then assigns equal numbers of micro-batches to 24 ranks using a deterministic differencing procedure and swaps that reduce maximum load. Planning runs in the background, independently on each rank, without a central scheduler."
+    },
+    {
+      "page": 40,
+      "top": 0.3872916666666667,
+      "left": 108,
+      "title": "Fused Load Balancing in Mega MoE",
+      "children": []
+    },
+    {
+      "page": 42,
+      "top": 0.6557601010101011,
+      "left": 108,
+      "title": "Agent Harness Details",
+      "children": [
+        {
+          "page": 42,
+          "top": 0.7472815656565657,
+          "left": 108,
+          "title": "Architecture",
+          "children": [],
+          "summary": "The harness separates model-turn streaming and durable conversation logging in RLMEngine from cell-level access to the asynchronous rlm.* API, mediated by SessionTreeSupervisor over a Unix-domain socket. Execution can be split across stdio or authenticated TCP in a private network, and the log is synchronized before each cell. If a disk write fails, the engine truncates the log to its last complete record and retains pending entries in memory, avoiding partial-record corruption."
+        },
+        {
+          "page": 43,
+          "top": 0.09090909090909091,
+          "left": 108,
+          "title": "Tools and jobs",
+          "children": [],
+          "summary": "The harness provides an exact-once string-replacement edit tool and shell access, with bash, fetch, and search listed as optional. MCP metadata from stdio and streamable-HTTP servers is indexed up to 64 MiB; tools can be discovered by TF-IDF-weighted search and loaded as typed asynchronous functions. Shell jobs return handles after 10 seconds by default, with limits of 32 concurrent and 1,024 total jobs per rollout; long results are excerpted in the conversation, while logs retain up to 512 KiB from each end."
+        },
+        {
+          "page": 43,
+          "top": 0.33640909090909094,
+          "left": 108,
+          "title": "Sub-agents and events",
+          "children": [],
+          "summary": "The agent pool has four slots shared by the root agent, sub-agents, and compaction calls; it does not preempt running calls and schedules agents at the same depth by arrival order. Events and parent-child messaging support result retrieval, steering, cancellation, and delivery-failure notices, while the inbox holds up to 10,000 events of at most 64 KiB each. A rollout can maintain 64 active watches and 1,024 total; waits last up to 300 seconds, and previously announced events do not wake the agent again."
+        },
+        {
+          "page": 43,
+          "top": 0.7025227272727274,
+          "left": 108,
+          "title": "Context compaction",
+          "children": [],
+          "summary": "nano-rlm reads the provider’s context-window size W and reserves up to 24,576 tokens for a handoff summary; compaction begins at the specified prompt threshold or on a provider-reported overflow. Before summarizing, it progressively removes older tool output, reasoning, and middle exchanges while protecting the system prompt, initial task or prior summary, and newest exchange. A valid plain-text summary replaces the prior window, with earlier windows accessible through history; invalid summaries stop with format_violation and reward −1, whereas provider rejection or unrecoverable context stops with compaction_failed."
+        },
+        {
+          "page": 44,
+          "top": 0.23091414141414143,
+          "left": 108,
+          "title": "Tracing and fault handling",
+          "children": [],
+          "summary": "The harness attaches model-request and session IDs to calls and records typed links among sub-agent, messaging, cancellation, compaction, and format-violation events in the rollout message graph. Each rollout is limited to 10,000,000 new completion and uncached prompt tokens across agents and compactions; exhaustion yields reward −1. Calls are retried five times and then retried with 15–120-second waits, while kernels may restart up to three times without rerunning an interrupted cell; XML tags distinguish harness notices and parent messages from task content."
+        }
+      ],
+      "summary": "The appendix specifies nano-rlm’s agent harness, including its execution architecture, tools, sub-agent controls, context compaction, tracing, and fault handling. Defaults include one training-time compaction attempt, four concurrent agent slots, and a 10-million-new-token rollout budget; exceeding the budget yields reward −1. Compaction reserves up to 24,576 tokens for a summary, while malformed summaries also receive −1 and provider or recovery failures stop with compaction_failed."
+    },
+    {
+      "page": 44,
+      "top": 0.43540656565656566,
+      "left": 108,
+      "title": "Data Factory Details",
+      "children": []
+    },
+    {
+      "page": 45,
+      "top": 0.15885479797979796,
+      "left": 108,
+      "title": "Prime Sandboxes",
+      "children": [
+        {
+          "page": 45,
+          "top": 0.22275631313131314,
+          "left": 108,
+          "title": "Architecture",
+          "children": [],
+          "summary": "The control plane serializes sandbox actions through durable per-sandbox queues, while a stateless gateway authenticates traffic and routes it to worker nodes; the system completed more than 200 million actions during training. Placement evaluates a bounded set of warm and live nodes rather than the entire fleet, balancing cached-image restore cost against current CPU, memory, and disk availability. Worker nodes can reject placements under pressure, causing retries elsewhere, so bursts can overflow before capacity is saturated."
+        },
+        {
+          "page": 45,
+          "top": 0.6648510101010101,
+          "left": 108,
+          "title": "Images, snapshots, and forks",
+          "children": [],
+          "summary": "Prime Sandboxes stores immutable, deterministic Docker-image conversions and related snapshots in a shared content-addressed, copy-on-write format. Image blocks and snapshot memory load lazily, while guest identity and randomness are applied after restoring tenant-neutral boot snapshots. Checkpointing briefly pauses a VM, freezes its disk layer, and copies memory using Linux copy-on-write; the original resumes on a fresh overlay as uploads proceed asynchronously. Forks restore from checkpoints, and one sandbox history exceeds 700 snapshots."
+        }
+      ],
+      "summary": "Prime Sandboxes uses per-sandbox durable action queues, worker long-polling, and idempotent retries; the control plane reports more than 200 million completed actions. Placement evaluates a bounded candidate set, balancing image-cache locality against live CPU, memory, and disk capacity, with worker-side pressure checks and retries. Images, boot snapshots, checkpoints, and forks share content-addressed copy-on-write storage; lazy image loading and memory restoration support faster startup, and checkpoint histories have exceeded 700 snapshots for one sandbox."
+    },
+    {
+      "page": 46,
+      "top": 0.20017676767676762,
+      "left": 108,
+      "title": "SFT Data Details",
+      "children": [
+        {
+          "page": 46,
+          "top": 0.2640782828282828,
+          "left": 108,
+          "title": "Composition",
+          "children": [],
+          "summary": "The SFT dataset comprises 35.5 billion trainable tokens, of which software engineering contributes 45.5% and search 27.8%; the authors note that long agentic trajectories help explain their combined near-three-quarters share. Math accounts for 10.1%, science 4.9%, and the remaining domains each contribute smaller shares, including chat, professional, enterprise, safety, computer/browser use, and logic. Reported shares are rounded to one decimal place."
+        },
+        {
+          "page": 47,
+          "top": 0.09090909090909091,
+          "left": 108,
+          "title": "Research swarms",
+          "children": [],
+          "summary": "In one research swarm designing a pre-training corpus, a director set priorities and allocated compute, a verifier checked results against experiment logs, and specialist teams investigated code passes, PDF extraction, and web-page selection. The teams coordinated through a local messaging server and shared a Git repository for reviewing changes, while using a common GPU queue for experiments. The figure describes one swarm and shows three teams working in parallel."
+        },
+        {
+          "page": 47,
+          "top": 0.4469785353535354,
+          "left": 108,
+          "title": "RL Residency environments",
+          "children": [],
+          "summary": "Trajectories from environments contributed by residents of the Prime Intellect RL Residency program were included in the SFT dataset. The excerpt names five residents but does not describe the environments or report their results."
+        }
+      ],
+      "summary": "The SFT dataset contains 35.5 billion trainable tokens, with software engineering at 45.5% and search at 27.8%; the authors attribute their combined share of nearly three quarters partly to long agentic trajectories. Research swarms used a director, verifier, and parallel specialist teams working through shared messaging, Git review, and a GPU queue. The excerpt also acknowledges RL Residency environments whose trajectories contributed to the dataset."
+    },
+    {
+      "page": 47,
+      "top": 0.5317613636363636,
+      "left": 108,
+      "title": "FP8 Weights and Stochastic Rounding",
+      "children": [
+        {
+          "page": 47,
+          "top": 0.7062777777777779,
+          "left": 108,
+          "title": "Analytic argument",
+          "children": [],
+          "summary": "The authors compare cast-induced excess loss using a second-order expansion in rounding error, assuming diagonal curvature is typically nonnegative. For off-grid weights with independent uniform bin positions, their model predicts SR excess loss of ΣHᵢᵢbᵢ²/12 versus RTN’s ΣHᵢᵢbᵢ²/24, favoring RTN independently of the update. For on-grid weights that have moved less than half a bin, RTN maps them back to their starting values, whereas SR can cast a whole-bin move with probability about |∆ᵢ|/bᵢ; SR can then have lower excess loss when the loss minimum lies more than half a bin away along a weight. These are conditional analytic predictions, not assumption-free guarantees."
+        },
+        {
+          "page": 48,
+          "top": 0.7342424242424243,
+          "left": 108,
+          "title": "Experimental evidence",
+          "children": [],
+          "summary": "The experiments compare RTN and SR on DeepSeek-V4-Flash and on a Qwen3-30B-A3B proxy trained from both on-grid and off-grid starts. Training used Muon at learning rate 10⁻⁵, FP8 forward casts with power-of-two scales on 128 × 128 blocks, and one run per configuration; the authors report that on-grid RTN loss exceeded SR’s, while SR tracked BF16, and off-grid runs nearly coincided. Their update-retention measurements also show that on-grid RTN initially passes fewer updates, with the effect fading over training; by step 3,600 in INTELLECT-4 SFT, simulated RTN kept almost all the update, leading the authors to expect little RTN bias in subsequent RL."
+        }
+      ],
+      "summary": "The authors argue that round-to-nearest (RTN) can initially suppress updates when released FP8 weights lie exactly on the quantization grid: small master-weight changes leave the forward-pass cast unchanged until a half-bin threshold is crossed. Stochastic rounding (SR) makes the cast unbiased and can transmit fractional-bin updates probabilistically; their second-order analysis predicts SR may help from an on-grid start but can incur greater excess loss off grid, under stated curvature and position assumptions. In the reported runs, on-grid RTN training loss was higher, while off-grid results were similar across casts."
+    },
+    {
+      "page": 51,
+      "top": 0.09090909090909091,
+      "left": 108,
+      "title": "Synthetic Scientific Tasks",
+      "children": [],
+      "summary": "The appendix describes a staged pipeline for generating synthetic scientific task families: agents draft and screen briefs, build tasks without benchmark access, and subject families to intake checks and adversarial review, with up to four revision rounds. Accepted tasks are piloted with four normal solver runs plus exploit and leakage checks; tasks solved in all four normal runs are withheld. Graders run in isolated containers and award full reward only when every named check passes, and post-release audits can remove families when method-free outputs earn full credit. The excerpt describes the process, not an evaluation of its effectiveness."
+    },
+    {
+      "page": 52,
+      "top": 0.4133295454545455,
+      "left": 108,
+      "title": "Exact Score Centering Derivation",
+      "children": [],
+      "summary": "For each token prefix, the sampler records exact probabilities over its truncated support (top-p 0.99, capped at top-k 512), and the trainer renormalizes its policy over that same support. With the IcePop acceptance band [0.2, 5.0], masked importance weighting can give the sampled score a nonzero expectation; the derivation shows that the sampler probability cancels inside this expectation. Subtracting the exact prefix-level expectation with stop-gradient weights centers the score without estimating probability mass outside the sampled support, and the correction applies even when the sampled token is rejected."
+    },
+    {
+      "page": 53,
+      "top": 0.09090909090909091,
+      "left": 108,
+      "title": "Extended Evaluation Details",
+      "children": [
+        {
+          "page": 53,
+          "top": 0.18690656565656563,
+          "left": 108,
+          "title": "Evaluation Protocol and Sandbox Isolation",
+          "children": [],
+          "summary": "All frontier suites run in network-isolated Prime Sandboxes with deny-all egress; automated trace audits check for network activity, intact verifier boundaries, and bounded execution errors. The protocol uses native metrics, including mean pass rate against cached episode cost for the Harness Tax ablation, 30-minute log-skill progression for RuneScapeBench, time-weighted Brier Skill across 20 markets for FutureSim, and pass rate on 333 text-only Godot tasks for GameDevBench."
+        },
+        {
+          "page": 53,
+          "top": 0.39402146464646465,
+          "left": 108,
+          "title": "Theoretical Inference Cost and Panel Coverage",
+          "children": [],
+          "summary": "Figure 1’s score axis averages native benchmark scores unweighted across 14 overall, five coding, or seven knowledge-work benchmarks, whereas its theoretical inference-cost axis includes only suites with full token counts. Per-episode cost is estimated as (0.25N_in + N_out) × P_active × α and aggregated by geometric mean over 10 overall suites or four suites in each category. The appendix lists model active-parameter counts and attention factors, including α = 0.65 for sparse attention and 1.00 otherwise; these are theoretical cost estimates, not measured runtime costs."
+        }
+      ],
+      "summary": "The appendix specifies that frontier-suite comparisons use five open-weight baselines and mean native-unit scores, with runs in network-isolated Prime Sandboxes under deny-all egress and automated trace audits. It lists the scope and metrics for Harness Tax, RuneScapeBench, FutureSim, and text-only GameDevBench, and distinguishes the benchmark sets used for Figure 1’s score and theoretical-cost axes. The cost axis uses only suites with full token counts and aggregates estimated per-episode costs by geometric mean; the excerpt supplies coverage and parameters, not comparative performance results."
+    }
+  ]
+}

@@ -1,0 +1,119 @@
+{
+  "version": "2612.20551v1",
+  "sha256": "d901db88a83e94e4dc6db617f3f858abe153967e57914fb591d7367eab84ea8f",
+  "writer": "gpt-6-luna",
+  "reviewer": "gpt-6-luna",
+  "tree": [
+    {
+      "page": 1,
+      "top": 0.602336409744741,
+      "left": 70.866,
+      "title": "Introduction",
+      "children": [],
+      "summary": "The introduction proposes SENS, a repeatable self-evolution loop in which a model’s post-verifiable-RL copy reveals token-level capability gaps, guides synthesis of new problems, and teaches the student through on-policy distillation (OPD) before another RL round. The authors test it in a fixed, verifiable finite-integer task space and report that nine rounds on Qwen3-4B raise the six-benchmark math average by 24.28 percentage points over the cold-start teacher, with zero-shot coding transfer. These are results in the reported setup, not evidence of improvement in unrestricted task domains."
+    },
+    {
+      "page": 1,
+      "top": 0.793933886849826,
+      "left": 306.142,
+      "title": "Related Work",
+      "children": []
+    },
+    {
+      "page": 2,
+      "top": 0.7525721887657533,
+      "left": 306.142,
+      "title": "Method",
+      "children": [],
+      "summary": "SENS starts with a student and a teacher produced by an initial verifiable-RL update. For each round, a synthesizer initialized from the teacher generates structured tasks that a fixed interpreter validates, solves by exact enumeration, and renders as questions; support-aware token divergence between student and teacher scores candidates for OPD. After distillation, the method re-scores fresh candidates using remaining divergence together with an accuracy-advantage signal, then applies GRPO to produce the next teacher. The excerpt’s reported benchmark results are specific to the paper’s experiment."
+    },
+    {
+      "page": 4,
+      "top": 0.37978001876729733,
+      "left": 70.866,
+      "title": "Experiments",
+      "children": [
+        {
+          "page": 4,
+          "top": 0.4010939671453515,
+          "left": 70.866,
+          "title": "Experimental Setup",
+          "children": [],
+          "summary": "The setup specifies nine external-data-free rounds after a 1,024-problem GRPO cold start, using 2,048 candidates per round, 256 selected tasks each for OPD and RL, and eight rollouts. Each round uses 20 synthesizer steps and 32 steps each for OPD and RL, with learning rate 10⁻⁶ and eight A100 80GB GPUs. Tasks come from a bounded finite-integer grammar and are checked and solved by exact enumeration before being rendered for the model. Evaluation uses a 31,744-token cap for math and a 16,384-token context for coding; the task grammar excludes geometry and continuous mathematics."
+        },
+        {
+          "page": 4,
+          "top": 0.7893085795056362,
+          "left": 306.142,
+          "title": "Main Results",
+          "children": [],
+          "summary": "On the six-benchmark math average, the cold-start update raises Qwen3-4B from 40.99% to 43.77%, while nine SENS rounds raise the teacher to 68.05%, a further 24.28 percentage points; the paper attributes 89.7% of total gain to those rounds. AIME24/25/26 improve by 31.46, 30.21, and 29.79 points, while MATH500 rises from 87.20% to 94.00%. Without code training data, the coding average increases from 28.90% for the cold-start teacher to 31.22%; MBPP+ falls by 1.10 points, so transfer is not uniform across benchmarks."
+        }
+      ],
+      "summary": "The experiments use Qwen3-4B in non-thinking mode: 64 full-parameter GRPO steps on 1,024 DAPO math problems create the cold-start teacher, followed by nine SENS rounds without external data. Synthesis is confined to a finite-integer grammar with one to three bounded variables, at most 20,000 assignments, arithmetic constraints, and count/sum/min/max queries; a deterministic interpreter rejects invalid tasks and computes exact answers. The authors report 36,864 verified candidates, with 2,304 tasks selected each for OPD and RL. Evaluation covers six math benchmarks and zero-shot coding benchmarks under stated sampling and context limits."
+    },
+    {
+      "page": 5,
+      "top": 0.3089596027984654,
+      "left": 70.866,
+      "title": "Discussion and Mechanistic Analysis",
+      "children": [
+        {
+          "page": 5,
+          "top": 0.4764339759350984,
+          "left": 70.866,
+          "title": "Per-Round OPD Fitting and Cumulative Shift",
+          "children": []
+        },
+        {
+          "page": 5,
+          "top": 0.5194003967264131,
+          "left": 306.142,
+          "title": "e-Geodesic Directions and Outcome Re-Selection",
+          "children": [],
+          "summary": "Across nine rounds, OPD updates largely follow the one-dimensional e-geodesic between the current student and teacher, while RL updates add substantial residual movement off that line. The authors report that RL steps are locally near-orthogonal to the preceding OPD step but usually positively aligned with the cumulative trajectory, which they interpret as progress on distinct failure modes rather than aimless drift. Since mean token-level KL can remain near 0.0004 even when selected tasks show a 23.63 percentage-point teacher-accuracy advantage, outcome re-selection is used to expose sparse branching errors and support further RL gains."
+        },
+        {
+          "page": 7,
+          "top": 0.5859221513499389,
+          "left": 70.866,
+          "title": "Capability Boundary: Stabilization vs. Coverage",
+          "children": [],
+          "summary": "On 90 AIME problems evaluated with 16 samples each, the authors attribute the nine-round improvement to both stabilization of problems already solved at least once and expansion into new coverage. From T1 to T10, avg@16 rose by 30.49 percentage points, pass@16 by 21.11 points, and vote@16 by 33.89 points; problems solved at least once increased from 48 to 67, with none of the 90 regressing by the reported per-problem classification. Of 439 net additional correct samples, 65.8% came from stabilization and 34.2% from newly solved problems; late-round results indicate some shift toward consolidation."
+        },
+        {
+          "page": 7,
+          "top": 0.4444321704735773,
+          "left": 306.142,
+          "title": "Cross-Structure and Cross-Domain Transfer",
+          "children": [],
+          "summary": "The authors report transfer beyond the finite-integer synthesis grammar: on 40 AIME geometry and continuous-math problems, T10 improved avg@16 by 31.09 percentage points over T1, contributing 45.33% of the 439 net additional correct answers on AIME24–26. Hard MATH500 subsets also improved, including Level 4–5 geometry (+18.48 points) and precalculus (+25.00 points); the study reports zero exact normalized text overlap between synthetic candidates and test problems. In a separate probe without code training data, math-only rounds shifted CodeContests prefix distributions and accompanied zero-shot gains, but these measurements do not establish the transfer mechanism."
+        }
+      ]
+    },
+    {
+      "page": 8,
+      "top": 0.27655513190559333,
+      "left": 306.142,
+      "title": "Discussion",
+      "children": [],
+      "summary": "The discussion presents SENS as a fixed pipeline coupling capability-gap discovery, on-policy distillation, outcome-based re-selection, and separate student and RL-teacher branches. The authors argue that OPD transfers dense token preferences while re-selection recovers residual task-level weaknesses that mean token KL can obscure; they report a +5.83 percentage-point Round-9 AIME RL gain after only +0.28 points from OPD. Evidence is limited to one base model, Qwen3-4B, and nine rounds, without larger-scale or multi-seed studies or matched-budget component ablations; extension also depends on scalable, low-noise verifiers."
+    },
+    {
+      "page": 12,
+      "top": 0.504324793025217,
+      "left": 70.866,
+      "title": "Training Configuration and Prompt Interface",
+      "children": [],
+      "summary": "The appendix reports evaluation and probing settings: each math checkpoint generated 4,560 evaluation trajectories, using 16 samples per problem on five competition suites and four per problem on MATH500, at temperature 0.7 and top-p 0.95, with a 31,744-token cap. The 90 AIME probe items had zero normalized exact matches against the 19 inspected training files, and confidence intervals used stratified paired bootstrap resampling. Coding evaluations used a 16,384-token context, with sampling and grading settings varying by benchmark."
+    },
+    {
+      "page": 12,
+      "top": 0.7818966848400623,
+      "left": 70.866,
+      "title": "Supplementary Tables and Diagnostics",
+      "children": [],
+      "summary": "Supplementary diagnostics provide full nine-round math and code distribution measures, stage-wise accuracy, structural statistics for generated problems, transfer breakdowns, and direction and reranking analyses. Across rounds, AIME cumulative reverse KL from S1 to the teacher rose to 0.04725, while per-round OPD updates tracked their e-geodesics and RL updates retained large residual components; code-prefix reverse KL reached 0.03816 by Round 9. The appendix also reports Round-9 online RL accuracy rising from 74.37% to 83.89% over four passes on the selected 256 tasks, while full Pool B accuracy was effectively flat."
+    }
+  ]
+}

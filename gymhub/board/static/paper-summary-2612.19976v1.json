@@ -1,0 +1,250 @@
+{
+  "version": "2612.19976v1",
+  "sha256": "94914ce125af0b6a206330f3ffb8777a4bc2231fd9277fab3f5bc5bcfa115a9a",
+  "writer": "gpt-6-luna",
+  "reviewer": "gpt-6-luna",
+  "tree": [
+    {
+      "page": 2,
+      "top": 0.09447095959595964,
+      "left": 108,
+      "title": "Introduction",
+      "children": [],
+      "summary": "Valen-Decision-1.5 combines typed decisions and visual grounding in one request: it encodes a shared text, image, or video state once, then returns probability distributions or object boxes without generating text. The authors report improved proper-scoring losses with model size and strong peer results, but also document limits: an attention ablation confounds changes to state and question attention, and grounding confidence can be high for a box around the wrong object, so callers must verify coverage and box meaning."
+    },
+    {
+      "page": 3,
+      "top": 0.09447095959595964,
+      "left": 108,
+      "title": "Scope and Open Release",
+      "children": [],
+      "summary": "The release includes five Apache 2.0 checkpoints, exported in Transformers and ONNX formats, plus BF16 GGUF packages, JevalKit, frozen benchmark views, and VisualDecisionBench. Evaluation results are tied to specified public Decision Index tracks and dated JevalKit snapshots; harness changes cause 0.01–0.21-point differences across snapshots. The grounding study covers 30 curated expressions on 13 images, not full-split localization, which the report identifies as still open."
+    },
+    {
+      "page": 3,
+      "top": 0.49140909090909096,
+      "left": 108,
+      "title": "Architecture and Training",
+      "children": [
+        {
+          "page": 4,
+          "top": 0.3649545454545454,
+          "left": 108,
+          "title": "Typed Questions and Shared State",
+          "children": [],
+          "summary": "Each request pairs an interleaved text, image, or 16-frame video state with ordered typed questions: predicates return a true probability, choices distribute probability over caller-supplied candidates, scores return probabilities over ordered levels and their expected index, and bbox questions return a normalized box and confidence. The compiler places all question schemas before their readout spans in one sequence and assigns segment IDs to the shared prefix, delimiters, and each question. Reusing the state encoding saves (n−1)|s| tokens; a 640 × 480 image contributes 300 visual tokens."
+        },
+        {
+          "page": 4,
+          "top": 0.5857638888888889,
+          "left": 108,
+          "title": "Hybrid Backbone and Block Attention",
+          "children": [],
+          "summary": "The backbone interleaves three causal Gated DeltaNet layers with one full-attention layer, and the proposed changes apply only to full attention. All questions share a suffix over a bidirectional prefix; masks range from causal or prefix-LM attention to unrestricted suffix attention and question- or bbox-block visibility. In bbox_blocks, non-box questions share block 1 while boxes retain their question IDs. The authors report zero prefix drift when suffixes change, enabling cache reuse for an identical prefix, but causal recurrence can still carry information between questions, so mask visibility alone does not ensure order invariance."
+        },
+        {
+          "page": 5,
+          "top": 0.09447095959595964,
+          "left": 108,
+          "title": "Decision and Grounding Heads",
+          "children": []
+        },
+        {
+          "page": 5,
+          "top": 0.8548181818181818,
+          "left": 108,
+          "title": "Data and Training",
+          "children": [],
+          "summary": "Training extends the earlier decision corpus with typed text and vision examples and mixed grounding requests, including boxes paired with choices and predicates. After deduplication, an eight-question limit, an 8,000-token cap, and overlap checks, the training mixture contains 1.70M records and 2.80M questions. Decision objectives combine cross-entropy and Brier loss, with ranked probability score added only for ordinal questions; the authors first train heads with the backbone frozen, then fine-tune jointly, using PyTorch FSDP for the 27B model."
+        }
+      ],
+      "summary": "The system packs typed questions after a shared state prefix and uses a hybrid backbone with three causal Gated DeltaNet layers per full-attention layer; configurable block masks govern question visibility while keeping the prefix independent of suffix changes. FP32 heads produce predicate, choice, and ordinal-score probabilities or locate boxes by scoring visual tokens and regressing FCOS-style edges. Training combines cross-entropy with Brier loss, adds ranked probability loss for ordinal tasks, and uses soft Gaussian box targets with L1 and generalized-IoU regression; the filtered mixture contains 1.70M records and 2.80M questions."
+    },
+    {
+      "page": 6,
+      "top": 0.7076755050505051,
+      "left": 108,
+      "title": "Predictable Scaling",
+      "children": [
+        {
+          "page": 6,
+          "top": 0.8013611111111111,
+          "left": 108,
+          "title": "Capability Across Sizes and Generations",
+          "children": [],
+          "summary": "Across model sizes, the reported unweighted mean over ten tracks rises monotonically from 75.46 at 0.8B to 87.63 at 27B; at matched sizes, v1.5 improves on v1.0 by 11.0–12.1 points. Gains are especially large on DI Text and Procedural Typed Decisions, while ZhDecisionBench peaks at 92.72% for both 4B and 9B before falling to 91.65% at 27B. The authors also report that 9B exceeds all compared 27B peers on DI Vision, but these results are benchmark-specific rather than evidence of uniform scaling."
+        },
+        {
+          "page": 7,
+          "top": 0.7338396464646465,
+          "left": 108,
+          "title": "Probability Quality",
+          "children": [],
+          "summary": "Across the ten tracks, mean negative log-likelihood declines with size from 0.5890 to 0.3802, while mean Brier score falls from 0.2336 to 0.1233; matched-size mean NLL is 38–46% lower than v1.0. Expected calibration error (ECE) is 0.032–0.041 across v1.5 sizes, compared with 0.074–0.098 for v1.0, and DI Vision NLL falls from 0.7623 to 0.4293. ECE is bin-based, whereas Brier measures distribution-wide error; accordingly, 27B’s Brier improves over 9B while its ECE rises from 0.032 to 0.036."
+        }
+      ],
+      "summary": "Across five model sizes, the reported unweighted mean over ten tracks rises from 75.46 at 0.8B to 87.63 at 27B, while mean negative log-likelihood falls from 0.5890 to 0.3802 and mean Brier score from 0.2336 to 0.1233. At matched sizes, v1.5 exceeds v1.0 by 11.0–12.1 mean-score points and reduces mean NLL by 38–46%, though the comparison also changes the corpus and attention configuration. Scaling is not uniform across every benchmark: ZhDecisionBench peaks at 92.72% for 4B and 9B, then is 91.65% at 27B; mean ECE also rises from 0.032 at 9B to 0.036 at 27B."
+    },
+    {
+      "page": 8,
+      "top": 0.6347121212121212,
+      "left": 108,
+      "title": "Capabilities",
+      "children": [
+        {
+          "page": 8,
+          "top": 0.6600050505050504,
+          "left": 108,
+          "title": "Evaluation Protocol",
+          "children": [],
+          "summary": "The protocol combines official Decision Index kits with JevalKit, which fixes dataset hashes and candidate order, hides labels from model adapters, and records coverage; unsupported inputs are scored as errors. Models produce argmax predictions at temperature 1, with no test-set fitting. DI reports chance-corrected indices and caps Vision inputs at 1.64 megapixels, while VDB-Video uses 16 frames; the six 27B-class systems receive identical prompts and media settings on seven shared JevalKit tracks."
+        },
+        {
+          "page": 8,
+          "top": 0.8222020202020202,
+          "left": 108,
+          "title": "Comparison at 27B",
+          "children": [],
+          "summary": "In the November 6 comparison, Valen-Decision-1.5-27B averages 87.43 across the reported tracks, versus 84.78 for WeMM-JEV-27B, and leads on eight of nine shared tracks. Its DI Vision and DI Text scores are 82.83 and 74.64, respectively, exceeding the strongest peer by 4.90 and 3.02 points; JevBench is the exception, with a one-question gap. Missing answers count as errors, including 2.2% unanswered DecisionBench requests."
+        },
+        {
+          "page": 9,
+          "top": 0.6773030303030303,
+          "left": 108,
+          "title": "Calibration and Selective Automation",
+          "children": [],
+          "summary": "Across seven JevalKit tracks with peer distributions, the authors report that 27B reduces mean Brier score by 32–41% and NLL by 23–35% versus five peers; DecisionBench ECE is 0.0104, compared with 0.0488–0.1051 for peers. For BANKING77, thresholds chosen on validation data were frozen for 1,276 held-out tickets: at a 5% target, the 4B model accepted 971 tickets with 18 errors (76.1% coverage, 1.85% error). At a 2% target it accepted 654 with three errors (51.3% coverage, 0.46% error), illustrating that stricter targets reduce automation coverage."
+        },
+        {
+          "page": 10,
+          "top": 0.6734532828282829,
+          "left": 108,
+          "title": "Rule Execution, Lookup, and Latency",
+          "children": [],
+          "summary": "On the reported rule-execution slices, the 0.8B model reaches 99% accuracy for routing across 36–58 rules and 96% for lookup in 4,000–16,000-character records, versus peer medians of 8% and 38%. Numerical combination is harder, with accuracy rising from 66% at 0.8B to 81% at 4B. After warm-up, mean latency across five text tracks ranges from 38–52 ms at 0.8B–2B to 96–182 ms at 27B; DI Vision takes 602–622 ms and video 1.11–1.41 seconds per clip."
+        },
+        {
+          "page": 10,
+          "top": 0.8082941919191919,
+          "left": 108,
+          "title": "Single-Pass Visual Grounding",
+          "children": []
+        }
+      ],
+      "summary": "The evaluation uses official Decision Index kits and JevalKit; predictions are argmax at temperature 1 without test-set fitting, unsupported inputs count as errors, and Vision is capped at 1.64 megapixels while video uses 16 frames. In the reported 27B comparison, Valen-Decision-1.5 leads on eight of nine shared tracks, with JevBench the exception by one task out of 231; its BANKING77 results also show a coverage–error trade-off when thresholds selected on validation data are applied to held-out tickets. These findings are limited to the stated benchmarks and protocol."
+    },
+    {
+      "page": 11,
+      "top": 0.5745795454545455,
+      "left": 108,
+      "title": "Ablations and Diagnostic Analysis",
+      "children": [
+        {
+          "page": 11,
+          "top": 0.60875,
+          "left": 108,
+          "title": "Paired Attention Mask Ablation",
+          "children": [],
+          "summary": "Two 0.8B models trained with the same data, seed, and recipe differed only in whether the full-attention mask was causal or block_bidirectional; the released bbox_blocks policy was not tested. The block mask significantly improved DecisionBench (+4.10 points), VDB-Video (+1.32), and Procedural Typed Decisions (+1.21), but ACOS accuracy fell 19.21 points, attributed by the authors to its much denser question packing at evaluation than during training."
+        },
+        {
+          "page": 12,
+          "top": 0.7773333333333333,
+          "left": 108,
+          "title": "What Box Confidence Measures",
+          "children": [],
+          "summary": "Examples show that box confidence does not reliably indicate whether the intended object was localized: two swapped cat boxes had IoUs of 0.07 and 0.22 despite confidences of 0.84 and 0.94. Conversely, an accurate glass box with IoU 0.89 had confidence 0.71, while its reference box contained 0.88; the authors explain that in-box mass measures spatial concentration and can mislead in either direction."
+        }
+      ],
+      "summary": "In a paired 0.8B-model ablation on 955K examples (382M tokens), changing the full-attention mask from causal to block_bidirectional produced significant gains on DecisionBench (+4.10 points), VDB-Video (+1.32), and Procedural Typed Decisions (+1.21), with 2.3% longer training and unchanged peak memory of 37.9 GiB. The result was not uniform: ACOS accuracy fell 19.21 points, which the authors associate with evaluation packing about 58 questions per state versus at most five in training; illustrative grounding cases also show that box confidence can be high for incorrect referents or low for accurate boxes."
+    },
+    {
+      "page": 13,
+      "top": 0.41583838383838384,
+      "left": 108,
+      "title": "Limitations and Deployment Mitigations",
+      "children": [
+        {
+          "page": 13,
+          "top": 0.4411313131313131,
+          "left": 108,
+          "title": "Failure Modes",
+          "children": [],
+          "summary": "In BANKING77, the 0.8B model routed a delivery-address request to shipment tracking with 99.1% confidence when address change was absent from the candidate set, so even a 99% threshold would not prevent the error. Adding a greeting changed a size-exchange response from none to refunds; the report also warns that mean ratings can conceal polarized answers, tight boxes can hide referent swaps, and one video frame can miss a relevant event."
+        },
+        {
+          "page": 13,
+          "top": 0.6247121212121212,
+          "left": 108,
+          "title": "Deciding When to Act",
+          "children": [],
+          "summary": "The authors recommend fitting temperature and acceptance thresholds on separate, domain-matched splits and measuring both coverage and error on held-out requests that include realistic greetings and out-of-scope intents. Uncertain or none answers should be escalated; before irreversible actions, applications should check a separate predicate, verify click targets on a crop, perform arithmetic in code, and split long question lists while reusing the prefix cache."
+        }
+      ],
+      "summary": "The report identifies deployment risks including candidate-set omissions, sensitivity to conversational wording, summaries that hide polarized ratings, referent swaps concealed by tight boxes, and video judgments based on a single frame. It recommends calibrating thresholds on separate, domain-matched data, measuring coverage and errors on realistic held-out requests, escalating uncertain cases, verifying predicates and click targets before action, and keeping arithmetic in code."
+    },
+    {
+      "page": 13,
+      "top": 0.7531843434343434,
+      "left": 108,
+      "title": "Conclusion",
+      "children": [],
+      "summary": "The report presents Valen-Decision-1.5 as a multimodal model that shares state across decisions and grounding in one pass, and claims that larger models improve mean scores and probability estimates. It cautions that those estimates alone do not justify action: the candidate set must be complete and the intended referent checked, with future work proposed on adaptive question isolation, referent-aware confidence, broader grounding evaluations, and step-level agent routing and verification."
+    },
+    {
+      "page": 18,
+      "top": 0.09447095959595964,
+      "left": 108,
+      "title": "Contributors",
+      "children": []
+    },
+    {
+      "page": 18,
+      "top": 0.3097815656565656,
+      "left": 108,
+      "title": "Evaluation Methodology",
+      "children": [],
+      "summary": "JevalKit evaluates twelve benchmark views using manifests that record hashes, counts, revisions, licenses, and projection rules; hash mismatches stop evaluation, and unsupported modalities, candidate counts, or input lengths count as errors without truncation. Scoring varies by benchmark and includes hard-label accuracy, probability metrics, ordinal scores, and benchmark-specific official rules. Adapters are tested for valid probability outputs, and prediction journals bind results to dataset, request, weight, and adapter hashes. In one DecisionBench result, 519 unsupported cases reduce accuracy but are excluded from ECE."
+    },
+    {
+      "page": 19,
+      "top": 0.42454545454545456,
+      "left": 108,
+      "title": "Data Filtering and Decontamination",
+      "children": [],
+      "summary": "The supervised-training audit deduplicates state-question pairs, removes sequences over 8,000 tokens, and groups larger question sets into blocks of at most eight; the question limit applies per block even when the full request fits the 16K context. Exclusions use normalized text hashes, exact and perceptual image hashes, COCO IDs, and ScreenSpot screenshot hashes. These steps reduce records from 1.98M to 1.70M and questions from 4.26M to 2.80M. The authors cannot isolate benchmark-specific overlap rates, and they did not audit upstream Qwen pretraining corpora."
+    },
+    {
+      "page": 20,
+      "top": 0.09447095959595964,
+      "left": 108,
+      "title": "Question Types and Languages",
+      "children": [],
+      "summary": "At 27B, DecisionBench accuracy is 94.32% for predicates, 83.95% for choices, and 47.47% for exact ordinal levels, indicating substantially greater difficulty with ordinal judgments; VDB-Image ordinal ECE is 0.166. In contrast, deterministic procedural ordinal scoring reaches 93.93% accuracy with ECE 0.005. The authors note that soft-target Brier scores can reflect annotator disagreement even when hard-label accuracy is perfect. Across English, Turkish, and German JevAltBench results, accuracy rises with model size, but ECE also rises; pooled results do not establish gains in every language."
+    },
+    {
+      "page": 21,
+      "top": 0.09447095959595964,
+      "left": 108,
+      "title": "Mixed Requests and Failure Cases",
+      "children": [],
+      "summary": "The examples illustrate failure modes rather than aggregate rates: the 0.8B model routes an address-change request to tracking with probability 0.991 when several intents are present, and adding polite wording flips a size-exchange request from none to refunds. The report recommends adding an explicit none option, separating intent questions, and validating wording variants. For a fuzzy ordinal judgment, the 27B model returns a diffuse distribution, [0.17, 0.29, 0.43, 0.11], with confidence 0.26; the authors advise inspecting probabilities rather than relying on the mean."
+    },
+    {
+      "page": 21,
+      "top": 0.771405303030303,
+      "left": 108,
+      "title": "Valen-Decision-1.5 System Card",
+      "children": [],
+      "summary": "The system card reports exact agreement between the dense attention mask and two references, unchanged prefix hidden states when suffix questions are replaced, and exact batched-versus-individual outputs; checkpointing changed attention gradients by at most 1.5% relatively. The five checkpoints accept text, images, and 16-frame clips, with a 16K context and training blocks capped at 8,000 tokens and eight questions. Intended uses include routing, moderation, scoring, rule execution, and visual localization; open-ended generation and unverified irreversible actions are out of scope. Low-confidence or none answers should be escalated, and hosted endpoints impose input limits."
+    },
+    {
+      "page": 22,
+      "top": 0.5063825757575757,
+      "left": 108,
+      "title": "Related Work",
+      "children": [],
+      "summary": "The related-work section situates typed-decision systems among reranking, entailment, cloze scoring, reward models, safety classifiers, and generative judges. It connects the model’s attention and grounding approach to block-bidirectional attention, vision-language modeling, prefix encoding, batch prompting, cache reuse, and prior coordinate-decoding or box-regression methods. It also identifies referring-expression and GUI benchmarks as complementary evaluation settings. For evaluation, JevalKit adapts existing harnesses to decision distributions using proper scoring rules, temperature scaling, and selective prediction."
+    }
+  ]
+}

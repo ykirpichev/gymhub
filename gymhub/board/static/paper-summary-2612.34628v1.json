@@ -1,0 +1,287 @@
+{
+  "version": "2612.34628v1",
+  "sha256": "f7cf99cd74cab55af9753318831d16556a8e7a1a1dda8d450511a73def57d93b",
+  "writer": "gpt-6-luna",
+  "reviewer": "gpt-6-luna",
+  "tree": [
+    {
+      "page": 1,
+      "top": 0.678050505050505,
+      "left": 108,
+      "title": "Introduction",
+      "children": [],
+      "summary": "The authors introduce Self-Managing Agent Teams (SMAT), arguing that long-horizon work requires agents to adapt team organization as well as perform task work. In SMAT, every member can recruit, wait, wake, or retire, and can update or remove shared-board notes; the harness enforces resource limits while leaving these choices to agents. The authors report that SMAT built an SMT solver in three hours that outscored the five SMT-COMP 2026 track winners in their local evaluation, with a median score advantage of 86.8%; this is a reported evaluation result, not evidence that the system solved the cited Millennium Prize problems."
+    },
+    {
+      "page": 3,
+      "top": 0.2869886363636363,
+      "left": 108,
+      "title": "Self-Managing Agent Teams",
+      "children": [
+        {
+          "page": 3,
+          "top": 0.3198977272727273,
+          "left": 108,
+          "title": "From Collective Work to Collective Organizing",
+          "children": [],
+          "summary": "SMAT extends decentralized peer coordination from assigning task work to organizing the team itself. Every member, including a recruit, has equal authority to recruit others and work directly with any teammate, so separate subtasks can drive organizational changes in parallel rather than routing decisions through one coordinator. The system provides general operations for changing membership and maintaining shared context; the harness executes chosen operations and enforces resource limits."
+        },
+        {
+          "page": 4,
+          "top": 0.19636994949494946,
+          "left": 108,
+          "title": "Self-Managing Team Structure",
+          "children": [],
+          "summary": "SMAT lets members dynamically control team size and activity through four lifecycle operations: recruit, retire, wait, and wake. A member can recruit a peer for newly discovered work without pausing its own task, providing a handoff note and choosing whether the recruit inherits a copy of its private context or starts fresh. Members can retire when finished, releasing open claims while leaving completed work available, or wait without further model calls while preserving context until awakened or a timer expires."
+        },
+        {
+          "page": 4,
+          "top": 0.46884595959595965,
+          "left": 108,
+          "title": "Self-Managing Team Context",
+          "children": [],
+          "summary": "To address stale or buried information in append-only shared boards, SMAT lets any member post and search notes, then edit or delete them as work changes. Notes can record claims, interface agreements, findings, and completed work; corrections affect what later searches retrieve, while useful results can remain after their author retires. Search results are appended to private contexts. The authors note that directly editing private context can reduce KV-cache reuse, raise inference cost, or remove details needed for tightly coupled work."
+        }
+      ],
+      "summary": "SMAT gives all team members, including recruits, equal authority to organize the team and curate shared context, unlike orchestrator-led systems or decentralized teams with preset membership. Members can recruit peers, retire, wait, or wake one another as task demands change, and can post, search, edit, or delete shared-board notes. The harness executes these operations and enforces resource limits, while members decide how the team and its knowledge evolve."
+    },
+    {
+      "page": 4,
+      "top": 0.769175505050505,
+      "left": 108,
+      "title": "Experiments",
+      "children": [
+        {
+          "page": 4,
+          "top": 0.802340909090909,
+          "left": 108,
+          "title": "Experimental Setup",
+          "children": []
+        },
+        {
+          "page": 5,
+          "top": 0.6796893939393939,
+          "left": 108,
+          "title": "Main Results on ProgramBench",
+          "children": [],
+          "summary": "On ProgramBench, the authors report that three-hour SMAT runs average a 73.05% hidden-test pass rate across five programs, versus 63.04% for Union@16, while costing $1,731 versus $1,861. At the Union@16 budget, SMAT averages 71.40% for $1,207 and exceeds Union@16 on four tasks; it trails on GROMACS, which the authors attribute to a task-specification flaw. SMAT also outperforms the 32-agent Agensh baseline in the reported comparison. These results concern the evaluated tasks and budgets, not software reconstruction generally."
+        },
+        {
+          "page": 7,
+          "top": 0.09090909090909091,
+          "left": 108,
+          "title": "Main Results on SWE-sweep",
+          "children": [],
+          "summary": "Across 948 SWE-sweep bugs in five repositories, SMAT achieved an 11.60% overall fix rate, the highest among the reported methods, versus 9.60% for Mini-swarm + compact, the strongest baseline. The authors report that SMAT also had higher fix rates than Serial × 20 and Mini-swarm + compact at comparable cost, and took at most two hours per repository versus 12.1 hours on average for Serial × 20. Results aggregate repositories and do not imply that SMAT led every baseline in every repository."
+        },
+        {
+          "page": 7,
+          "top": 0.6440984848484849,
+          "left": 108,
+          "title": "Main Results on Terminal-Bench 4.1",
+          "children": [],
+          "summary": "On Terminal-Bench 4.1, averaged over three rounds with tasks equally weighted, SMAT reached 68.45% accuracy (sample SD 1.03), compared with 65.48% for pass@k, 60.12% for Vote@k, and 57.64% for Mean@k. The authors report an 8.33 percentage-point gain over Vote@k and a 2.98-point gain over pass@k at 12.6% lower cost. They attribute the advantage in part to SMAT’s ability to adapt team structure and jointly manage shared context, unlike fixed two-agent teams."
+        }
+      ],
+      "summary": "The experiments compare SMAT across tightly coupled software reconstruction, loosely coupled bug fixing, and largely sequential terminal tasks, reporting task success alongside wall-clock time and aggregate token cost. The excerpt reports that SMAT exceeds Union@16 on four of five ProgramBench tasks within that baseline's cost, reaches an 11.60% overall SWE-sweep fix rate versus 9.60% for the strongest listed baseline, and scores 68.45% on Terminal-Bench versus 65.48% for pass@k. An ablation on Pandoc and FFmpeg also finds gains from self-managed structure and further gains from context management; results are benchmark-specific."
+    },
+    {
+      "page": 8,
+      "top": 0.09090909090909091,
+      "left": 108,
+      "title": "Self-Management in Practice",
+      "children": [
+        {
+          "page": 8,
+          "top": 0.1154734848484849,
+          "left": 108,
+          "title": "Ablation Study",
+          "children": [],
+          "summary": "The ablation separates self-managed team structure from shared-context management across two Pandoc and three FFmpeg budget comparisons. Relative to fixed 32-agent Agensh, the structure-only SMAT variant improves pass rate by 1.96–22.39 percentage points; the largest gains occur on FFmpeg. Full SMAT adds a further 2.30–3.72 points over the structure-only variant and is reported to outperform it at comparable cost in all five comparisons."
+        },
+        {
+          "page": 8,
+          "top": 0.41080808080808084,
+          "left": 108,
+          "title": "How does SMAT manage team structure?",
+          "children": [],
+          "summary": "SMAT teams change size as task needs evolve: reported peak sizes range from 9 to 31 members. For example, the Ctags team grew to 19 within 20 minutes, then declined to 5 as components finished; the FFmpeg team reached 27 early, expanded to 31 mid-run, and later shrank. The authors describe recruitment as decentralized: members can enlist peers for emerging work, and those recruits can organize further help, while completed subtasks allow members to retire."
+        },
+        {
+          "page": 9,
+          "top": 0.09090909090909091,
+          "left": 108,
+          "title": "How does SMAT manage team context?",
+          "children": [],
+          "summary": "Shared task claims and progress updates propagated quickly in the examined FFmpeg and Pandoc teams: teammates retrieved 207 claims and 132 progress updates within five minutes of posting. SMAT members could revise or withdraw outdated notes; across five tasks, the study reports zero retrievals of outdated claims, versus 484 in Agensh. SMAT also had lower PR conflict rates and shorter mean conflict-fix times on four of five tasks, but GROMACS was an exception, with both measures worse than Agensh."
+        }
+      ],
+      "summary": "The ablation results associate self-managed team structure with substantial gains over a fixed 32-agent team, especially on FFmpeg, where the structure-only variant improves pass rate by up to 22.39 percentage points at the reported budget tiers. Adding shared-context management yields a further 2.30–3.72 points across the five comparisons, and full SMAT outperforms the structure-only variant at comparable cost. The authors also describe teams growing or shrinking as tasks change, with members recruiting peers and retiring after completing subtasks."
+    },
+    {
+      "page": 10,
+      "top": 0.09090909090909091,
+      "left": 108,
+      "title": "How Does Self-Management Unlock Collective Intelligence?",
+      "children": [
+        {
+          "page": 10,
+          "top": 0.11504292929292934,
+          "left": 108,
+          "title": "SMAT reorganizes the team as the work unfolds",
+          "children": [],
+          "summary": "In the authors’ FFmpeg trace comparison, all three teams identified missing encoders needed to produce video with sound, but only SMAT completed both the MPEG-4 video and AAC audio encoders. Agensh left the reported video gap unclaimed, while Native Subagents’ lead did not assign the reported audio gap. SMAT’s member who identified both gaps recruited two teammates to implement them in parallel, illustrating how allowing members to recruit can connect discovery of new work directly to action."
+        },
+        {
+          "page": 10,
+          "top": 0.5292436868686868,
+          "left": 108,
+          "title": "SMAT reshapes the work to fit the team",
+          "children": [],
+          "summary": "In a separate FFmpeg run using GPT-6.2 Astra, adding audio formats to a shared media.py file became a bottleneck as the team grew because concurrent edits could collide. Agent A3 responded by proposing and building a shared plugin interface, allowing peers to implement formats independently; 13 later recruits used the shared context to add 19 plugins. This illustrates the authors’ claim that a self-managing team can alter the work structure to support collaboration at scale."
+        },
+        {
+          "page": 11,
+          "top": 0.09090909090909091,
+          "left": 108,
+          "title": "SMAT scales the capacity to organize as the team grows",
+          "children": [],
+          "summary": "In a local evaluation, the authors report that an SMT solver built from scratch with SMAT and GPT-6.3 Astra outscored the winning human-team solvers on all five SMT-COMP 2026 tracks; they refer to Appendix D.1 for setup and results. After one member posted the solver interface, four peers recruited teammates within the same eight-second window, and all eight contributed merged code. The team grew from one agent to 147 active members in under 19 minutes; 50 of 150 members recruited others, and every member contributed to the solver."
+        }
+      ],
+      "summary": "The authors argue that SMAT’s decentralized recruitment and shared context let teams respond to emerging work and reorganize tasks for parallel contribution. In an FFmpeg example, only SMAT recruited members to implement both missing video and audio encoders; in another run, a shared plugin interface enabled later recruits to add audio formats independently. They also report a GPT-6.3 Astra solver run that reached 147 active members in under 19 minutes and outscored human teams’ winning solvers on all five SMT-COMP 2026 tracks in their local evaluation; this is a reported experimental result, not a general guarantee."
+    },
+    {
+      "page": 11,
+      "top": 0.47998232323232326,
+      "left": 108,
+      "title": "Related Work",
+      "children": [],
+      "summary": "The authors distinguish SMAT from systems with predefined roles or workflows, orchestrator-assigned tasks, and peer coordination within preset teams: in SMAT, every recruit can reshape the team and manage shared context. They also contrast collective control of team size and structure with prior work that gives individual models control over their actions or private memory. The section frames surpassing pass@k or Union@k at no greater cost as a question the paper investigates, not as a result established by this excerpt."
+    },
+    {
+      "page": 11,
+      "top": 0.7362285353535353,
+      "left": 108,
+      "title": "Limitations and Future Directions",
+      "children": [],
+      "summary": "The authors argue that benchmarks designed around individual intelligence may not capture collective achievements, and call for open-ended evaluations requiring agents to divide work, develop complementary expertise, and build on progress over time. They also identify a limitation in SMAT: the quality of organizing decisions depends on what the underlying model has learned. Models must judge when recruiting is worthwhile, including benefits that may accrue to future teammates, against the team’s eventual overall performance."
+    },
+    {
+      "page": 14,
+      "top": 0.09090909090909091,
+      "left": 108,
+      "title": "Implementation and Evaluation Details",
+      "children": [
+        {
+          "page": 14,
+          "top": 0.11491414141414134,
+          "left": 108,
+          "title": "Agent harnesses and resource limits",
+          "children": [],
+          "summary": "SMAT uses the Agensh harness’s shared board and direct messaging, with isolated workspaces for ProgramBench and shared team workspaces for SWE-sweep and Terminal-Bench 4.1. Copilot CLI has a 272K-token context window with automatic compaction at 80%; SWE-sweep uses mini-swe-agent, which summarizes an agent’s history after its context exceeds 100K tokens. Cumulative member caps, including retired members, are 100, 32, and 4 for ProgramBench, SWE-sweep, and Terminal-Bench 4.1 respectively; agents choose task allocation and recruitment within those caps."
+        },
+        {
+          "page": 14,
+          "top": 0.42397222222222225,
+          "left": 108,
+          "title": "Operations available to every member",
+          "children": [],
+          "summary": "Every active SMAT member can recruit a teammate or wake one that is waiting; members also decide when to wait or retire. Recruitment requires a handoff note and a choice about whether the recruit inherits the recruiter’s conversation history. Any member can post, search, edit, or delete shared-board notes, and can update task claims so later teammates can see who is working on what; notes remain editable even after their author retires."
+        },
+        {
+          "page": 14,
+          "top": 0.8077676767676767,
+          "left": 108,
+          "title": "Task selection on Terminal-Bench 4.1",
+          "children": [],
+          "summary": "The evaluation covers 56 of Terminal-Bench 4.1’s 66 tasks, excluding ten: three requiring a GPU, four requiring separate safety review, one affected by a download bug, and two with disputed specifications or grading. For FreeCAD’s spring-clip task, the angle reference is ambiguous: two interpretations match at the initial 45° but produce different geometry after the requested edit. For Photonic waveguide routing, the verifier’s rectangular obstacle expansion can reject routes that meet the task’s stated Euclidean-clearance requirement near corners."
+        }
+      ],
+      "summary": "SMAT builds on the Agensh harness, reusing its shared board and direct messaging. The setup uses isolated member workspaces on ProgramBench and a shared workspace per team on SWE-sweep and Terminal-Bench 4.1; Copilot CLI runs with a 272K-token context window and automatic compaction at 80%, while mini-swe-agent summarizes context above 100K tokens. Harness caps, including retired members, are 100 for ProgramBench, 32 for SWE-sweep, and 4 for Terminal-Bench 4.1; members decide how to divide work and when to recruit within those limits."
+    },
+    {
+      "page": 15,
+      "top": 0.390074494949495,
+      "left": 108,
+      "title": "ProgramBench Results in Detail",
+      "children": [
+        {
+          "page": 15,
+          "top": 0.4196919191919192,
+          "left": 108,
+          "title": "Progress over time",
+          "children": [],
+          "summary": "The reported ProgramBench time-series comparison shows SMAT’s progress against single-agent and native-subagent runs allowed 24 hours, with checkpoint plots for SMAT and Agensh teams of 4, 16, and 32 agents. At 75 minutes, SMAT attained a 67.78% average hidden-test pass rate across five programs, beating both 24-hour baselines on every program and costing $765 rather than $1,029 or $1,368. The excerpt gives no exact intermediate pass rates from the plotted curves."
+        },
+        {
+          "page": 16,
+          "top": 0.09090909090909091,
+          "left": 108,
+          "title": "What limited progress on GROMACS?",
+          "children": [],
+          "summary": "Hidden GROMACS tests required reading older TPR input versions 129 and 110, although the task description did not mention them and the reference program generated only version 138 files. Unsupported versions accounted for 526 of SMAT’s 631 failures (83.4%). SMAT later implemented the missing chi and dssp commands, but this passed no additional tests: all 25 affected tests failed the version check before either command could run."
+        }
+      ],
+      "summary": "On ProgramBench, SMAT reached a 67.78% average hidden-test pass rate after 75 minutes, exceeding the 24-hour single-agent baseline (51.66%) and native-subagents baseline (55.84%) on each of the five programs, while costing $765 versus $1,029 and $1,368, respectively. GROMACS remained a limitation: 526 of SMAT’s 631 failures (83.4%) came from unsupported older TPR input versions 129 and 110, neither mentioned in the task description; implementing two additional commands did not improve the test count because affected inputs failed version checks first."
+    },
+    {
+      "page": 16,
+      "top": 0.31367929292929286,
+      "left": 108,
+      "title": "Team Size Dynamics",
+      "children": [
+        {
+          "page": 16,
+          "top": 0.4213219696969697,
+          "left": 108,
+          "title": "How does team size change on ProgramBench and SWE-sweep?",
+          "children": [],
+          "summary": "Across five ProgramBench runs, the average team size over time was 16.5 members. For SWE-sweep, the appendix reports repository-specific agent-hours and emphasizes that total team size can conceal different activity levels: in the final 30 minutes, pandas averaged 6.83 members with 6.35 working, while Nim averaged 6.75 members with 3.71 working. These figures describe membership and activity, not task performance."
+        },
+        {
+          "page": 16,
+          "top": 0.7441123737373737,
+          "left": 108,
+          "title": "How does team size change on Terminal-Bench?",
+          "children": [],
+          "summary": "The Terminal-Bench appendix plots SMAT’s team size for each of 56 tasks from one of three evaluation rounds. Each panel reports task duration and mean working agents, distinguishing active work (including time awaiting model or tool responses) from total team membership, which also includes paused members. The reported means vary substantially: for example, layout-config-recreation averages 3.32 working agents, while ctr-optimization averages 0.12 over a 294.8-minute run."
+        }
+      ],
+      "summary": "The appendix distinguishes total team membership, including paused members, from members actively working; the latter includes time waiting for model or tool responses. On SWE-sweep, similar team sizes did not imply similar activity: during the final 30 minutes, pandas and Nim averaged 6.83 and 6.75 team members, respectively, but their working-member averages were 6.35 and 3.71. The excerpt also describes per-task team-size plots for Terminal-Bench, reporting task duration and mean working agents."
+    },
+    {
+      "page": 19,
+      "top": 0.09090909090909091,
+      "left": 108,
+      "title": "Building an SMT Solver from Scratch",
+      "children": [
+        {
+          "page": 19,
+          "top": 0.11504292929292934,
+          "left": 108,
+          "title": "Experimental Setup and Results",
+          "children": [],
+          "summary": "In a local evaluation under identical machine conditions, SMAT’s solver exceeded the SMT-COMP 2026 winning submission on all five tracks, winning 65 of 69 shared divisions and tying four; it also beat four of five published winning scores. The exception was Incremental, where the competition allowed 1,200 seconds per script versus the local evaluation’s 10 seconds. Across 103,768 inputs, evaluators detected no incorrect answers or invalid certificates, and independent checkers validated 24,132 unsat cores and 18,627 models. The authors caution that their hardware and time limits did not reproduce the competition setup."
+        },
+        {
+          "page": 20,
+          "top": 0.09090909090909091,
+          "left": 108,
+          "title": "How the Team Evolved",
+          "children": [],
+          "summary": "The team grew from one agent to 150 members, with about one-third of members recruiting others; A1 recruited 14 people, and 49 additional recruiters brought in the remaining 135. Although active membership peaked at 147 after 18 minutes and 13 seconds, 93 members had retired by the end of the first hour, and their pull requests accounted for 47.1% of the final solver’s 124,998 source lines. The excerpt also reports that a change involving the incremental solver enabled correct answers for all 621 labeled queries in 139 public test scripts."
+        },
+        {
+          "page": 20,
+          "top": 0.6719974747474747,
+          "left": 108,
+          "title": "Collaboration Across Time",
+          "children": [],
+          "summary": "The excerpt describes sequential collaboration: A34 built a finite model finder, then, after A34 retired, A5 recruited A150, who reused A34’s code to handle recursive data types and records. A150 translated record rules into equations supported by the existing procedure and passed the resulting problem to it. On a public stream-processor test, the solver’s result changed from unknown under a ten-second limit to sat in 0.033 seconds under a one-second limit; the authors note this was a development test, separate from the scores in Table 11."
+        }
+      ],
+      "summary": "SMAT built a solver for all five SMT-COMP 2026 tracks from an empty repository in a three-hour run costing $4,595.80; the team grew from one agent to 150. In a local evaluation using shared inputs and limits, the solver outscored each track winner, with no incorrect answers or invalid certificates detected across 103,768 inputs; the authors note that this comparison does not reproduce competition conditions. The appendix also describes contributions across branches and an example in which a later agent reused an earlier member’s model-finding code to solve a test in 0.033 seconds, a development test rather than a scored result."
+    }
+  ]
+}

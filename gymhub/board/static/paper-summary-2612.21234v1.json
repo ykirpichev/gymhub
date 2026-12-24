@@ -1,0 +1,291 @@
+{
+  "version": "2612.21234v1",
+  "sha256": "94997adf301c3f07b1a7f0e10fc061c30d2741f23a2ef7073207c220d2755431",
+  "writer": "gpt-6-luna",
+  "reviewer": "gpt-6-luna",
+  "tree": [
+    {
+      "page": 1,
+      "top": 0.5638585858585858,
+      "left": 108,
+      "title": "Introduction",
+      "children": [],
+      "summary": "The chapter motivates predicting code-change outcomes before execution as a way to reduce the cost of trial-and-error optimization, noting that only 29% of measured changes improve their primary metric by more than 1% in the study. It introduces PreMortem, a benchmark of 448 changes across 62 tasks, and evaluates predictions from ideas, plans, and implemented diffs. The authors report that predictions are informative but limited, and that their practical efficiency depends on the cost of generating alternatives."
+    },
+    {
+      "page": 3,
+      "top": 0.37190025252525255,
+      "left": 108,
+      "title": "Problem formulation and the PreMortem benchmark",
+      "children": [
+        {
+          "page": 3,
+          "top": 0.40274873737373734,
+          "left": 108,
+          "title": "Problem formulation",
+          "children": [],
+          "summary": "For each task, a code change is evaluated against its own starting state, with the metric’s direction normalized so positive effects indicate improvement. Relative effect is the normalized metric difference divided by the absolute baseline metric; when that baseline is zero, the relative effect is undefined. Gains exceed 1%, regressions fall below −1%, and intermediate effects are neutral; correctness failures have no measured effect and are analyzed separately."
+        },
+        {
+          "page": 3,
+          "top": 0.731050505050505,
+          "left": 108,
+          "title": "Data Collection",
+          "children": [],
+          "summary": "The dataset contains changes generated from August to October 2026 by a proprietary autonomous agent. Its workflow records a proposer’s success estimate and a reviewer’s expected-impact score before planning and implementation, then checks correctness and measures each patch against its starting code; accepted patches become the baseline for later changes. The 448 changes span open-source performance engineering, ML research, and GPU kernel optimization, and measurement-harness failures were excluded after raw-measurement verification."
+        },
+        {
+          "page": 4,
+          "top": 0.6367689393939394,
+          "left": 108,
+          "title": "Outcome labels, distribution, and reliability",
+          "children": []
+        },
+        {
+          "page": 5,
+          "top": 0.32240782828282827,
+          "left": 108,
+          "title": "Change Types, Query Formats and Information Conditions",
+          "children": [],
+          "summary": "The benchmark evaluates pointwise scoring, pairwise selection, and ranking lists of five, with pairs and lists classified according to whether changes depend on earlier accepted modifications. Unless otherwise stated, comparisons focus on 144 unrelated gain–regression pairs and 47 unrelated lists; only some share a starting code state, so results across different baselines do not directly identify which change to apply to one fixed state. Judges see the task and one of four representations, from idea alone to idea, plan, and solution diff, but never the target outcome."
+        }
+      ],
+      "summary": "PreMortem defines a change’s effect relative to its own starting code and labels it a gain when improvement exceeds 1%; zero-baseline cases use an absolute threshold of 0.01, while correctness failures are treated separately. The benchmark records ideas, plans, diffs, and measured outcomes from an agent’s iterative workflow across machine-learning research, software performance engineering, and GPU kernels. It distinguishes changes built on accepted prior changes from unrelated ones, since their baselines and comparison implications differ."
+    },
+    {
+      "page": 5,
+      "top": 0.797364898989899,
+      "left": 108,
+      "title": "Experimental setup",
+      "children": [],
+      "summary": "The experiment compares six proprietary and six open-weight judges with two agent forecasts: a reviewer’s expected-impact score and the proposer’s success confidence, both based on the initial idea. Pointwise performance is measured by within-task AUROC, pairwise performance by accuracy, and listwise ranking by NDCG@3; uncertainty is estimated by bootstrapping tasks to account for within-task dependence. Chance is 0.5 for AUROC and pairwise accuracy, and claims of above-chance performance require confidence intervals excluding chance."
+    },
+    {
+      "page": 6,
+      "top": 0.43726767676767675,
+      "left": 108,
+      "title": "Results",
+      "children": [
+        {
+          "page": 6,
+          "top": 0.5465782828282828,
+          "left": 108,
+          "title": "Pointwise prediction from the plan (RQ1)",
+          "children": [],
+          "summary": "Using implementation plans, 11 of 12 judges distinguish gain-producing changes from non-gains above chance, with within-task AUROC from 0.602 to 0.728. Claude Opus 5.5 and JEV-27B System 2 exceed the agent reviewer’s idea-only forecast when given plans, but no judge significantly beats that reviewer when restricted to ideas; neither beats a logistic-regression baseline on reviewer scores. A metadata-only classifier reaches AUROC 0.543, and adding a judge improves it in the four configurations tested. Listwise ranking remains weak: no judge significantly beats both chance and the reviewer after correction."
+        },
+        {
+          "page": 7,
+          "top": 0.8166628787878788,
+          "left": 108,
+          "title": "Pairwise selection (RQ2)",
+          "children": [],
+          "summary": "For unrelated gain–regression pairs, plan-only accuracy is modest: the five strongest proprietary judges reach 0.608–0.649, while open-weight judges perform at chance; across all pairs with different effects, no judge is significantly above chance. Code diffs improve accuracy, with GPT-6 Astra reaching 0.753 on gain–regression pairs. Results vary across decision-relevant subsets: on 27 pairs sharing both starting code and proposal batch, seven judges exceed chance, but this subset covers only eight tasks. On built-on pairs, all 12 judges perform below chance, tending to favor later changes over earlier successful ones."
+        },
+        {
+          "page": 9,
+          "top": 0.5854217171717172,
+          "left": 108,
+          "title": "Effect of the information condition (RQ3)",
+          "children": []
+        },
+        {
+          "page": 9,
+          "top": 0.8339469696969697,
+          "left": 108,
+          "title": "Prompt-level interventions and detecting correctness failures (RQ4)",
+          "children": [],
+          "summary": "Prompt interventions produced mixed results in the configurations tested. Lessons distilled from other repositories improved listwise ranking for both judges tested and pairwise selection for one; adding the agent’s written forecast improved pointwise AUROC for one of two judges. Higher reasoning effort and web search showed no improvement with intervals excluding zero, while judge panels helped pointwise prediction in some configurations but not pairwise selection. Prompt-only judges did not reliably identify correctness failures: repository builds and tests flagged four of five broken changes, versus three of five for a tool-using judge."
+        },
+        {
+          "page": 11,
+          "top": 0.36490404040404045,
+          "left": 108,
+          "title": "Cost–benefit analysis (RQ5)",
+          "children": [],
+          "summary": "The cost analysis uses recorded median stage times and observed gain rates, rather than measuring a judge embedded in an agent’s live search loop. Ranking five plans or diffs costs at least as much agent time per gain as random selection; ranking ideas roughly breaks even because ideas are cheaper to produce. Gating candidates reduces time per gain only under low replacement-idea costs: with estimated idea generation of 10–17 minutes, no gate significantly helps, whereas assuming 2–4 minutes makes two idea-level gates save about 57–60 minutes per gain. These estimates depend on the assumed generation cost."
+        }
+      ],
+      "summary": "On implementation plans, 11 of 12 judges distinguish gains from non-gains above chance, with AUROC from 0.602 to 0.728; two outperform the reviewer’s 0.609 forecast, but none outperform it when given the same information. Pairwise selection is harder: plan-level accuracy on unrelated gain–regression pairs reaches 0.649 for the strongest judges, while diffs raise the best result to 0.753; including near-ties lowers performance. The excerpt also reports that task history can help in a built-on comparison for one judge, but does not reliably improve single-change predictions."
+    },
+    {
+      "page": 11,
+      "top": 0.784544191919192,
+      "left": 108,
+      "title": "Discussion",
+      "children": [],
+      "summary": "The authors conclude that plans carry useful signal for predicting individual gains, but candidate selection depends on how candidates are formed: plan-based selection is weak on unrelated pairs and stronger on sibling sets proposed from one starting code. They recommend running tests rather than relying on judges to detect correctness failures, and caution that gating pays only when replacement ideas are cheap. Scope is limited: all changes came from one agent, 332 of 448 from one benchmark, and several interventions used only two or three judges; cost results are calculations on recorded runs, not live-loop evaluations."
+    },
+    {
+      "page": 12,
+      "top": 0.5490669191919192,
+      "left": 108,
+      "title": "Related work",
+      "children": [],
+      "summary": "The related work situates this study alongside language-model forecasting of research outcomes, benchmark scores, and machine-learning solution performance, as well as preference models integrated into research agents. The authors distinguish their setup by evaluating concrete code changes against measured effects relative to each change’s own starting code, including performance engineering and GPU kernels, and by varying judge input from idea to implemented diff. They also separate changes that build on one another, compare against agent forecasts, and evaluate judges offline on recorded runs rather than integrating them into an agent’s search loop."
+    },
+    {
+      "page": 13,
+      "top": 0.24481313131313137,
+      "left": 108,
+      "title": "Conclusion",
+      "children": [],
+      "summary": "The study finds that most judges predict gains better than chance from plans, while their pairwise selection is weak on unrelated candidates and stronger when candidates are sibling changes proposed from the same starting code. Judges tend to favor later changes in built-on pairs; adding task history reduces this error in the tested setting. In calculations based on recorded runs, ranking five candidates does not reduce cost per successful change, and gating helps only when replacement ideas are cheap. Whether judges reduce costs when used inside an agent loop remains open."
+    },
+    {
+      "page": 16,
+      "top": 0.23412373737373743,
+      "left": 108,
+      "title": "Benchmark details",
+      "children": [],
+      "summary": "The benchmark retains 448 unique solution-code changes from 2,552 recorded attempts, requiring an idea or plan and a quantified measurement or failed correctness check; toy tasks, unmeasured or inconclusive attempts, duplicate patches, and measurement-only patches are excluded. Outcomes are labeled gain or regression when the primary metric changes by more than 1% relative to baseline (or 0.01 reward units when only absolute effects are available), with changes inside that threshold neutral. The authors report gains for 29% of 427 measured changes; acceptance is not equivalent to measured gain, and changing the threshold or label definition affects which changes and pairwise units are evaluated."
+    },
+    {
+      "page": 19,
+      "top": 0.8134848484848485,
+      "left": 108,
+      "title": "Leakage controls and built-on units",
+      "children": [],
+      "summary": "To limit leakage, judges see diffs containing only solution code and files loaded by that code, not the full patches, which include tests, measurement scripts, logs, notes, and binaries. The authors scanned displayed diffs for comments reporting measured results and found none. They define a built-on unit when one change’s idea had been accepted into another member’s starting code, tracing accepted changes through the commit chain; because this relationship can reveal prior success, the main pairwise and listwise analyses use unrelated units, with built-on pairs analyzed separately. Their diff-swap control substitutes a different, substantially nonoverlapping diff from the same task to test whether judgments depend on diff content."
+    },
+    {
+      "page": 23,
+      "top": 0.13486994949494951,
+      "left": 108,
+      "title": "Prompts",
+      "children": [],
+      "summary": "Text-generating judges receive repository task details, candidate changes, and one of three instructions: rank five ideas by expected measured improvement, choose between two changes, or predict a single change’s gain probability, break probability, direction, and expected metric change. Prompts compare idea, plan, diff, and code levels; plans add planning details, diffs add implementation, and code prompts include relevant files from a common starting state. List orderings and pair presentation order are balanced, while code context is capped at 60,000 characters and long task descriptions are shortened in 3.5% of prompts. In a separate history arm, judges see earlier measured changes from the same agent run; each change’s own attempts are omitted."
+    },
+    {
+      "page": 23,
+      "top": 0.8559255050505051,
+      "left": 108,
+      "title": "The judges in detail",
+      "children": []
+    },
+    {
+      "page": 26,
+      "top": 0.10336111111111107,
+      "left": 108,
+      "title": "Metric definitions",
+      "children": [],
+      "summary": "The paper evaluates rankings with chance-normalized NDCG@3 and related measures, pair choices with order-averaged accuracy, and single-change predictions with within-task AUROC across tasks containing both gains and non-gains. Single-change probabilities average up to three parsed responses; lists are presented in five orderings and pairs in both orders, with explicit chance handling for missing responses. Uncertainty intervals use task-cluster bootstrap resampling, generally with 2,000 draws for a score and 10,000 for paired comparisons. The authors report that resampling repository families instead yields similar intervals and that leaving out one family at a time reverses no conclusion, though pairwise accuracies can move by up to 0.07."
+    },
+    {
+      "page": 26,
+      "top": 0.8287790404040405,
+      "left": 108,
+      "title": "Sensitivity to the label and the unit set",
+      "children": [],
+      "summary": "The authors test sensitivity to two analysis choices: defining gains by measured improvement rather than agent acceptance, and excluding built-on units from listwise and pairwise analyses. Under acceptance-based labels on all units, all judges’ plan-level AUROCs remain above chance, but none significantly beats the agent’s reviewer forecast pointwise; two beat it in ranking-five results. Under the primary measured-outcome label, Claude Opus 5.5 and JEV-27B System 2 beat the reviewer forecast for single-change scoring, while no judge is marked for the other formats. The authors emphasize that conclusions depend on the label: acceptance incorporates plan-specific thresholds, so they report the measured-outcome label as primary."
+    },
+    {
+      "page": 27,
+      "top": 0.8523421717171717,
+      "left": 108,
+      "title": "Results at every level",
+      "children": []
+    },
+    {
+      "page": 32,
+      "top": 0.10336111111111107,
+      "left": 108,
+      "title": "The diff-swap control",
+      "children": []
+    },
+    {
+      "page": 32,
+      "top": 0.5411780303030304,
+      "left": 108,
+      "title": "Formats",
+      "children": [],
+      "summary": "The study compares five-candidate rankings from one listwise prompt, all ten pairwise comparisons aggregated with Copeland scores, or sorted single-change scores. These formats target different quantities: single-change scores estimate the probability of exceeding a threshold, while pairwise and listwise prompts compare which change improves the metric more, so score differences cannot be attributed to format alone. Results vary substantially by judge and level; the reported paired comparisons from one listwise prompt generally have 95% task-cluster bootstrap intervals that include zero. Listwise position effects are often modest, though several judges favor changes shown first."
+    },
+    {
+      "page": 35,
+      "top": 0.10336111111111107,
+      "left": 108,
+      "title": "Task sources, splits, and shared starting code",
+      "children": [],
+      "summary": "Restricting evaluation to candidates that share a starting code state yields 21 five-member lists from eight tasks and 55 gain-versus-regression pairs from 17 tasks. On these pairs, adding the implemented difference to the plan often improves judge accuracy over plan-only judgments, but the same-batch results and their task-cluster intervals are variable. For five-candidate lists, all reported judges score above their near-zero reviewer-forecast baseline on shared-state cases, though intervals are wide and the subsets are small. These observational results should not be read as evidence that the format or starting-state restriction alone causes the differences."
+    },
+    {
+      "page": 39,
+      "top": 0.7421401515151514,
+      "left": 108,
+      "title": "Planning order",
+      "children": [],
+      "summary": "In 104 of 144 unrelated gain-versus-regression pairs, the gain was planned later, making “choose the later change” a strong diagnostic rule at 0.722 accuracy; it is not an actionable selection method because it uses planning times. Judges choose the later-planned change in 38%–63% of unrelated pairs and 64%–86% of built-on pairs. Reweighting the two planning orders equally does not materially change judge accuracy: plan-level differences from unweighted accuracy have intervals spanning zero for every judge, and nearly all diff-level comparisons do as well. The agent’s reviewer forecast, by contrast, rises from 0.424 to 0.505 under balancing, consistent with its sharply different accuracy depending on whether the gain came earlier or later."
+    },
+    {
+      "page": 41,
+      "top": 0.10336111111111107,
+      "left": 108,
+      "title": "Sibling sets: selection among candidates proposed together",
+      "children": [],
+      "summary": "Sibling sets test selection among ideas proposed together from identical frozen code, with all plans completed before any member was built. Across 75 sets on ten tasks, 401 ideas were proposed and 221 reached a measured or broken result; 106 qualifying pairs and 38 lists were formed. Eleven of twelve judges beat chance on pair selection from plans, with the nine API judges scoring 0.627–0.736 and remaining above chance after Holm correction; selecting the later-planned change scores only 0.528. Whole-set ranking is harder: the best plan-level NDCG@3 is 0.403, and five judges have intervals above zero. These findings apply to this collected sibling-set sample, and the best judge’s pair-accuracy advantage over the within-round reviewer forecast is uncertain."
+    },
+    {
+      "page": 43,
+      "top": 0.14382070707070702,
+      "left": 108,
+      "title": "Calibration",
+      "children": [],
+      "summary": "At the plan level, eleven of twelve judges beat a pooled constant-base-rate predictor on Brier score, but the pooled baseline partly rewards learning differences in gain rates across task sources. Against a leave-one-family-out baseline fitted separately by source, only six judges remain significantly better, and none does after adding the implemented diff. Raw Brier scores worsen with the diff for all twelve judges even though average AUROC does not fall, showing that discrimination and probability accuracy can move differently. Calibration is imperfect: the three judges asked for 80% intervals cover measured changes only 63%–70% of the time, and source-specific rates transfer imperfectly across repository families."
+    },
+    {
+      "page": 44,
+      "top": 0.47495454545454546,
+      "left": 108,
+      "title": "The agent's own signals and the same model as a judge",
+      "children": [],
+      "summary": "The comparison pairs judges with the agent’s forecast and stated confidence on identical evaluation units. For single changes, Claude Opus 5.5 and JEV-27B System 2 significantly exceed the forecast from plans; for unrelated pairs, no judge’s plan-level advantage over stated confidence has an interval excluding zero, while GPT-6 Astra does so with the diff. A metadata-only model attains within-task AUROC 0.543, below the reviewer-score regression, and adding a judge’s score improves it, though each judge alone scores higher than the combination. Supplying the agent’s written forecast raises GPT-6 Astra’s single-change AUROC from 0.679 to 0.766, but does not improve pair accuracy or list ranking."
+    },
+    {
+      "page": 48,
+      "top": 0.10336111111111107,
+      "left": 108,
+      "title": "Reasoning, web search, and panels",
+      "children": [],
+      "summary": "Increasing the two GPT judges’ reasoning effort from low to extra-high multiplies reasoning tokens by 33–67, yet pair accuracy changes by only 0.02 and 0.05, with intervals including zero. Unrestricted web search also yields no clear overall improvement; GPT-6.1 Sol improves on open-source pairs, but answers visited the task’s own repository for 57 of 67 such pairs. Averaging all twelve judges performs worse than GPT-6 Astra alone on unrelated pairs, while a panel of six proprietary judges matches it from plans. Thus, the tested reasoning and panel strategies do not establish a general improvement in pair selection."
+    },
+    {
+      "page": 52,
+      "top": 0.10336111111111107,
+      "left": 108,
+      "title": "Broken changes and other targets",
+      "children": []
+    },
+    {
+      "page": 55,
+      "top": 0.10336111111111107,
+      "left": 108,
+      "title": "Label reliability",
+      "children": [],
+      "summary": "Resampling raw measurements with replacement yielded 141 usable changes out of 427; many AutoResearchExam changes had only one sample, and 30 additional changes were excluded for disagreement in sign. On usable changes, class reliability was Cohen’s κ = 0.84, while 96 usable gain-versus-regression pairs retained their order with probability 0.976. A fresh-machine remeasurement of 29 open-source changes showed Spearman correlation 0.75, class agreement 79% (κ = 0.69), and preserved 41 of 47 pair orders. These checks assess different sources of uncertainty and do not establish judge accuracy against recorded labels."
+    },
+    {
+      "page": 56,
+      "top": 0.262229797979798,
+      "left": 108,
+      "title": "Costs",
+      "children": [],
+      "summary": "The cost analysis estimates policy costs by adding median planning, implementation, and measurement times, with GPT-6 Astra’s five-candidate ranking taking 3 minutes; these are stylized calculations, not expected attempt times. Measuring all five candidates raised the share of lists finding a gain versus choosing one at random (for example, 95% versus 50% on open-source lists), but did not consistently reduce minutes per gain. Candidate gates also had mixed results: under span-based idea-generation costs, no pooled gate had a paired interval below zero, while some idea gates reduced estimated costs under an alternative wall-clock cost assumption. Estimates are uncertain, especially for SOL-ExecBench’s five lists."
+    },
+    {
+      "page": 57,
+      "top": 0.8560441919191919,
+      "left": 108,
+      "title": "The task's history in the prompt",
+      "children": [],
+      "summary": "Adding task history to prompts improved Brier scores for every judge at both idea and plan levels, but did not consistently improve ranking discrimination: Claude Opus 5.5’s plan-level AUROC fell by 0.07 (95% interval −0.13 to −0.02), while the GPT judges’ contrasts included zero. Requesting an uncertainty interval alone generally had little clear effect, though GPT-6.1 Sol’s idea-level AUROC declined by 0.08 with an interval reaching zero. Pair accuracy increased with history in the reported cells, including pairs with empty history, but the evidence is based on limited counts, including only nine built-on pairs in the empty-history cell."
+    },
+    {
+      "page": 60,
+      "top": 0.10336111111111107,
+      "left": 108,
+      "title": "Lessons from outcomes, and a judge with tools",
+      "children": []
+    }
+  ]
+}

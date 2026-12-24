@@ -1,0 +1,241 @@
+{
+  "version": "2612.02442v2",
+  "sha256": "d86dd62ea21442511cd430adc47ccdd12975ec77171474e63d6c3a4cab080408",
+  "writer": "gpt-6-luna",
+  "reviewer": "gpt-6-luna",
+  "tree": [
+    {
+      "page": 2,
+      "top": 0.3488389219494233,
+      "left": 68.031,
+      "title": "Introduction",
+      "children": [],
+      "summary": "The authors argue that mainstream harnesses fix strategy, action interfaces, and memory policies before a task begins, which can help weaker models but constrain frontier models that can adapt to evidence during execution. Freehand instead gives the model a self-timed shell, editable conversation history, and per-turn resource metrics, while the host retains permissions, sandboxing, and total budgets. They report gains across five domains and 11 settings, but say the advantage reverses for lower-tier models, consistent with their crutch-to-cage hypothesis."
+    },
+    {
+      "page": 4,
+      "top": 0.0740738101177113,
+      "left": 68.031,
+      "title": "How Harnesses Shape Agents",
+      "children": [],
+      "summary": "The authors audit eight widely used harnesses and identify three kinds of task-execution intervention around the common observe–reason–act loop: behavioral instructions, specialized tools, and automatic context management. The audited systems commonly supply multi-thousand-token prompts and multiple tools, and compact history through output pruning or threshold-triggered summarization; Freehand leaves all three dimensions to the model. This is a descriptive source-code and API-request audit, not an evaluation of whether each intervention helps on every task."
+    },
+    {
+      "page": 5,
+      "top": 0.5262742163465536,
+      "left": 68.031,
+      "title": "Freehand",
+      "children": [],
+      "summary": "Freehand retains the observe–reason–act loop but exposes only a roughly 200-word descriptive prompt, one bash(command, timeout_s?) interface, and a per-turn status footer. The model controls command duration and can create scripts or tools, while conversation history is a mutable native-format JSON file it can inspect, prune, or reorganize; it can also insert screenshots as image blocks. The footer reports context size, cumulative tokens and cost, and elapsed time, providing resource feedback without prescribing a workflow."
+    },
+    {
+      "page": 6,
+      "top": 0.24034850158571783,
+      "left": 68.031,
+      "title": "Experiments",
+      "children": [
+        {
+          "page": 6,
+          "top": 0.27467840216655387,
+          "left": 68.031,
+          "title": "Experimental Setup",
+          "children": [],
+          "summary": "The setup evaluates five benchmarks: Terminal-Bench 4, Terminal-Bench Science, Agents’ Last Exam, OSWorld 2.1, and AutomationBench. GPT-6-astra and Claude Opus 5.5 are tested across the five benchmarks, with Gemini 4 Carbon added on Terminal-Bench 4, for 11 settings at high reasoning effort. The study spans 191 evaluation rounds; all harnesses use identical containers and official verifiers, and results include official score, cost at unified list prices, and runtime normalized for hardware, concurrency, and API-speed drift."
+        },
+        {
+          "page": 6,
+          "top": 0.5953984487284563,
+          "left": 68.031,
+          "title": "Main Results",
+          "children": [],
+          "summary": "Across all 11 settings, the authors report that Freehand achieves the highest official score and lowest per-task cost among evaluated harnesses, and the fastest average runtime. Across ten GPT-6-astra and Claude Opus settings, it averages 63.2% score, $3.41 per task, and 31.7 minutes, compared with 58.4% and $6.48 for first-party harnesses. Against first-party systems, the reported mean accuracy gain is 5.1 percentage points and mean cost reduction 45%; aggregate score and cost differences are reported as statistically significant at p < 0.001. These findings apply to the tested models, benchmarks, and protocols."
+        }
+      ],
+      "summary": "The evaluation covers 11 model–benchmark settings, using GPT-6-astra and Claude Opus 5.5 across five benchmarks and Gemini 4 Carbon on Terminal-Bench 4, with high reasoning effort and official verifiers. Harnesses ran in identical containers across 191 evaluation rounds, and the authors report official score, list-price cost, and normalized net runtime. They report that Freehand leads in score and cost in all 11 settings; across ten GPT-6-astra and Claude Opus settings, it averages 63.2% score, $3.41 per task, and 31.7 minutes, with runtime normalization independently checked in a lockstep rerun."
+    },
+    {
+      "page": 7,
+      "top": 0.5065293565667724,
+      "left": 68.031,
+      "title": "Ablations and Mechanism Analysis",
+      "children": [
+        {
+          "page": 7,
+          "top": 0.5408604449512406,
+          "left": 68.031,
+          "title": "Sources of Cost Reduction",
+          "children": [],
+          "summary": "The authors attribute a 45% mean per-task cost reduction, ranging from 30% to 71% across settings, to removing procedural overhead, replacing fragmented tools with bash, and letting the model curate context. Freehand’s static prefix is about 0.35K tokens versus 5.2K–15.1K for audited first-party harnesses, and cumulative input tokens fall 44%–91% relative to those harnesses across the 11 settings. Memory curation is horizon-selective: on roughly 14-turn AutomationBench tasks, history is untouched on 97.8%–99.8% of tasks, while on multi-hour Terminal-Bench Science tasks for Opus, reported input falls 58%, from 21.09M to 8.92M tokens."
+        },
+        {
+          "page": 9,
+          "top": 0.5061611374407583,
+          "left": 68.031,
+          "title": "Controlled Ablations and Scale Comparison",
+          "children": [],
+          "summary": "In same-loop ablations with GPT-6-astra, replacing model-managed context with 90% threshold compaction left accuracy statistically unchanged on Agents’ Last Exam and Terminal-Bench 4, but raised per-task cost by 18% and 5%, respectively; the authors infer context self-management mainly saves costs on longer tasks. Restoring Codex’s prompt and specialized tools reduced accuracy by 3.8 and 2.5 percentage points while increasing cost by 67% and 52%. The reported harness effect also reverses with model capability: first-party harnesses beat Freehand by 5.1–6.7 points on three lower-tier models, whereas Freehand leads on the reported frontier comparisons."
+        },
+        {
+          "page": 10,
+          "top": 0.7139697585195215,
+          "left": 68.031,
+          "title": "Trajectory-Level Behavioral Dynamics",
+          "children": [],
+          "summary": "Request-level logs show Freehand more often used task-specific scripts and multi-stage pipelines: on Agents’ Last Exam, 85.1% of GPT-6-astra calls did so, versus 51.5% in Codex. The authors also report fewer polling and reminder loops, and context editing that increased with task horizon—from 0.2–2.2% of AutomationBench tasks to 77.8–91.7% on OSWorld 2.1. In a matched TB-Science microarchitecture task, six context resets capped Freehand’s peak context at 48.7K tokens versus Codex’s 241.6K, with costs of $9.32 versus $25.13."
+        },
+        {
+          "page": 11,
+          "top": 0.47617503474325623,
+          "left": 68.031,
+          "title": "Qualitative Case Studies",
+          "children": [],
+          "summary": "Paired trajectory examples illustrate how tool granularity, fixed timeouts, and long prompts can constrain execution, though several examples are single runs. On OSWorld rail booking, Freehand batched GUI actions in scripts and passed in 25 turns for $9.95, while Codex failed after 430 calls for $57.45; on PDF parsing it matched accuracy while using 1.16M rather than 9.09M input tokens. The authors also report timeout-driven polling, false refusals after swapping in Codex’s prompt, and autonomous recovery from unavailable data sources; these cases illustrate mechanisms but do not alone establish average effects."
+        }
+      ],
+      "summary": "The excerpt reports controlled ablations on Agents’ Last Exam and Terminal-Bench 4 for GPT-6-astra: removing context self-management leaves accuracy nearly unchanged while raising cost, whereas restoring Codex’s prompt and specialized tools lowers accuracy and increases cost. It also describes a capability-dependent reversal on Terminal-Bench 4: first-party harnesses outperform Freehand by 5.1–6.7 percentage points for three lower-tier models, while Freehand leads for the tested frontier models. These results support the authors’ hypothesis in these comparisons, but do not establish a universal model-strength threshold."
+    },
+    {
+      "page": 13,
+      "top": 0.2579671928636757,
+      "left": 68.031,
+      "title": "Related Work",
+      "children": [],
+      "summary": "The related-work discussion contrasts harnesses that add or automatically evolve external prompts, tools, verifiers, and workflows with this work’s approach of returning strategy, execution, and memory control to the model. The authors argue that prior findings favoring strong harness control may reflect weaker or non-thinking models, while their experiments support a capability-dependent reversal: presets can help weaker models but constrain frontier reasoning models. They position Freehand as going beyond lightweight shell harnesses by also removing execution and memory presets."
+    },
+    {
+      "page": 13,
+      "top": 0.9099347895805865,
+      "left": 68.031,
+      "title": "Conclusion",
+      "children": [],
+      "summary": "The authors conclude that, across five domains and three frontier model families, Freehand’s minimal shell, editable memory, and resource meter outperformed first-party harnesses on capability, cost, and speed, while lower-tier models still benefited from presets. They propose studying how model scale, reasoning budget, and task horizon affect the crossover; training models directly for shell and editable-memory use; extending autonomy to sub-agent allocation and budgets; and relying on operating-system sandboxing and permissions for boundaries. These are the authors’ interpretation and proposed directions, not universal guarantees."
+    },
+    {
+      "page": 17,
+      "top": 0.0740738101177113,
+      "left": 68.031,
+      "title": "Nine-Harness Mechanism Audit",
+      "children": [],
+      "summary": "The audit traces eight developer harnesses and mini-swe-agent through prompt assembly, tool registration, execution, observation handling, loop continuation, and memory compaction, using source code for open systems and captured API payloads for proprietary ones. It records implementation details such as Codex’s 90% compaction threshold and mini-swe-agent’s default 30-second timeout, while explicitly distinguishing verified mechanisms from causal performance claims tested elsewhere. The excerpt also separates three Freehand intervention axes from runtime control and multi-agent orchestration mechanisms."
+    },
+    {
+      "page": 18,
+      "top": 0.47858271270593544,
+      "left": 68.031,
+      "title": "Freehand Specification and Context-Editing Protocol",
+      "children": []
+    },
+    {
+      "page": 19,
+      "top": 0.4171079357160674,
+      "left": 68.031,
+      "title": "Experimental Setup, Pinned Versions, and Accounting",
+      "children": [],
+      "summary": "Runs used isolated Docker containers or QEMU/KVM virtual machines with matched benchmark-specific resource limits; frontier models were evaluated at high reasoning effort. Costs were calculated at stated official list prices, and net agent time excluded API backoff and was normalized for hardware, concurrency, and API-speed variation. The authors retained fatal payload-limit, memory, and timeout terminations in reported averages, then performed a matched-task sensitivity analysis; Freehand retained its lead across the reported 10 settings against first-party harnesses, OpenCode, and DeepSeek Harness."
+    },
+    {
+      "page": 21,
+      "top": 0.3578305954459609,
+      "left": 68.031,
+      "title": "Complete Per-Round Results",
+      "children": []
+    },
+    {
+      "page": 22,
+      "top": 0.6911496751357067,
+      "left": 68.031,
+      "title": "Controlled Ablations and Lower-Tier Scale Comparison",
+      "children": [],
+      "summary": "Controlled ablations modify Freehand directly to isolate context self-management and the prompt/tool configuration. Removing self-management and using automatic compaction at 90% of context capacity leaves scores nearly unchanged on Terminal-Bench 4 and Agents’ Last Exam, while increasing mean input tokens and cost; replacing Freehand’s prompt and tools with Codex’s lowers scores and raises costs on both benchmarks. In separate lower-tier Terminal-Bench 4 tests, first-party harnesses score higher on all three models, while Freehand is cheaper for GPT-6 Sol and Claude Sonnet 5.5 and uses fewer tokens than DeepSeek Harness at similar runtime."
+    },
+    {
+      "page": 23,
+      "top": 0.7214018458468446,
+      "left": 68.031,
+      "title": "Extended Trajectory Statistics and Case Study Summary",
+      "children": [],
+      "summary": "Transcript editing is uncommon on short AutomationBench trajectories (0.2–2.2% of tasks) but rises with trajectory length: 59–64% on Terminal-Bench Science and 78–92% on OSWorld 2.1, where edits also attach or remove screenshots. The authors’ trajectory audits attribute failures to restrictive tool affordances, premature timeouts or task templates, and prompt-induced refusals or user dependence; illustrative cases report large cost or pass-rate differences. These are selected case studies, not a general causal estimate across all tasks."
+    },
+    {
+      "page": 24,
+      "top": 0.8415956953996365,
+      "left": 68.031,
+      "title": "Statistical Significance Analysis",
+      "children": [
+        {
+          "page": 25,
+          "top": 0.1688664789936928,
+          "left": 68.031,
+          "title": "Statistical Methodology",
+          "children": [],
+          "summary": "The analysis pairs harnesses on identical tasks and averages repeated rounds within each task, avoiding the inflated sample sizes that would result from treating task-round trials as independent. It uses a two-level paired cluster bootstrap for confidence intervals and task-level sign-flip permutation tests, with Holm–Bonferroni correction for multiple comparisons; Wilcoxon and paired t-tests provide sensitivity checks. Cross-benchmark results are aggregated by setting or task count, and the authors separately test equivalence and capability-by-harness interactions. Some baseline cost logs are incomplete lower bounds."
+        },
+        {
+          "page": 26,
+          "top": 0.428913516017532,
+          "left": 68.031,
+          "title": "Cross-Benchmark Aggregate Significance and Robustness",
+          "children": [],
+          "summary": "Across 11 frontier settings, Freehand gains a macro-averaged 5.1 percentage points over first-party harnesses (95% CI 3.3–7.0; p<0.001) and reduces aggregate mean per-task cost by 45.4% (95% CI 36.1–52.0; p<0.001). It wins on both score and cost in all 11 settings. Against the highest-scoring baseline selected separately for each setting, the advantage is 2.7 points with 36.9% lower mean cost; leave-one-benchmark-out estimates remain significant, limiting evidence that one benchmark drives the aggregate result."
+        },
+        {
+          "page": 26,
+          "top": 0.8180225445129411,
+          "left": 68.031,
+          "title": "Complete Per-Setting Pairwise Comparisons",
+          "children": [],
+          "summary": "In the 42 task-level Freehand-versus-baseline comparisons, Freehand has higher mean score and lower mean cost in every comparison, but statistical certainty for score gains varies with suite size. Only 9 of 42 score comparisons survive Holm correction across the full family, whereas cost reductions are more consistent: 41 of 42 survive correction under the Wilcoxon test. The authors report larger score-test power on suites with at least 105 tasks; estimates from 63–70-task binary benchmarks have wider intervals and often do not resolve modest differences."
+        },
+        {
+          "page": 28,
+          "top": 0.8043461734905986,
+          "left": 68.031,
+          "title": "Controlled Ablations and the Crutch-to-Cage Interaction Test",
+          "children": []
+        },
+        {
+          "page": 29,
+          "top": 0.8291724572093742,
+          "left": 68.031,
+          "title": "Summary of Statistical Conclusions",
+          "children": [],
+          "summary": "Across 11 frontier settings, the authors report that Freehand significantly outperformed first-party harnesses by 5.1 percentage points while reducing mean cost by 45.4%; results also favored it over third-party and strongest-per-setting baselines and remained significant when any one benchmark was omitted. Cost savings were widespread across individual-task comparisons, but score advantages on smaller binary benchmarks were often underpowered and should be interpreted through cross-benchmark tests. On 63 shared Terminal-Bench 4 tasks, the reported capability-by-harness reversal was +13.7 points for the Claude family and +11.0 pooled (both p < 0.001); the GPT-6-family estimate was +8.3 points and borderline by permutation test."
+        }
+      ],
+      "summary": "The statistical appendix analyzes task-paired outcomes across the main comparisons, ablations, and lower-tier tests, treating tasks—not repeated task-round trials—as independent units. Its results report that Freehand’s aggregate frontier advantage persists under benchmark exclusion and against the strongest per-setting baseline, while individual score comparisons are often underpowered on smaller suites. Cost findings are broadly consistent across tasks, although some baseline usage records are incomplete and therefore make reported cost savings conservative. These are study-specific estimates, not proof of universal performance."
+    },
+    {
+      "page": 30,
+      "top": 0.5799783819738921,
+      "left": 68.031,
+      "title": "Normalized Runtime Accounting and Controlled Lockstep Validation",
+      "children": [
+        {
+          "page": 30,
+          "top": 0.7455368278516196,
+          "left": 68.031,
+          "title": "Normalized Runtime Accounting",
+          "children": [],
+          "summary": "The authors normalize historical runtimes because API queueing and throughput drift, host-generation differences, and concurrency can confound direct wall-clock comparisons. They decompose net duration into model-wait time and local-execution time, measuring concurrent model waits as the union of request intervals to avoid double-counting. Calibration uses controlled API probes and microbenchmarks across eight host tiers, anchored to a 32-core Zen 3 host at concurrency 4. Their checks show cross-round AutomationBench runtime gaps shrinking from 25–56% to 0.6–5.2%, with less than 1% change to relative ratios in already-matched runs."
+        },
+        {
+          "page": 31,
+          "top": 0.510875530057371,
+          "left": 68.031,
+          "title": "Controlled 5-Way Lockstep Validation",
+          "children": [],
+          "summary": "The authors tested runtime rankings without post-hoc calibration by running five harnesses simultaneously on matched hardware, API endpoints, and time windows. The controlled comparison covered 44 common tasks across five benchmarks and two models, for 440 trials, measuring net agent execution time while excluding setup and grading. In equal-weight averages across 10 benchmark–model cells, Freehand had the lowest mean time (6.25 minutes) and highest mean score (69.1%). The task subset was limited, including only four Terminal-Bench 4 tasks and two Terminal-Bench Science tasks per model, so the result does not establish rankings on every task."
+        }
+      ],
+      "summary": "To address runtime confounds from API throughput, host hardware, and concurrency, the authors separate net trial duration into model-wait and local-execution components, then rescale each using API probes and host benchmarks anchored to a 32-core Zen 3 host at concurrency 4. They report that this reduced cross-round runtime gaps on AutomationBench from 25–56% to 0.6–5.2%, while changing already-matched comparisons by less than 1%. A separate same-time, same-API lockstep rerun on 44 common tasks found Freehand fastest in equal-weight averages across 10 benchmark–model cells (6.25 min) and highest-scoring (69.1%); the subset was representative but small, especially for Terminal-Bench tasks."
+    },
+    {
+      "page": 32,
+      "top": 0.5273824371354927,
+      "left": 68.031,
+      "title": "Comparison with Minimalist Harnesses and Research Positioning",
+      "children": [],
+      "summary": "On Terminal-Bench 4 and Agents’ Last Exam under GPT-6-astra high reasoning effort, Freehand scored higher and cost less than the evaluated minimalist baselines, except that its Agents’ Last Exam accuracy was effectively tied with DeepSeek Harness Minimal (+0.3 percentage points) while costing 35% less. The authors attribute the advantage not simply to a smaller harness, but to giving the model control over execution timing, working memory, and resource awareness; they contrast this with fixed timeouts, polling overhead, or limited context controls in the baselines. They frame Freehand as an initial empirical exploration of model autonomy, not a definitive or universally superior harness design."
+    }
+  ]
+}

@@ -1,0 +1,94 @@
+{
+  "version": "2612.18323v1",
+  "sha256": "e144271554e8c2f1823bc64c1f07d6d7633d2a92ef236e8fd1314ff738a5fd8f",
+  "writer": "gpt-6-luna",
+  "reviewer": "gpt-6-luna",
+  "tree": [
+    {
+      "page": 4,
+      "top": 0.09842550505050501,
+      "left": 70.866,
+      "title": "Introduction",
+      "children": []
+    },
+    {
+      "page": 5,
+      "top": 0.6122537878787878,
+      "left": 70.866,
+      "title": "Agent Framework",
+      "children": [],
+      "summary": "ColorGUI’s Harness uses application- and version-conditioned knowledge to create a fixed high-level plan, then has the Operator adapt GUI actions to successive screenshots and task context. A separate visual classifier checks for intervention screens in parallel with action generation and overrides the proposed action with a user handoff when needed; the Compressor asynchronously summarizes older interaction history while retaining recent raw steps. Across tasks, an outcome reward model flags potentially unsuccessful runs, candidate procedures are generated from standardized intents and application knowledge, and only procedures that pass paired execution validation—with and without the procedure—enter the external knowledge base. These mechanisms are described by the authors; the excerpt does not establish that they eliminate execution or safety failures."
+    },
+    {
+      "page": 9,
+      "top": 0.38012626262626265,
+      "left": 70.866,
+      "title": "Infrastructure",
+      "children": [],
+      "summary": "The infrastructure separates training orchestration (Trainer), device sessions and a common task interface (Server), and Android-level execution through ADB (World). For online RL, environment workers collect trajectories asynchronously while optimization workers consume samples from a bounded queue, reducing idle time; rollout collection pauses at scheduled points to synchronize updated policy weights. Real apps offer authentic workflows but make resets and outcome verification difficult, so the authors add trace-grounded mock apps with isolated task state, replay-based regression checks, and resettable episodes. Mock-app tasks use programmatic verifiers tested against the initial state, a positive trajectory, and an interacting but unsuccessful trajectory; this supports controlled verification but does not by itself establish transfer to commercial apps."
+    },
+    {
+      "page": 13,
+      "top": 0.28704166666666664,
+      "left": 70.866,
+      "title": "Post-Training Data Construction",
+      "children": [],
+      "summary": "The data pipeline grounds tasks in manually explored application capabilities, expands seed queries through constrained LLM imitation, and collects trajectories with the same Harness used at inference. Collection spans more than 100 real apps on over 20 physical Android devices, recording each decision context, model response, and final control action to keep training aligned with deployment. Automated models filter trajectories before targeted human annotation, including breakpoint corrections and recovery actions after errors; additional review focuses on termination, user handoffs, and consistency between plans, reasoning, and actions. For online RL, verifiable tasks include static QA, dynamic QA, and execution tasks, with binary outcomes derived from answer matching or application-state checks."
+    },
+    {
+      "page": 18,
+      "top": 0.3369065656565657,
+      "left": 70.866,
+      "title": "Post-Training",
+      "children": [],
+      "summary": "ColorGUI uses offline RL to improve individual Operator decisions from recorded contexts and online RL to optimize long-horizon behavior using complete device rollouts and verified outcomes. Offline candidates are scored with action and format rules plus group-wise semantic judgments that allow valid alternatives; online training jointly updates the Operator and Compressor, using group-relative trajectory feedback and a step cost applied only to successful runs so efficiency does not reward quick failures. The authors also filter training toward groups containing both successes and failures, assign role-specific credit, and apply imitation loss to selected short successful trajectories. The 27B model enters offline RL directly, whereas smaller models receive cold-start SFT when their initial capabilities require it."
+    },
+    {
+      "page": 24,
+      "top": 0.5318244949494949,
+      "left": 70.866,
+      "title": "Internal Evaluation Benchmark",
+      "children": [],
+      "summary": "The authors’ internal benchmark comprises 1,000 manually authored real-device tasks across more than 80 applications, including over 100 cross-app tasks, and balances easy, medium, and hard cases. Human evaluation reports end-to-end Success Rate, milestone-based Completion averaged across tasks, and Efficiency on successful runs, defined using each task’s reference minimum step count and capped at 1. Failures are categorized as early or late termination, repetitive or cyclic loops, incorrect answers, and missed user interactions; any such behavior counts as failure even if objectives were achieved. The benchmark is intended to expose real-world weaknesses that controlled public benchmarks may miss, but consistent human assessment remains labor-intensive, and the authors release 300 tasks."
+    },
+    {
+      "page": 26,
+      "top": 0.7613017676767677,
+      "left": 70.866,
+      "title": "Experiments",
+      "children": [],
+      "summary": "In human evaluation on the 1,000-task benchmark, ColorGUI-27B achieves 76.7% success, 0.880 Completion, and 0.784 Efficiency, outperforming the evaluated baselines in success; SOPs were disabled for the model comparison. In the second training iteration, online RL raises success from 74.5% to 76.7% and in-domain success from 73.22% to 81.15%, while OOD success falls from 75.24% to 74.13%; incorrect-answer failures increase, so the gains are not uniform. On MobileWorld’s GUI-only split, the authors report 86.32% success, rising to 92.31% with failure-driven SOP assistance and no model update. In runtime tests on 2 × H20 GPUs, asynchronous dual-screenshot compression cuts mean step latency by 28.4–50.2% versus synchronous compression; at concurrency eight, latency is 4.77 s versus 9.58 s."
+    },
+    {
+      "page": 29,
+      "top": 0.658550505050505,
+      "left": 70.866,
+      "title": "Related Work",
+      "children": [],
+      "summary": "The related work traces GUI agents from task-specific interaction toward general-purpose models and frameworks for web, desktop, and mobile use, with reliability supported by reflection, reusable procedural knowledge, and GUI-specific training. Mobile evaluation and training increasingly target long-horizon execution, while real-device RL offers deployment-relevant experience but faces reset, verification, and side-effect constraints. Controllable mock apps support reproducible training and outcome checks, though simplified logic and limited state coverage may hinder transfer to real applications."
+    },
+    {
+      "page": 30,
+      "top": 0.841050505050505,
+      "left": 70.866,
+      "title": "Conclusion",
+      "children": [],
+      "summary": "ColorGUI couples a mobile agent model with its Harness in a continuous loop of real-world execution, trajectory collection, post-training, and evaluation; failure analysis and reusable SOPs inform updates, while asynchronous memory compression is intended to reduce latency under concurrent requests. The authors report 76.7% success on a 1,000-task internal benchmark and 86.32% on MobileWorld’s GUI-only split without SOP assistance. They also report substantial in-domain gains from targeted interaction training but lower out-of-domain success, identifying broader application coverage and sustainable, comparable evaluation as remaining needs."
+    },
+    {
+      "page": 36,
+      "top": 0.39358333333333334,
+      "left": 70.866,
+      "title": "Infrastructure and Simulation Details",
+      "children": [],
+      "summary": "The appendix describes an environment combining trace-grounded mock apps with real applications: mock apps provide reproducible resets and programmatic outcome verification, while real apps retain authentic interactions. Resets restore baseline data and navigation state, and episode counters prevent delayed operations from an earlier rollout changing a later episode; bounded probes test controls outside recorded paths and classify defects for repair. Tasks are generated from persistent-state changes, excluding transient UI data, and receive binary verifiers. The excerpt notes that mock apps may have defects beyond recorded paths and does not establish that their interaction fidelity covers all real-app behavior."
+    },
+    {
+      "page": 42,
+      "top": 0.09842550505050501,
+      "left": 70.866,
+      "title": "Agent Framework and Knowledge Evolution Details",
+      "children": []
+    }
+  ]
+}

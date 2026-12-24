@@ -1,0 +1,153 @@
+{
+  "version": "2612.20313v1",
+  "sha256": "7ef7e3d22a4b9f44d279336f532b694d25227ba2fd3e24b9ddfbbdbe237f4bf2",
+  "writer": "gpt-6-luna",
+  "reviewer": "gpt-6-luna",
+  "tree": [
+    {
+      "page": 1,
+      "top": 0.5971755050505051,
+      "left": 72,
+      "title": "1 Introduction",
+      "children": [],
+      "summary": "NexTron separates persistent model states from the GPU working set: weights, gradients, and optimizer states reside in host RAM, while HBM is used for active computation. The authors argue that streaming these states and overlapping transfers, synchronization, and CPU optimizer updates can reduce GPU-memory constraints and improve training efficiency; they report, among other results, 595.7 TFLOPS per MI325X on Qwen3.5-9B and 944.0 TFLOPS per B300 on Qwen3.8-27B. These are system-reported benchmarks, not evidence that every model or workload achieves the claimed cost or efficiency gains."
+    },
+    {
+      "page": 3,
+      "top": 0.37212626262626264,
+      "left": 72,
+      "title": "2 Setup and metrics",
+      "children": [],
+      "summary": "The evaluation covers NVIDIA H100, H200, and B300 GPUs and AMD MI325X GPUs, with scaling tests up to 224 H100s and long-context runs up to one million tokens. Unless stated otherwise, NexTron uses BF16 computation with FP32 master weights, gradients, and Adam states in host memory. Reported throughput is tokens per second per GPU; MFU divides counted model FLOPs by step time, GPU count, and dense BF16 peak throughput. The authors count three times forward FLOPs per step, exclude recomputation, and count attention pairs only within each sample."
+    },
+    {
+      "page": 3,
+      "top": 0.7256098484848484,
+      "left": 72,
+      "title": "3 NVIDIA H100: 14 models on 8 to 224 GPUs",
+      "children": [],
+      "summary": "Across five dense models on eight H100s, NexTron reports 44.8–54.9% MFU and 443–543 TFLOPS per GPU; Qwen3.5-9B reaches 54.9%. Nine MoE models reach 16.5–41.1% MFU, with the 2.8T-parameter Kimi-K3.1-Pro reaching 34.6% on 224 GPUs. The authors attribute lower MoE MFU to less computation per parameter moved. In weak-scaling tests, throughput reaches 110.9 PFLOPS on 224 GPUs for a 35B-A4B MoE model and 9.98 PFLOPS on 64 GPUs for Qwen3.8-Flash-Next-180B."
+    },
+    {
+      "page": 4,
+      "top": 0.8251035353535353,
+      "left": 72,
+      "title": "4 GPU-agnostic training",
+      "children": [],
+      "summary": "On eight MI325X GPUs, NexTron reports 41.0–45.6% MFU on three dense models and 18.1–29.7% on three MoE models; Qwen3.5-9B reaches 595.7 TFLOPS per GPU. On the tested models and data, MI325X throughput is 1.22–1.67 times H200 throughput, though the 180B-model comparison uses 160K-token sequences on MI325X versus 64K on H200. Against Megatron on the same eight-GPU nodes, NexTron is faster on the reported comparisons and fits the 180B model where Megatron runs out of memory. B300 results also favor NexTron, but some comparisons use different sequence lengths."
+    },
+    {
+      "page": 6,
+      "top": 0.4944179292929293,
+      "left": 72,
+      "title": "5 Scaling",
+      "children": [],
+      "summary": "The authors measure weak scaling by keeping the number of tokens processed per GPU per step constant as GPU count increases. For 35B-A4B MoE pre-training with Muon, total throughput rises from 4.06 PFLOPS on eight H100s to 110.9 PFLOPS on 224, reaching 97.5% of ideal linear scaling at 224 GPUs. For Qwen3.8-Flash-Next-180B, throughput grows from 2.50 PFLOPS on 16 GPUs to 9.98 PFLOPS on 64, or 99.8% of ideal; per-GPU throughput remains between 155.9 and 156.5 TFLOPS."
+    },
+    {
+      "page": 6,
+      "top": 0.6682992424242424,
+      "left": 72,
+      "title": "6 Long-context training",
+      "children": [],
+      "summary": "For long-context training, NexTron keeps model states in host memory and uses context parallelism to distribute each sequence’s activations and attention computation across GPUs. The authors report full-parameter training at one million tokens per sequence: Qwen4-35B-A3B on eight H100s at 5,504 tokens per second per GPU, and the 2.8T-parameter Kimi-K3.1-Pro on 224 GPUs at 310 TFLOPS per GPU (31.4% MFU). At 256K tokens, Qwen3.8-27B reaches 42.7% MFU on eight GPUs. These results are specific to the stated models and configurations."
+    },
+    {
+      "page": 7,
+      "top": 0.35905050505050506,
+      "left": 72,
+      "title": "7 Extensibility: FP8 and the Muon optimizer",
+      "children": [],
+      "summary": "The authors test FP8 expert matrix multiplications and the Muon optimizer on the gpt-oss-20B MoE MLPerf Training benchmark, using eight H100s, 8,192-token sequences, global batch size 192, and gradient clipping at 1.0. With AdamW, throughput is 19,757 tokens per second per GPU and 452 TFLOPS per GPU (36.1% MFU); replacing AdamW with Muon yields 18,587 tokens per second and 425 TFLOPS (34.0% MFU). FP8 uses E4M3 for forward operations and E5M2 for activation gradients, while weight gradients remain BF16."
+    },
+    {
+      "page": 7,
+      "top": 0.7711148989898989,
+      "left": 72,
+      "title": "8 Same-model comparison with Megatron and DeepSpeed",
+      "children": [],
+      "summary": "In the reported same-model comparisons, NexTron has higher tokens-per-second-per-GPU than the listed Megatron Bridge, Megatron Core, and DeepSpeed ZeRO-3 results; examples include 6.6 times Megatron Bridge throughput on Gemma-4-26B-A4B and 21.4 times DeepSpeed throughput. However, the baselines come from published runs or prior experiments, and conditions are not fully matched: sequence lengths, sample data, tokens per step, GPU counts, and sometimes precision differ. The authors also report NexTron remains faster on long samples, but the excerpt does not establish that these comparisons generalize beyond the tested workloads."
+    },
+    {
+      "page": 8,
+      "top": 0.7895795454545455,
+      "left": 72,
+      "title": "9 Convergence testing",
+      "children": [
+        {
+          "page": 8,
+          "top": 0.8956351010101009,
+          "left": 72,
+          "title": "9.1 Loss parity with Megatron",
+          "children": [],
+          "summary": "Using identical packed rows and optimizer settings, the authors compare NexTron on an AMD MI325X with Megatron on H200 and MI325X. NexTron’s loss differs from Megatron-on-H200 by 0.11% on average, at most 0.35%, for Qwen3.8-27B on 64K-token rows, and by 0.23% on average, at most 0.79%, for one epoch of Gemma-4-26B-A4B on 128K-token rows. The Qwen difference is smaller than the observed average cross-architecture Megatron difference; Megatron’s MI325X Gemma run ended early because of ROCm kernel bugs."
+        },
+        {
+          "page": 9,
+          "top": 0.6015391414141414,
+          "left": 72,
+          "title": "9.2 Downstream quality after fine-tuning",
+          "children": [],
+          "summary": "In prior experiments, the authors fine-tuned Qwen3.8-27B and Gemma-4-26B-A4B for one BF16 epoch on a multimodal SFT mixture, using the same frontend and hyperparameters across backends on two nodes of eight H100 GPUs. NexTron’s ten-benchmark mean scores were 0.651 and 0.638, respectively, versus Megatron Core’s 0.657 and 0.628 and DeepSpeed ZeRO-3’s 0.626 and 0.616. NexTron’s score was within 0.044 of Megatron Core’s on every benchmark; these comparisons concern the reported models and evaluation setup."
+        },
+        {
+          "page": 9,
+          "top": 0.7932184343434344,
+          "left": 72,
+          "title": "9.3 Stability in pre-training",
+          "children": [],
+          "summary": "The reported NexTron pre-training segment spans 8,640 steps and 544B tokens, with loss declining from 12.83 to 1.15. After the first 39B tokens, gradient norm exceeded 0.3 on only three of the remaining 8,020 steps; over the final 6,640 steps, its median was 0.071 and 99th percentile 0.152. This is evidence of stable behavior in the described run, not a general guarantee for other workloads."
+        }
+      ],
+      "summary": "The authors assess training quality through matched-loss comparisons, downstream fine-tuning benchmarks, and a long pre-training run. On matched packed data, NexTron’s loss stays close to Megatron’s; SFT benchmark averages are similar, and its pre-training loss falls from 12.83 to 1.15 over 8,640 steps and 544B tokens. These results support the authors’ claim that NexTron preserves quality and stability in the tested settings, but do not establish parity beyond the models, workloads, and hardware evaluated."
+    },
+    {
+      "page": 10,
+      "top": 0.7547083333333334,
+      "left": 72,
+      "title": "10 Online reinforcement learning",
+      "children": [],
+      "summary": "In a matched GRPO comparison on Qwen3.8-27B across 16 H100s, NexTron completed iterations in 239.6 seconds, versus 310.9 for veRL with FSDP2, 525.6 for veRL with Megatron Core, and 780.1 for Miles; rollout generation took roughly 131–136 seconds across veRL variants, so the authors attribute much of the difference to policy-update and overhead time. They also report GRPO runs on eight models using DAPO-Math-17k, with iteration times from 48.5 seconds on eight GPUs to 210.0 seconds on 96 GPUs. For the largest MoE runs, rollout generation dominated iteration time; reported performance depends on these specific configurations and settings."
+    },
+    {
+      "page": 12,
+      "top": 0.17242171717171717,
+      "left": 72,
+      "title": "11 Related Work",
+      "children": [],
+      "summary": "The related-work discussion distinguishes GPU-resident backends such as Megatron, ZeRO, and FSDP from approaches that place model states in host memory. The authors characterize NexTron as a RAM-centric backend that keeps persistent states in FP32 and co-schedules layer streaming with gradient synchronization, supporting NVIDIA and AMD systems from 8 to 224 GPUs. They also note that FP32 master weights and Adam states address small-update loss associated with low-precision weights, and position NexTron as a backend used by workflow frameworks such as ms-swift and veRL."
+    },
+    {
+      "page": 12,
+      "top": 0.5743977272727273,
+      "left": 72,
+      "title": "12 Conclusion",
+      "children": [],
+      "summary": "The authors frame GPU memory limits as a placement problem: NexTron keeps persistent model states off the GPU while using BF16 computation and FP32 master weights and Adam states. They report 54.9% MFU on H100 and 45.6% on MI325X, training a 2.8T-parameter model on 224 GPUs, near-linear scaling to that size, and support for sequences up to one million tokens. Their stated comparisons show 1.13–21.4× speedups over named training engines where direct comparisons are available, and 1.3–3.3× faster GRPO iterations than veRL and Miles; these are claims tied to the evaluated workloads."
+    },
+    {
+      "page": 16,
+      "top": 0.09090909090909091,
+      "left": 72,
+      "title": "A FLOP counting",
+      "children": [],
+      "summary": "The report counts a training step as three times forward FLOPs, treating backward as twice forward and excluding recomputation. Forward FLOPs include matrix multiplications, attention pairs within each packed sample, and recurrence operations; MoE matrix work counts only activated experts, while unrun vision encoders and multi-token prediction heads are excluded. MFU divides counted FLOPs by elapsed time, GPU count, and the relevant dense BF16 peak, with FP8 matrix-multiplication FLOPs separately normalized by the dense FP8 peak when applicable."
+    },
+    {
+      "page": 16,
+      "top": 0.5275429292929293,
+      "left": 72,
+      "title": "B Run configurations",
+      "children": [],
+      "summary": "The run configurations use BF16 computation with FP32 master weights, gradients, and Adam states held in host memory unless otherwise stated; token throughput counts sample tokens, and MFU is calculated against each GPU’s dense BF16 peak. The tables report model-specific datasets, sequence packing, parallelism, throughput, and MFU across H100 and MI325X runs, while comparisons with Megatron use node-fitting parallelism and recomputation settings. Long-context H100 runs range from 128K to 1M tokens per sequence, with throughput varying substantially by model and context length. These are reported benchmark configurations and measurements, not evidence that the results generalize to other workloads or setups."
+    },
+    {
+      "page": 19,
+      "top": 0.09090909090909091,
+      "left": 72,
+      "title": "C Same-model baselines",
+      "children": [],
+      "summary": "On the listed same-model H100 comparisons, NexTron reports higher per-GPU token throughput than Megatron Bridge, Megatron Core, and DeepSpeed ZeRO-3 where those baselines are available; reported speedups range from 1.13× to 21.4× in Table 6. On LongAlign-10k samples, it remains faster in every listed comparison, by 1.07× to 22.9×. The authors note that one Megatron Bridge Muse-Glimmer long-context result has inconsistent throughput and TFLOPS figures and use only its token rate; baseline runs also differ in GPU counts and, in some cases, precision or configuration, so the ratios describe these reported runs rather than controlled equivalence."
+    }
+  ]
+}

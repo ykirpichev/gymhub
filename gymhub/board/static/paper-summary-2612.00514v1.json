@@ -1,0 +1,504 @@
+{
+  "version": "2612.00514v1",
+  "sha256": "bde71490103b166f7e1e3e03345232c0c07a4aea58c86448575dac9d87910787",
+  "writer": "gpt-6-luna",
+  "reviewer": "gpt-6-luna",
+  "tree": [
+    {
+      "page": 3,
+      "top": 0.5173257575757576,
+      "left": 72,
+      "title": "Introduction",
+      "children": [],
+      "summary": "LFM3 is a family of six roughly 2B-parameter models sharing the 1.73B-parameter LFM3-1.7B-Base backbone, designed for local text agents, vision, audio, omni-modal tasks, and typed decision outputs. The report’s central contribution is extending hardware-in-the-loop design beyond the backbone to vision and audio encoders and speech generation, targeting latency, memory, and streaming constraints on edge devices. The authors report 22T-token pretraining and a 256K-token base context; released multimodal checkpoints have shorter context limits."
+    },
+    {
+      "page": 5,
+      "top": 0.2948686868686868,
+      "left": 72,
+      "title": "Hardware-in-the-Loop Search",
+      "children": [],
+      "summary": "The hardware-in-the-loop search compiles candidate designs for deployment runtimes, measures speed and peak memory on target hardware, filters candidates that exceed budgets, and evaluates remaining candidates at proxy scale for quality. LFM3 applies this process to the backbone, vision and audio encoders, and speech output across 14 device/backend combinations, including phones, CPUs, GPUs, and an NPU. The searches selected gated short convolutions for most layers plus attention for longer-range information; the depth decoder instead uses attention across codes within a frame."
+    },
+    {
+      "page": 6,
+      "top": 0.3615378787878788,
+      "left": 72,
+      "title": "Backbone Architecture",
+      "children": [
+        {
+          "page": 6,
+          "top": 0.5482146464646465,
+          "left": 72,
+          "title": "Tri-Hybrid Backbone",
+          "children": [],
+          "summary": "The tri-hybrid layout alternates gated short convolutions, sliding-window grouped-query attention, and global grouped-query attention so that attention layers are not adjacent. Convolutions cache only their previous six inputs, while sliding attention is limited to 256 tokens; only the six global layers have KV cache that grows with context. The authors calculate 12 KiB of 16-bit KV cache per token and 1.6 GB for 128K tokens, and report lower cache requirements than cited larger comparison models."
+        },
+        {
+          "page": 9,
+          "top": 0.414145202020202,
+          "left": 72,
+          "title": "Inference Performance",
+          "children": [],
+          "summary": "In llama.cpp tests using Q4_0 weights, batch size 1, and GPU offload, LFM3-1.7B led the tested baselines in prefill and decode throughput and used the least peak memory on three devices at 32K context. Relative to the best baseline, reported gains were 2.51–2.80× in prefill and 1.85–2.77× in decode, with 1.40–1.66× lower memory. At 128K it remained fastest on tested devices; all baselines were killed on the iPhone. On one B300 it reached 41,710 output tokens/s at 1,024 concurrent requests, while latency comparisons on a B200 also compare different serving systems."
+        }
+      ]
+    },
+    {
+      "page": 12,
+      "top": 0.08713510101010097,
+      "left": 72,
+      "title": "Multimodal Components for the Edge",
+      "children": [
+        {
+          "page": 12,
+          "top": 0.22928030303030308,
+          "left": 72,
+          "title": "Liquid Vision Encoder",
+          "children": [],
+          "summary": "The Liquid vision encoder has 164.2M parameters, with a 25.2M-parameter projector, and alternates eight gated depthwise 2D convolution layers with six bidirectional grouped-query attention layers. It embeds 16×16 patches; video is processed in pairs of sampled frames, with temporal interaction across pairs left to the language backbone. In an encoder comparison using a shared language model and 13 benchmarks, it matched the Qwen3.5-2B encoder at 55.9% mean accuracy while requiring 1.3 rather than 2.8 TFLOPs for a 1024×768 image. This comparison uses theoretical compute and the encoders’ own preprocessing."
+        },
+        {
+          "page": 13,
+          "top": 0.49676767676767675,
+          "left": 72,
+          "title": "Causal Audio Encoder",
+          "children": [],
+          "summary": "The causal audio encoder converts 16 kHz audio into 128-bin log-mel features using a 25 ms window and 10 ms hop, then applies three stride-2 convolutions to produce one 768-dimensional token every 80 ms. Its 17-layer stack combines ten gated short convolutions with seven causal attention layers limited to a 32-token, 2.56-second window. Because feature extraction and encoder layers are causal and retain bounded state, memory does not grow with recording length; tokens can be prefilled into the backbone during live speech. The authors report time to first token as low as 50 ms after speech ends."
+        },
+        {
+          "page": 13,
+          "top": 0.795233585858586,
+          "left": 72,
+          "title": "LiquidCodec",
+          "children": [],
+          "summary": "LiquidCodec is a 74M-parameter streaming speech codec used by LFM3-Audio-2B and LFM3-Omni-2B. It encodes 24 kHz speech as 12 discrete codes per frame at 12.5 Hz, using grouped finite scalar quantization with a nominal bitrate of 1.65 kbps; causal encoder and decoder stacks support streaming in fixed-size buffers. On one Apple M4 Max CPU thread in FP32, it runs at about 361× real time for encoding and 87× for decoding. The authors report strong reconstruction metrics and better speech-generation naturalness than tested alternatives, but NanoCodec has lower error rates on most reconstruction sets."
+        },
+        {
+          "page": 15,
+          "top": 0.7177626262626262,
+          "left": 72,
+          "title": "Parallel Depth Decoder",
+          "children": [],
+          "summary": "The parallel depth decoder predicts LiquidCodec’s 12 codebook tokens per audio frame without requiring 12 sequential decoding steps. A three-layer bidirectional decoder is conditioned on the backbone state; training masks random token subsets, while inference fills four randomly selected positions in each of three passes. Completed frame embeddings are summed and returned to the backbone, so generation remains autoregressive across frames even though codes within each frame are predicted in parallel."
+        }
+      ]
+    },
+    {
+      "page": 16,
+      "top": 0.13731313131313125,
+      "left": 72,
+      "title": "Pre-Training",
+      "children": [
+        {
+          "page": 16,
+          "top": 0.23741792929292926,
+          "left": 72,
+          "title": "Data",
+          "children": [],
+          "summary": "The LFM3 training mixture differs from LFM2 by including more scientific papers, repository-level code, mathematics, and a wider range of knowledge sources. Main pre-training begins with web and synthetic data, then shifts toward code, mathematics, and science, covering 16 text languages. The authors state that the 128K vocabulary encodes newly added non-Latin-script languages more compactly, allowing the same token budget to cover more text in those languages."
+        },
+        {
+          "page": 16,
+          "top": 0.37132449494949493,
+          "left": 72,
+          "title": "Mid-Training and Context Extension",
+          "children": [],
+          "summary": "The final 3.5T pre-training tokens use curated, higher-quality data with more agentic traces and tool calls, alongside chat examples with and without reasoning traces. The context window is extended through stages of 3T tokens at 32K, 500B at 128K, and 50B at 256K; released checkpoints support 262,144 tokens. The RoPE base for global layers stays unchanged, and only six global layers access the full context while local layers retain their spans. The authors evaluate checkpoints both with and without reasoning to avoid masking regressions in either mode."
+        },
+        {
+          "page": 16,
+          "top": 0.6075479797979798,
+          "left": 72,
+          "title": "Base Model",
+          "children": [],
+          "summary": "LFM3-1.7B-Base is released for substantial adaptation, including language- or domain-specific assistants, proprietary-data training, and post-training research. The report identifies it as the foundation from which all its multimodal and decision models are built."
+        }
+      ],
+      "summary": "LFM3-1.7B-Base is pre-trained on about 22T tokens: roughly 18T in main pre-training and 3.5T in mid-training, with approximate stage totals. The data progression shifts from web and synthetic material toward code, mathematics, science, and curated agentic traces and tool calls. Mid-training extends context from 4K through 32K and 128K to 256K tokens; the released Base and post-trained checkpoints support 262,144 tokens. The report says only six global layers see the full context, while local sliding-window and convolution layers retain fixed spans."
+    },
+    {
+      "page": 17,
+      "top": 0.396270202020202,
+      "left": 72,
+      "title": "Chat Format, Reasoning, and Tools",
+      "children": [],
+      "summary": "Post-trained LFM3 models share a ChatML-style interface and XML tool-call format, with a ChatML-like variant for Omni; their reasoning behavior differs by model. The text and vision-language models reason by default, Audio reasons only when prompted with an open think block for text-only answers, and Omni is non-reasoning. The format supports deferred tool loading: a harness searches a tool catalog and inserts only requested schemas into the conversation, which the authors say avoids growing the prompt and KV cache with the entire catalog."
+    },
+    {
+      "page": 18,
+      "top": 0.2942941919191919,
+      "left": 72,
+      "title": "Text Model: LFM3-1.7B",
+      "children": [
+        {
+          "page": 18,
+          "top": 0.4537979797979798,
+          "left": 72,
+          "title": "Supervised Fine-Tuning",
+          "children": [],
+          "summary": "Supervised fine-tuning uses two stages over 14 domains: five epochs on a 46M-sample-per-epoch full mix, first at 64K and then 128K context, followed by four epochs at 192K on a 13M-sample-per-epoch higher-quality mix. The authors mask defective assistant turns and continue the optimizer state into the second stage, then apply Antidoom final-token preference optimization to repetition loops using about 12,000 preference pairs and a rank-512 LoRA. On their repetition benchmark, looping responses fall from 20.5% to 0.4%; eight of nine evaluated benchmarks improve, with a reported 5.76-point average gain, though the method is stopped at a chosen-token win rate of 35% because further training increases looping."
+        },
+        {
+          "page": 19,
+          "top": 0.7194924242424242,
+          "left": 72,
+          "title": "Mixed Reinforcement Learning",
+          "children": []
+        },
+        {
+          "page": 21,
+          "top": 0.1356376262626262,
+          "left": 72,
+          "title": "Multi-Domain On-Policy Distillation",
+          "children": [],
+          "summary": "Multi-domain on-policy distillation addresses remaining skill gaps by training six RL specialist teachers—covering code, math, tool use, long context, agentic work, and enterprise workflows—and distilling their token distributions into the mixed-RL checkpoint. The student generates its own responses in each teacher’s environment; a clipped reverse-KL loss provides token-level supervision without task rewards, including where outcome rewards are usually zero. Prompts are sampled uniformly across environments. The authors report that the student retains 89–95% of teacher gains in code, math, and agentic work, exceeds teachers in tool use and enterprise workflows, and retains 59% of the long-context gain."
+        },
+        {
+          "page": 21,
+          "top": 0.5461111111111111,
+          "left": 72,
+          "title": "Agentic Reinforcement Learning",
+          "children": []
+        },
+        {
+          "page": 22,
+          "top": 0.21143308080808085,
+          "left": 72,
+          "title": "RL Infrastructure",
+          "children": [],
+          "summary": "The authors run RL and distillation on infrastructure built on verl and SGLang, separating trainer and rollout GPUs and using asynchronous updates with a maximum policy staleness of three versions; importance weights correct the resulting off-policy gap. Standard chat-API harnesses can be connected without changing the trainer, while elastic CPU sandboxes support up to 2,560 parallel episodes. Episodes failing for infrastructure or measurement reasons receive zero advantage rather than a zero reward, avoiding penalties for behavior that may have been correct; such failures affected well under 1% of released-model training episodes. To keep policy-gradient training aligned with sampled tokens despite harness rewriting of conversation history, the system preserves rollout token sequences and starts a new training sequence when history changes."
+        },
+        {
+          "page": 23,
+          "top": 0.21143308080808085,
+          "left": 72,
+          "title": "Evaluation",
+          "children": [],
+          "summary": "The evaluation compares LFM3-1.7B with five other models on 29 scores across seven groups, using vLLM in BF16, each model’s full context length, and generally temperature 0.6 with top-p 0.95. The authors report an unweighted average of 49.37, ahead of Qwen3.5-9B’s 47.24, and improvement over its predecessor on 28 of 29 scores; its strongest relative areas are agents, tool use, and instruction following. It remains weaker on agentic coding and long-context retrieval, and larger models score higher on knowledge questions. These comparisons are limited to the specified benchmarks and evaluation settings; the authors recommend retrieval or search for knowledge-heavy use and do not recommend the model for agentic coding or complex multi-step reasoning."
+        }
+      ],
+      "summary": "LFM3-1.7B is post-trained from its base model through supervised fine-tuning, mixed reinforcement learning, multi-domain on-policy distillation, and agentic reinforcement learning. SFT uses broad and then higher-quality data across 14 domains, followed by a repetition-removal step; on the reported benchmark, looping responses fall from 20.5% to 0.4%, while eight of nine benchmarks improve by an average of 5.76 points. Mixed RL trains on single-turn tasks, six specialist teachers are distilled back into the student, and agentic RL runs in agent harnesses; reported agentic benchmark gains are substantial, though other scores change only modestly on average at that stage."
+    },
+    {
+      "page": 26,
+      "top": 0.08713510101010097,
+      "left": 72,
+      "title": "Vision-Language Model: LFM3-VL-2B",
+      "children": [
+        {
+          "page": 26,
+          "top": 0.24353156565656559,
+          "left": 72,
+          "title": "Input Processing",
+          "children": [],
+          "summary": "The image processor preserves aspect ratio, resizes dimensions to multiples of 32, and constrains image area to 65,536–16,777,216 pixels. With 16 × 16 encoder patches and 2 × 2 patch merging in the projector, that corresponds to 64–16,384 language-model visual tokens per image. Video frames are sampled at 2 fps, with at least four frames, grouped in pairs for temporal patching, and marked with timestamps; the default total pixel budget corresponds to at most 12,288 visual tokens. The released checkpoint accepts up to 768 sampled frames, so reducing frame rate or frame count speeds inference at the cost of temporal coverage."
+        },
+        {
+          "page": 26,
+          "top": 0.49904040404040406,
+          "left": 72,
+          "title": "Training Overview",
+          "children": [],
+          "summary": "Training begins with LFM3-1.7B-Base and a separately pretrained vision encoder connected by a randomly initialized projector. Only the projector is trained during a 15B-token warmup; subsequent 530B-token vision mid-training and 280B-token vision SFT update all parameters, followed by vision RL and a final MOPD stage combining vision-RL and mixed-RL text teachers. The three pre-RL stages use Muon, assistant-turn next-token loss, and a 64K sequence cap."
+        },
+        {
+          "page": 26,
+          "top": 0.7732765151515151,
+          "left": 72,
+          "title": "Projector Warmup and Vision Mid-Training",
+          "children": [],
+          "summary": "Projector warmup and vision mid-training use a shared, filtered and deduplicated mixture from 486 image and video sources, totaling about 200B text and visual tokens after decontamination against evaluation sets. Warmup freezes the vision encoder and language model and updates only the projector; mid-training unfreezes and jointly trains all components, sampling one text-only example per nine multimodal examples to retain text ability. Both stages cap videos at 384 sampled frames; mid-training decays the learning rate to one tenth of peak over its final 20%."
+        },
+        {
+          "page": 27,
+          "top": 0.24078409090909095,
+          "left": 72,
+          "title": "Supervised Fine-Tuning",
+          "children": [],
+          "summary": "Vision SFT continues from the final mid-training checkpoint and trains all parameters for about 280B tokens. Its data combines the text-only instruction, tool-use and agentic mix with curated multimodal examples spanning reasoning, grounding, perception, GUI tasks, and image and video QA; every retained multimodal example includes an assistant reasoning turn, and sampling makes two passes over each group. The learning rate decays to 5 × 10⁻⁶, and training ends with repetition removal extended to image and video inputs."
+        },
+        {
+          "page": 27,
+          "top": 0.42332070707070707,
+          "left": 72,
+          "title": "Vision Reinforcement Learning",
+          "children": []
+        },
+        {
+          "page": 27,
+          "top": 0.713189393939394,
+          "left": 72,
+          "title": "Multi-Domain On-Policy Distillation",
+          "children": [],
+          "summary": "The final MOPD stage uses two teachers: the mixed-RL text model and the step-950 vision-RL checkpoint, which also initializes the student to preserve vision skills. It runs for 50 steps with 192 prompts per step, split equally between text and vision and drawn from SFT and RL data; inputs are capped at 8K tokens and outputs at 32K. Relative to the vision-RL checkpoint, the authors report a 5.9-point gain in instruction following, with other domains largely unchanged."
+        },
+        {
+          "page": 28,
+          "top": 0.08713510101010097,
+          "left": 72,
+          "title": "Evaluation",
+          "children": [],
+          "summary": "Evaluation covers 62 benchmarks in ten categories, with open-weight and API-based proprietary baselines; reported category and overall scores are unweighted means. LFM3-VL-2B scores 71.4 overall, 7.4 points above the strongest similarly sized baseline, and leads the reported configurations in visual grounding, embodied reasoning, and GUI understanding, while its largest gaps are in video and agentic tool use. The authors report that reasoning-enabled scores rise from 60.1 after mid-training to 67.6 after SFT and 71.4 after RL and MOPD, whereas non-thinking scores reach 62.1; gains vary by category and some benchmarks decline."
+        }
+      ],
+      "summary": "LFM3-VL-2B combines a 1.73B-parameter language model, a 164M-parameter vision encoder, and a 25M projector in a 1.92B-parameter model with a 128K context; it supports images and video. Its variable-resolution image pipeline yields 64–16,384 visual tokens per image, while video is sampled at 2 fps with a default budget of at most 12,288 visual tokens and an inference limit of 768 frames. Training proceeds through projector warmup, joint vision-language mid-training, multimodal supervised fine-tuning, and vision RL; the excerpt reports an average of 71.4 across 62 benchmarks, with strong grounding, embodied reasoning, and GUI results. Performance varies by task, and disabling reasoning reduces the reported overall average by 9.3 points."
+    },
+    {
+      "page": 30,
+      "top": 0.3996881313131313,
+      "left": 72,
+      "title": "Audio Model: LFM3-Audio-2B",
+      "children": [
+        {
+          "page": 30,
+          "top": 0.7858573232323233,
+          "left": 72,
+          "title": "Training",
+          "children": [],
+          "summary": "LFM3-Audio-2B training starts from LFM3-1.7B-Base and proceeds through audio adaptation, mid-training, SFT, parallel audio and text RL, and checkpoint merging. Audio mid-training uses about 1.1 million hours of data and includes text-only data for 20% of positions; SFT shifts toward higher-quality data and increases tool-calling examples to 34%. Mid-training and SFT use AdamW, 32K-token contexts, and a weighted loss of 0.6 text and 0.4 audio; the RL checkpoints are merged by task arithmetic with audio and text weights of 0.6 and 0.9, respectively."
+        },
+        {
+          "page": 32,
+          "top": 0.6265164141414141,
+          "left": 72,
+          "title": "Evaluation",
+          "children": [],
+          "summary": "The authors compare LFM3-Audio-2B with audio models across ASR, TTS, reasoning, speech interaction, and tool use. It has the lowest reported multilingual ASR error rate (6.03) and highest TTS quality (UTMOSv2 3.83; synthesized-speech WER 1.41), but several larger models score better on English WER, VoiceBench, or audio reasoning, and Gemma 4 E4B leads tool calling. In llama.cpp edge tests using Q4_0 language-model files and F16 projectors, it reaches up to 3.79× baseline prefill throughput and 2.22× decode throughput; these figures use specified devices and a fixed audio-and-text request."
+        }
+      ],
+      "summary": "LFM3-Audio-2B is a 2B-parameter model with a 32K-token context that accepts text or audio and can respond in text, speech, or interleaved text and speech. It supports recognition, synthesis, translation, voice chat, spoken tool calling, and broader audio understanding, with recognition, synthesis, and translation across 18 languages (19 locales, counting US and British English separately). A state machine uses special tokens to switch modes; interleaved output alternates six text tokens with 12 speech frames (0.96 seconds), while live transcription alternates listening to 12 frames and generating text."
+    },
+    {
+      "page": 34,
+      "top": 0.3750239898989899,
+      "left": 72,
+      "title": "Omni-Modal Model: LFM3-Omni-2B",
+      "children": [
+        {
+          "page": 35,
+          "top": 0.08713510101010097,
+          "left": 72,
+          "title": "Input Processing",
+          "children": [],
+          "summary": "The model limits each image to 2,048 visual tokens and each video to 384 sampled frames, wrapping all non-text inputs—including audio—in the same span markers. For video with sound, it aligns the soundtrack’s start to the first frame, encodes the full soundtrack once, then places audio tokens alongside successive frame pairs; at two frames per second, each pair corresponds to one second of audio (about 12 tokens). Sparse video sampling assigns longer audio spans to each pair, preserving the soundtrack rather than dropping intervals."
+        },
+        {
+          "page": 35,
+          "top": 0.4728156565656566,
+          "left": 72,
+          "title": "Training",
+          "children": [],
+          "summary": "LFM3-Omni-2B starts from LFM3-Audio-2B’s audio mid-training checkpoint, then adds vision through projector warmup (20B tokens), omni mid-training (530B), and supervised fine-tuning (42B), all with a 32K context. The authors subsequently train separate audio/omni, text, and vision RL branches and merge their parameter changes with weights 0.75, 0.25, and 0.25 respectively. They report that each branch improves its own domain at some cost to others; the merge retains most audio and omni gains and part of the text and vision gains."
+        },
+        {
+          "page": 36,
+          "top": 0.5611060606060606,
+          "left": 72,
+          "title": "Cross-Modal Data",
+          "children": [],
+          "summary": "To teach modality combinations absent from single-modality data, the authors assembled 9.3 million cross-modal chats, mainly by converting vision datasets into spoken conversations. Tasks include spoken visual QA, image description, audio selection, video-and-soundtrack QA, audio-visual matching, and spoken tool calls. Queries and answers are rewritten into spoken style and synthesized across input-output modality pairs; clips are transcribed back and discarded if word error rate exceeds 0.25. Audio-visual matching uses filtered clips and images intended to make each item’s target concept unambiguous."
+        },
+        {
+          "page": 37,
+          "top": 0.6592133838383838,
+          "left": 72,
+          "title": "Evaluation",
+          "children": [],
+          "summary": "Liquid AI reports evaluation of LFM3-Omni-2B against multimodal baselines, using each model’s own templates and preprocessing with greedy text decoding. The model leads 6 of 10 cross-modal scores, including all three video-and-audio benchmarks, and scores 8.1 points above the next model on EmbSpatial; Qwen2.5-Omni-7B remains stronger on general spoken visual QA and OmniBench overall. The authors also report competitive single-modality results, while identifying weaker performance than specialist models on several text, vision, and speech-interaction measures."
+        }
+      ],
+      "summary": "LFM3-Omni-2B is a 2.17B-parameter, 32K-context end-to-end model that accepts text, images, video, and audio, and can answer with text, speech, or interleaved text and speech. It combines the LFM3 backbone with vision and causal audio encoders, projectors, and a speech-output decoder; all modalities enter one interleaved sequence. The authors describe it as a potential on-device replacement for separate recognition, vision-language, language, and synthesis models, while noting it answers without reasoning before its response."
+    },
+    {
+      "page": 41,
+      "top": 0.08713510101010097,
+      "left": 72,
+      "title": "Decision Models: d1-2B and d1-Omni-2B",
+      "children": [],
+      "summary": "The d1 models answer typed questions about a text, JSON, image, video, or audio state in one forward pass without generating tokens; d1-Omni-2B adds audio input to d1-2B’s text, image, and video capabilities. Supported outputs include choices, scores, extracted values with source spans, boxes, and numerical estimates with 10th–90th percentile intervals. The authors report d1-2B’s highest average across 25 shared public benchmarks (70.2 versus 65.4 for d1-3B), but note that batching questions trades off text accuracy: sets of 128 lose 5.8 points versus asking individually."
+    },
+    {
+      "page": 43,
+      "top": 0.5580012626262626,
+      "left": 72,
+      "title": "Deployment Formats",
+      "children": [],
+      "summary": "The release provides BF16 checkpoints for all post-trained models and, depending on the model, GPU-serving formats such as FP8 or NVFP4 and local-inference formats including GGUF, MLX, and ONNX. For GGUF, multimodal projector files contain the relevant encoders and, for Omni, the speech-output path. The authors also apply quantization-aware distillation to produce Q4_0 checkpoints for LFM3-1.7B and LFM3-VL-2B: on their reported benchmark averages, this reduces the loss versus BF16 from 3.9 to 1.4 points and from 1.2 to 0.2 points, respectively. LFM3-Audio-2B GGUF releases do not include a QAD checkpoint."
+    },
+    {
+      "page": 45,
+      "top": 0.5610479797979798,
+      "left": 72,
+      "title": "Specialization Case Studies",
+      "children": [
+        {
+          "page": 45,
+          "top": 0.7182878787878788,
+          "left": 72,
+          "title": "Industrial Inspection",
+          "children": [],
+          "summary": "Fine-tuning LFM3-VL-2B with supervised fine-tuning and GRPO on about 3,000 wind-turbine blade images took a few hours on one NVIDIA A100. On roughly 1,400 held-out images, classification accuracy rose from under 10% for the original model to 67%, while detection F1 rose from 0.003 to 0.11, versus 0.01 for GPT-6 Luna. Detection requires the correctly typed box to overlap a defect by at least 50%; the authors note that some qualitative examples are not randomly sampled."
+        },
+        {
+          "page": 46,
+          "top": 0.7725871212121213,
+          "left": 72,
+          "title": "Embodied Agents",
+          "children": [],
+          "summary": "The authors branch three robot models from an LFM3-VL-2B supervised-fine-tuning checkpoint: an orchestrator for skill sequencing, a navigation model for local paths, and an action model for tabletop manipulation. All are evaluated in simulation; reported Jetson AGX Orin latencies are 380 ms for navigation and 49 ms for manipulation. Results include navigation success rates of 53.1% on R2R-CE and 43.0% on RxR-CE, and manipulation success averaging 96.2% on LIBERO; protocols and baseline training differ, so these comparisons have limits."
+        }
+      ],
+      "summary": "The case studies adapt LFM3-VL-2B for industrial defect inspection and three simulated robot-control roles: skill orchestration, navigation, and tabletop manipulation. They illustrate different adaptation methods and report promising results, but the authors explicitly characterize them as early case studies rather than controlled benchmarks; comparisons and evaluation conditions vary by task."
+    },
+    {
+      "page": 51,
+      "top": 0.19072095959595967,
+      "left": 72,
+      "title": "Related Work",
+      "children": [],
+      "summary": "The related-work discussion positions LFM3 among compact multimodal models, hybrid architectures, post-training methods, and multimodal components. It distinguishes LFM3’s hardware-in-the-loop design for on-device use, its addition of sliding-window attention to a hybrid backbone, and its use of six specialist teachers distilled from a mixed-RL checkpoint. The section also describes its native-resolution vision approach and speech-generation components in relation to prior methods; these are the authors’ account of design and lineage, not comparative evaluation results."
+    },
+    {
+      "page": 52,
+      "top": 0.08713510101010097,
+      "left": 72,
+      "title": "Conclusion",
+      "children": [
+        {
+          "page": 52,
+          "top": 0.3198497474747475,
+          "left": 72,
+          "title": "Limitations",
+          "children": [],
+          "summary": "The authors report that the 1.7B-parameter LFM3-1.7B trails larger models on knowledge-intensive tests, agentic coding, and RULER at 128K tokens; they recommend retrieval for knowledge-heavy work and advise against agentic coding or complex multi-step reasoning. LFM3-VL-2B also has gaps in long-video understanding and multimodal tool use. Other stated limits include English-only live transcription and interleaved voice chat, a 32K context for LFM3-Omni-2B, reduced d1-2B reliability beyond about 64K tokens, and weaker estimates for free-valued quantities than for counts or scores."
+        },
+        {
+          "page": 52,
+          "top": 0.5770214646464646,
+          "left": 72,
+          "title": "Availability",
+          "children": [],
+          "summary": "The models are released with open weights under the LFM Open License v1.0, alongside quantized variants and fine-tuning notebooks; LiquidCodec is also available separately. The report lists llama.cpp, MLX, vLLM, SGLang, Transformers, and ONNX Runtime as supported runtimes."
+        }
+      ],
+      "summary": "LFM3 is presented as a family of 2B-class multimodal models sharing a backbone and components designed for on-device operation; the tri-hybrid architecture limits growing key-value cache to 6 of 24 layers. The authors report strong benchmark comparisons across text, vision, audio, omni-modal, and decision models, including LFM3-1.7B outperforming Qwen3.5-9B on average across several benchmark groups. They also identify limits: weaker performance on some knowledge-intensive, coding, long-context, and multimodal tasks, and English-only live transcription and interleaved voice chat for LFM3-Audio-2B."
+    },
+    {
+      "page": 52,
+      "top": 0.6955770202020202,
+      "left": 72,
+      "title": "Authors",
+      "children": []
+    },
+    {
+      "page": 53,
+      "top": 0.08713510101010097,
+      "left": 72,
+      "title": "References",
+      "children": []
+    },
+    {
+      "page": 72,
+      "top": 0.08713510101010097,
+      "left": 72,
+      "title": "Text Evaluation Details",
+      "children": []
+    },
+    {
+      "page": 72,
+      "top": 0.49731060606060606,
+      "left": 72,
+      "title": "Additional Training and Deployment Details",
+      "children": [],
+      "summary": "The appendix documents training mixtures, intermediate scores and response lengths, vision-RL settings, audio-data composition, spoken-question styles, and GGUF quantization files. For LFM3-1.7B, the reported post-training stages show gains on many benchmarks: BFCL V4 rises from 58.52 after SFT to 71.39 after agentic RL, while AIME 2025 rises from 41.33 to 73.67; these are benchmark-specific results, not a uniform improvement across all measures. Vision RL used GSPO with Muon at a 4 × 10⁻⁶ learning rate, 252 prompts and 8 rollouts per prompt. Audio training data totals 1,125,388 hours across the listed datasets, with shares defined over sampled context positions."
+    },
+    {
+      "page": 76,
+      "top": 0.08713510101010097,
+      "left": 72,
+      "title": "Full Vision-Language Results",
+      "children": [],
+      "summary": "The appendix reports normalized scores for 62 vision-language benchmarks, comparing LFM3-VL-2B with and without thinking against a range of models. The thinking configuration scores 96.7 on DocVQA, 90.5 on RefCOCO-avg, and 55.5 on ScreenSpot-Pro; performance is mixed across tasks, and several larger or proprietary systems lead on benchmarks such as MMMU-Pro and video understanding. Scores use benchmark-specific definitions and normalization, so they should not be treated as directly interchangeable measures."
+    },
+    {
+      "page": 77,
+      "top": 0.5200037878787879,
+      "left": 72,
+      "title": "Vision-Language Scores Across Training Stages",
+      "children": [],
+      "summary": "Across the reported vision training stages, LFM3-VL-2B generally improves from mid-training through SFT to the combined RL and MOPD stage, though individual benchmarks and thinking settings vary. With thinking enabled, the total average rises from 60.1 after mid-training to 67.6 after SFT and 71.4 after RL plus MOPD; without thinking, the corresponding scores are 60.1, 60.9, and 62.1. The tables show particularly large gains in math and logical reasoning with thinking, while some categories and individual tasks do not improve monotonically."
+    },
+    {
+      "page": 81,
+      "top": 0.08713510101010097,
+      "left": 72,
+      "title": "Decision Models: Vision Benchmarks",
+      "children": [],
+      "summary": "The d1 vision benchmark table evaluates decisions over benchmark options, using at most 1,000 rows per benchmark; the authors note that POPE, MME, and VisualWebBench are near saturation. The 1.92B-parameter d1-2B leads d1-Omni-2B and d1-omni-600M on many listed measures, including MMMU-Pro (26.4 versus 24.1 and 11.9) and VisualWebBench (96.2 versus 88.6 and 14.9). The 3B model leads on AI2D (79.9), but scores are task-dependent rather than uniformly ordered by parameter count."
+    },
+    {
+      "page": 81,
+      "top": 0.49308585858585857,
+      "left": 72,
+      "title": "Serving Throughput",
+      "children": [],
+      "summary": "Serving throughput was measured on one NVIDIA B300 using SGLang 0.5.22 in BF16, with each value the mean of three runs. For text requests with 1,024 input and 256 output tokens, LFM3-1.7B reaches 520 tokens/s at one concurrent request and 41,710 at 1,024, exceeding the listed baselines at those concurrency levels. With one 512 × 512 image per request, LFM3-VL-2B reaches 396 tokens/s at concurrency 1 and 12,710 at 1,024; Qwen3.5-2B is faster at some intermediate levels, so the ranking depends on concurrency."
+    },
+    {
+      "page": 83,
+      "top": 0.08713510101010097,
+      "left": 72,
+      "title": "Omni versus Specialist Scores",
+      "children": [],
+      "summary": "The table compares LFM3-Omni-2B with text, vision, and audio specialists using normalized benchmark scores; the reported scores vary by task and the table does not establish a single overall ranking. Omni scores are lower than the text specialist on IFEval (82.1 versus 96.7), GSM8K (78.5 versus 93.9), and BFCL V4 (40.2 versus 71.4), but higher on RULER (75.1 versus 65.6). Against the vision specialist, Omni is higher on each listed category average, while audio comparisons are mixed, including lower MMAR (50.6 versus 51.4) and higher spoken tool calling (58.5 versus 52.2)."
+    },
+    {
+      "page": 83,
+      "top": 0.6685113636363637,
+      "left": 72,
+      "title": "LiquidCodec Architecture Details and Reconstruction Results",
+      "children": [],
+      "summary": "LiquidCodec is a roughly 74M-parameter, 24 kHz codec with causal 8-block encoder and decoder, an 80 ms codec frame (12.5 Hz), and grouped finite-scalar quantization at about 1.65 kbps. On matched utterances across English, German, French, Mandarin, Japanese, and Korean sets, its BF16 and Q4_0 reconstructions are generally close, with small metric changes after quantization; the best scores vary by metric and dataset, so the table does not establish across-the-board superiority. Mimi is evaluated using 12 of its 32 codebooks."
+    },
+    {
+      "page": 85,
+      "top": 0.08713510101010097,
+      "left": 72,
+      "title": "Embodied Agents: Training and Evaluation Details",
+      "children": [
+        {
+          "page": 85,
+          "top": 0.2468813131313131,
+          "left": 72,
+          "title": "Orchestration",
+          "children": []
+        },
+        {
+          "page": 85,
+          "top": 0.7958800505050505,
+          "left": 72,
+          "title": "Navigation",
+          "children": [],
+          "summary": "Navigation represents a trajectory as ten relative poses, decoded from three residual codebooks of 256 entries by 30 dimensions; weighted-space residual k-means fits those codebooks to expert trajectories. Training uses 2.8 million decisions from 74,600 simulated episodes, and a matched comparison reports that clearance-aware planner labels improved RxR success by 11.5 percentage points over shortest-path labels, with no change on R2R. Evaluation uses 1,000 fixed episodes per unseen split and counts exhausting the 500-step budget as failure; the LightNav-0 reproduction is close to, but not identical with, its reported results under the stated protocol."
+        },
+        {
+          "page": 86,
+          "top": 0.4277752525252525,
+          "left": 72,
+          "title": "Manipulation",
+          "children": []
+        }
+      ],
+      "summary": "The appendix specifies training and evaluation protocols for orchestration, navigation, and manipulation. Orchestration uses a vision-language policy with a separate skill monitor that cancels a skill when the stop probability meets the held-out threshold of 0.8 and the predicted outcome is not “as planned”; its tests use ten task families with 30 held-out seeds each. Navigation decodes three residual-code levels into ten relative SE(2) waypoints, while manipulation predicts eight action queries using masked regression and gripper binary-cross-entropy losses; reported datasets and simulations delimit the scope of these evaluations."
+    },
+    {
+      "page": 87,
+      "top": 0.08713510101010097,
+      "left": 72,
+      "title": "Benchmark References",
+      "children": [],
+      "summary": "This appendix inventories the sources for benchmarks used across the report, grouped by model area and table or section. For codec reconstruction, it identifies SQMOS, wideband PESQ, ViSQOL, and ECAPA2 speaker similarity; it also lists the speech and multilingual datasets used elsewhere, including LibriSpeech, FLEURS, and Seed-TTS evaluation. The reference list documents benchmark provenance rather than reporting new experimental findings."
+    }
+  ]
+}

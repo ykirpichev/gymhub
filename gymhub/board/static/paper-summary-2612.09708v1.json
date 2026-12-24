@@ -1,0 +1,340 @@
+{
+  "version": "2612.09708v1",
+  "sha256": "02d30729ac85fb227ab1e3e076ff98594593d1c8240a163b9dc8af5b4d35e4f5",
+  "writer": "gpt-6-luna",
+  "reviewer": "gpt-6-luna",
+  "tree": [
+    {
+      "page": 2,
+      "top": 0.06543434343434337,
+      "left": 70.866,
+      "title": "Introduction",
+      "children": [],
+      "summary": "The authors introduce Environment–Task RSI, an iterative post-training approach in which failures on public benchmarks guide the construction of new executable tasks, verified rollout collection, and subsequent training rounds. They report gains over Qwen3.8-27B across 16 targeted evaluations, while held-out transfer is mixed: the model improves on ALE, OfficeQA-Pro V2, HLE, and SWE-bench Pro but falls below the base model on TerminalWorld and BankerToolBench. The authors also caution that higher scores can require more tool calls and context, potentially preventing delivery of a usable result."
+    },
+    {
+      "page": 2,
+      "top": 0.8965782828282829,
+      "left": 70.866,
+      "title": "Data Preparation",
+      "children": [
+        {
+          "page": 3,
+          "top": 0.41760858585858585,
+          "left": 70.866,
+          "title": "Overview",
+          "children": [],
+          "summary": "The pipeline builds benchmark-specific training data, then merges it to train a joint model; all benchmark-specific and joint runs start from the same Qwen3.8-27B checkpoint, while held-out evaluations are excluded from training. For each benchmark, failures guide task construction and rollout collection, and accumulated data is used to retrain the specialist until performance saturates or development time runs out. The combined dataset uses repeated sampling to upsample smaller branches, and skill guidance used during rollouts is omitted from student inputs and evaluation."
+        },
+        {
+          "page": 4,
+          "top": 0.34159974747474753,
+          "left": 70.866,
+          "title": "Task and Environment Construction",
+          "children": [],
+          "summary": "Task construction starts by comparing student and teacher performance and analyzing instructions, traces, tool outputs, and evaluation feedback to locate capability failures while separating model errors from environment or evaluator defects. The authors decompose workflows into dependent steps, then create substantive variants by changing evidence, expanding steps, or recombining them into coherent workflows. Complete task packages are validated for executability and meaningful evaluation, and checked for contamination. Difficulty is calibrated through teacher trials; when tasks fail repeatedly, the authors diagnose defects or simplify nonessential workload rather than relaxing scoring criteria."
+        },
+        {
+          "page": 5,
+          "top": 0.14083838383838382,
+          "left": 70.866,
+          "title": "Trajectory Generation",
+          "children": [
+            {
+              "page": 5,
+              "top": 0.3207285353535354,
+              "left": 70.866,
+              "title": "Direct Teacher Distillation",
+              "children": [],
+              "summary": "Teacher selection considers trajectory quality, collection cost, and whether Qwen3.8-27B can learn from the demonstrations. As a practical suitability check, the authors fine-tune the original student for one epoch and compare performance on the same constructed instances; a decline can prompt a switch from DeepSeek-V4.1-Flash to Qwen3.8-Flash or Qwen3.8-Max. They explicitly characterize this as an in-sample heuristic, not a generalization test or explanation of degradation, and only hypothesize that same-family demonstrations may be easier to learn from."
+            },
+            {
+              "page": 5,
+              "top": 0.7446489898989899,
+              "left": 70.866,
+              "title": "Skill-Assisted Teacher Distillation",
+              "children": [],
+              "summary": "For tool-mediated tasks, the authors optimize a procedural skill with SkillOpt-Lite for three epochs, freeze it, and append it to Qwen3.8-Flash’s prompt during rollout collection. In a FrontierFinance case study, 407 of 425 rollouts passed structural checks and a filter requiring R_all > 40%; fine-tuning then improved R_all by 9.78 percentage points and R_musthave by 8.34 points on 220 evaluation tasks, without the skill at evaluation. Mean tool calls rose from 49.36 to 129.69, indicating a potential interaction-cost trade-off."
+            },
+            {
+              "page": 6,
+              "top": 0.5129356060606061,
+              "left": 70.866,
+              "title": "Skill-Assisted Self-Distillation",
+              "children": [],
+              "summary": "Skill-assisted self-distillation uses the base model to produce verified trajectories, with multiple procedural skills broadening the tasks it can solve; skills are removed before SFT and evaluation. On Workspace-Bench-Lite, training on 117 trajectories raised success from 14.00% to 16.50% and rubric score from 55.77% to 60.28% across four paired evaluations. On Toolathlon, pooling six skill versions yielded 70.3% without skills at evaluation from an expanded pool of over 300 trajectories, versus 65.7% for the base model; the initial pool was smaller and less stable."
+            }
+          ],
+          "summary": "The authors collect accepted execution trajectories through three routes: direct rollouts from DeepSeek-V4.1-Flash or Qwen3.8-Max, skill-guided rollouts from Qwen3.8-Flash, and skill-guided rollouts from the Qwen3.8-27B student itself. Procedural skills are optimized with SkillOpt-Lite for guided collection, then removed from prompts before SFT, so the resulting student is trained and evaluated without explicit skill text. Teacher choice is dataset-specific: successful execution alone is insufficient, since pilot fine-tuning on some successful demonstrations reduced student performance even on the constructed tasks."
+        },
+        {
+          "page": 7,
+          "top": 0.6787045454545454,
+          "left": 70.866,
+          "title": "Data Mix",
+          "children": []
+        }
+      ],
+      "summary": "The data pipeline develops tasks separately for each benchmark, using model failures to identify capability gaps and construct validated, decontaminated task variants with executable environments. It collects accepted trajectories through direct teacher distillation, skill-assisted teacher distillation, or skill-assisted self-distillation; explicit skill instructions are removed before SFT. Benchmark datasets are then combined for joint SFT from the original Qwen3.8-27B checkpoint, with smaller datasets upsampled. The excerpt also reports 3.23× speedup for joint SFT and 3.16× for inference, without specifying the comparison baseline here."
+    },
+    {
+      "page": 7,
+      "top": 0.8059987373737374,
+      "left": 70.866,
+      "title": "Model Training",
+      "children": [
+        {
+          "page": 8,
+          "top": 0.39006186868686865,
+          "left": 70.866,
+          "title": "Model Training and Infrastructure Design",
+          "children": [],
+          "summary": "An autonomous optimization harness profiled and tested training-pipeline changes for three-epoch joint supervised fine-tuning on 64 GPUs. Changes included precomputing frozen vision embeddings, balancing long trajectories across data-parallel groups, increasing token budgets, and optimizing attention, precision, prefetching, and activation handling; together, the eleven stages reduced training time from 40 h 58 min to 12 h 41 min, a reported 3.23× speedup. The sweep held the data mixture, supervision masks, global batch size, and hardware allocation fixed."
+        },
+        {
+          "page": 9,
+          "top": 0.572229797979798,
+          "left": 70.866,
+          "title": "Post-training with MXFP4",
+          "children": [],
+          "summary": "A diagnostic screen on the frozen checkpoint found that restoring final-layer large projections improved WikiText-2 test perplexity from the 400-matrix MXFP4 baseline of 8.6709 to 8.5425, while restoring Gated DeltaNet output projections reduced ARC-Easy choice NLL from 1.2099 to 1.1439. The authors therefore assigned 340 of 400 screened decoder matrices to MXFP4 and protected 60 decoder matrices plus the language-model head with W8A16; they fine-tuned this mixed-precision setup using dynamic round-to-nearest quantize–dequantize and a straight-through estimator."
+        }
+      ],
+      "summary": "The authors fine-tuned Qwen3.8-27B with a maximum sequence length of 262,144 tokens, freezing the vision encoder and merger. Their final training setup used FP8 mixed precision and fully sharded data parallelism across 64 GPUs; an AI-agent harness also profiled and benchmarked pipeline changes while holding the data mixture, supervision masks, global batch size, and hardware allocation fixed."
+    },
+    {
+      "page": 10,
+      "top": 0.5184166666666666,
+      "left": 70.866,
+      "title": "Experiments",
+      "children": [
+        {
+          "page": 10,
+          "top": 0.5685732323232323,
+          "left": 70.866,
+          "title": "In-distribution Performance",
+          "children": [],
+          "summary": "On the twelve benchmark families used to guide training, ZGCM-1.5-27B exceeds its Qwen3.8-27B base on all 16 reported settings where both were evaluated. Examples include DeepSWE rising from 42.20 to 57.50, Terminal-Bench 2.1 from 70.79 to 83.15, and GDPval-AA v2 from 1427 to 1602 Elo. Among models below 400B parameters, it has the highest reported scores on six listed benchmarks, though external flagship results may use different harnesses, budgets, or task sets."
+        },
+        {
+          "page": 11,
+          "top": 0.8598093434343435,
+          "left": 70.866,
+          "title": "Out-of-distribution Performance",
+          "children": [],
+          "summary": "In an evaluation using identical settings and fixed subsets for HLE (216 tasks) and SWE-bench Pro (110 tasks), ZGCM-1.5-27B leads the three controlled models on ALE, OfficeQA-Pro V2, HLE, and SWE-bench Pro. Relative to Qwen3.8-27B, it gains 4.36 points on ALE pass rate, 10.00 on OfficeQA-Pro V2, 4.70 on HLE, and 5.50 on SWE-bench Pro, but falls 4.99 points on TerminalWorld and 4.00 on BankerToolBench. The authors characterize transfer as uneven and capability-dependent; public GLM-5.2 figures are not directly comparable."
+        },
+        {
+          "page": 12,
+          "top": 0.6056830808080809,
+          "left": 70.866,
+          "title": "Ablation Studies",
+          "children": [],
+          "summary": "Ablations compare separate benchmark-specific experts, a benchmark-data-only DomainMix, the full model with general-purpose data, and the untrained base. The full model improves over the base across reported in-distribution settings and leads on several software and finance benchmarks, while specialists retain advantages on some professional, workspace, and tool-use tasks; DomainMix leads on SkillsBench and BioMysteryBench. The authors interpret this as a trade-off: shared execution practice can support multi-domain transfer, while task-specific tools and scoring rules can reward concentrated training."
+        },
+        {
+          "page": 14,
+          "top": 0.8641338383838384,
+          "left": 70.866,
+          "title": "MXFP4 Inference Efficiency",
+          "children": [],
+          "summary": "In vLLM 0.31.0 tests using fixed-length synthetic requests with prefix caching disabled, W4A8 reduced ZGCM-1.5-27B’s footprint on one 80 GB GPU from 50.22 to 17.23 GiB, a 65.7% reduction. At 96 concurrent 4K-input, 1,024-output requests, throughput was 2.16× BF16 and P95 time to first token fell from 92.3 to 22.7 seconds; throughput gains were similar for 8K and 16K inputs. On two GPUs, two W4A8 replicas generated 5,302 tokens/s versus 1,678 for one sharded BF16 replica at 96 concurrent short requests (3.16×). These are benchmark-specific results, not guarantees for other workloads."
+        }
+      ],
+      "summary": "The experiments evaluate ZGCM-1.5-27B on twelve benchmark families used to guide training-data construction, comparing it with its Qwen3.8-27B base and other open-weight models. The excerpt reports gains over the base on the controlled out-of-distribution evaluation, including 10.00 percentage points on OfficeQA-Pro V2, 4.70 on HLE, 5.50 on SWE-bench Pro, and an ALE increase from 17.14% to 21.50%; public GLM-5.2 comparisons are limited by differences in task sets or harnesses."
+    },
+    {
+      "page": 15,
+      "top": 0.5409090909090909,
+      "left": 70.866,
+      "title": "AI4AI in Synthetic Data Construction",
+      "children": [],
+      "summary": "Fourteen participants rated AI autonomy across eight synthetic-data construction dimensions using a task-specific L1–L5 rubric, yielding 112 ratings. Ratings were higher for execution-oriented work: input and environment construction received L4 from 12 of 14 participants, while solution generation had 10 of 14 ratings at L4 or L5. Synthesis planning was rated L2 by 11 participants, and data-mixture optimization L2 by eight. The authors interpret this as greater perceived autonomy in carrying out tasks within established objectives than in setting priorities or data mixtures; ratings describe perceptions under this rubric, not measured quality or productivity."
+    },
+    {
+      "page": 16,
+      "top": 0.7620252525252525,
+      "left": 70.866,
+      "title": "Conclusion, Limitations, and Future Directions",
+      "children": [
+        {
+          "page": 16,
+          "top": 0.8128800505050504,
+          "left": 70.866,
+          "title": "Conclusion",
+          "children": []
+        },
+        {
+          "page": 17,
+          "top": 0.19367045454545448,
+          "left": 70.866,
+          "title": "Limitations",
+          "children": [],
+          "summary": "ZGCM-1.5 relies primarily on benchmark-guided supervised fine-tuning: benchmarks determine which failures are investigated, and selected trajectories determine which behaviors are learned. Consequently, coverage depends on benchmark requests and what their environments can verify. Real users introduce new combinations of tasks, tools, and constraints, clarify requirements, correct intermediate decisions, and request revisions; the current pipeline has no ongoing mechanism to learn from these interactions."
+        },
+        {
+          "page": 17,
+          "top": 0.32709722222222226,
+          "left": 70.866,
+          "title": "Future Directions",
+          "children": [],
+          "summary": "The authors propose scaling post-training toward real-world use by turning recurring user-interaction failures into new tasks and environments, and using user corrections plus verifiable outcomes to inform reinforcement-learning rewards. Deployments could then expose further failure modes for subsequent training rounds. A key challenge is rewarding whether the agent actually met user needs: automated checks verify some outcomes, while user corrections can surface requirements those checks missed. Held-out real-world tasks should assess task completion alongside unnecessary tool calls, context use, and rework."
+        }
+      ],
+      "summary": "The authors report that benchmark-failure-guided task construction and verified trajectories for supervised fine-tuning improved targeted evaluations and several held-out tasks, but transfer was uneven: benchmark-specific and full models had mixed results across APEX-Agents versions and terminal benchmarks. They also identify a cost trade-off, since higher task scores can involve more tool calls and context exhaustion. The approach relies mainly on benchmark-guided supervised fine-tuning and has no ongoing mechanism for learning from user interactions, limiting coverage of real-world tasks and constraints. Future work proposes using recurring failures, user corrections, and verifiable outcomes to guide tasks and reinforcement-learning rewards, then testing gains and costs on held-out real-world tasks."
+    },
+    {
+      "page": 17,
+      "top": 0.49826136363636364,
+      "left": 70.866,
+      "title": "Contributions",
+      "children": []
+    },
+    {
+      "page": 23,
+      "top": 0.08609722222222217,
+      "left": 70.866,
+      "title": "AI4AI Autonomy Rubric and Participant Ratings",
+      "children": [
+        {
+          "page": 23,
+          "top": 0.13457702020202025,
+          "left": 70.866,
+          "title": "Assessment Scope and Interpretation",
+          "children": [],
+          "summary": "The assessment summarizes 112 ordinal ratings from 14 participants across eight autonomy dimensions, with levels L1–L5 encoded as 1–5. Means, sample standard deviations, individual ratings, and within-dimension percentages are reported descriptively; the authors do not infer consensus levels or an overall autonomy level. They emphasize that these responses measure perceived autonomy under the rubric, not output quality, training gains, or productivity. The rubric distinguishes fixed-rule automation from adaptive execution, goal-bounded workflows, and validated, reversible self-improvement."
+        },
+        {
+          "page": 23,
+          "top": 0.41785227272727277,
+          "left": 70.866,
+          "title": "Task-Specific Autonomy Criteria",
+          "children": [],
+          "summary": "The task-specific criteria apply a common L1–L5 progression to eight synthetic-data construction dimensions, from synthesis planning and seed selection through verification, decontamination, and feedback optimization. Lower levels assign objectives, standards, or actions to humans, or let AI execute fixed rules; intermediate levels allow bounded adaptation with human confirmation of consequential changes. L4 permits end-to-end work within specified objectives and limits, while L5 requires learning across batches, validation of changes, and retention or rollback. The dimensions specify distinct operational boundaries, such as provenance in source selection and fixed evaluation-isolation boundaries in decontamination."
+        },
+        {
+          "page": 25,
+          "top": 0.32506186868686865,
+          "left": 70.866,
+          "title": "Individual Participant Ratings",
+          "children": [],
+          "summary": "Table 10 gives individual autonomy ratings for 14 participants across eight synthetic-data construction dimensions, with participant identifiers held constant across tasks. Ratings span L2–L5, and the table uses darker shading to indicate higher levels. The displayed assessments vary by dimension and participant; the excerpt provides the ratings themselves but no aggregate statistics or basis for inferring consensus."
+        }
+      ],
+      "summary": "The appendix defines task-specific L1–L5 criteria for eight synthetic-data construction dimensions and analyzes complete responses from 14 participants. It reports means, sample standard deviations, percentages, and individual ratings; because the scale is ordinal, these are descriptive summaries rather than consensus levels or an overall autonomy score. The authors emphasize that ratings capture perceived autonomy under the rubric, not output quality, training gains, or productivity. L5 denotes validated, feedback-driven updates to methods across batches, with ineffective changes retained only if validated or otherwise rolled back."
+    },
+    {
+      "page": 25,
+      "top": 0.609925505050505,
+      "left": 70.866,
+      "title": "Detailed Task and Trajectory Generation for Benchmarks",
+      "children": [
+        {
+          "page": 25,
+          "top": 0.6982348484848484,
+          "left": 70.866,
+          "title": "APEX-Agents",
+          "children": [],
+          "summary": "APEX-Agents tasks are used as references for new tasks that retain retrieval, data-linking, analysis, calculation, and reporting requirements while changing contexts, criteria, assumptions, or inputs. Authors update related materials consistently, recompute reference answers, and validate relationships, units, filtering, and numerical precision; ambiguous tasks are paused for clarification. Overlap review combines source–variant text diagnostics with substantive checks rather than a fixed similarity cutoff, and answer materials remain isolated from solver inputs. Rollouts are retained only when they run without faults and receive full credit from updated verifiers."
+        },
+        {
+          "page": 26,
+          "top": 0.8125972222222222,
+          "left": 70.866,
+          "title": "AutomationBench",
+          "children": [],
+          "summary": "AutomationBench variants retain each seed task’s allowed tools, core workflow dependencies, and key constraints while revising evidence, entities, values, and expected outcomes. Authors validate reference solutions through the simulator and test whether deliberately corrupted final states are rejected. Training runs use the derived task environment without access to the original task or hidden checks; successful, complete trajectories are selected, favoring Qwen3.8-Max and shorter runs. Content-overlap audits flag exact or near request reuse, source-specific identifiers, and similarity in task states or environment text, followed by review and exclusion where contamination is found."
+        },
+        {
+          "page": 27,
+          "top": 0.7798131313131312,
+          "left": 70.866,
+          "title": "BioMysteryBench",
+          "children": [],
+          "summary": "BioMysteryBench-derived tasks target biological data-analysis skills using real data, changing the biological object, input data, or question while preserving relevant analysis steps. Examples include inferring groups from RNA-seq files, identifying a species from a replacement genome assembly, and estimating editing fractions under a newly specified window and denominator. Authors document data provenance and transformations, check that controls and replicates support the question, and obtain separate review of task–data–answer consistency. Approved tasks are frozen before execution; the solver receives no author answers or review records, and only correct, complete trajectories are retained, with at most four attempts across versions."
+        },
+        {
+          "page": 28,
+          "top": 0.8200568181818182,
+          "left": 70.866,
+          "title": "DeepSWE",
+          "children": [],
+          "summary": "DeepSWE training tasks are new feature-development tasks built in the same repositories and at the same base commits as teacher-solved source tasks; training uses trajectories from the new tasks, not original trajectories. Each task receives a reference implementation and tests, including new-feature tests that fail on base code and regression tests that must continue to pass. Candidate acceptance compares trajectory steps, patch-line counts, and tool-use distributions against the source, with specified ratio and distance limits. Filtering retains full passes or partial runs meeting at least 0.80 new-feature and 0.99 regression pass rates; the authors caution that shared repository snapshots make out-of-distribution evaluations important."
+        },
+        {
+          "page": 30,
+          "top": 0.25655808080808074,
+          "left": 70.866,
+          "title": "FrontierFinance",
+          "children": [],
+          "summary": "FrontierFinance tasks are generated from public questions and rubrics by preserving their research objective and coverage while changing the company, product, event, or reporting period and rebuilding factual criteria from retrieved evidence. In the Copilot+ PC example, each rubric criterion is tied to a source quotation, and inapplicable source criteria are accounted for. Original benchmark solutions and high-overlap synthetic samples are excluded; solvers receive only the new question and cutoff date, not the author’s rubric or evidence package."
+        },
+        {
+          "page": 30,
+          "top": 0.6948686868686869,
+          "left": 70.866,
+          "title": "GDPval",
+          "children": [],
+          "summary": "GDPval variants are built from verifiable student errors that the teacher handled correctly, preserving the relevant occupation, deliverable, and error-triggering conditions while changing entities, facts, and materials. Reference answers and rubrics are independently reviewed, and successful trajectories are selected using target-error, fabrication, correctness, and benchmark-access checks rather than total rubric score; trajectories are limited to 262,144 tokens. Seed families are kept intact across the training and held-out split, so held-out performance measures variants of seeds excluded from synthetic training, not wholly unrelated tasks."
+        },
+        {
+          "page": 32,
+          "top": 0.588645202020202,
+          "left": 70.866,
+          "title": "NL2Repo",
+          "children": [],
+          "summary": "NL2Repo tasks transfer the structure and capability demands of 104 reference tasks to different Python repositories, whose pinned code, documentation, and tests define the new implementation requirements. The task specification covers the candidate repository’s first-party functionality, and validation checks installation, tests, and agreement between specification and reference behavior; the teacher receives neither the private reference program nor hidden tests. Repository identities, including known aliases and relocated versions, are checked to exclude original targets, while task validity is recorded separately from solution quality."
+        },
+        {
+          "page": 33,
+          "top": 0.7370618686868686,
+          "left": 70.866,
+          "title": "SkillsBench",
+          "children": [],
+          "summary": "SkillsBench variants retain the main reasoning steps of source tasks while changing inputs, queries, or constraints, and are screened to reject tasks solvable by merely substituting names or constants. Reference solutions and verifiers are tested before collection, including against incorrect and alternative correct outputs; retained trajectories must pass verification, terminate normally, preserve the key problem-solving steps, and have complete tool records. Three source–variant review rounds assess overlap, but comparisons with other benchmark tasks and exhaustive comparisons among generated tasks are outside the review’s scope."
+        },
+        {
+          "page": 35,
+          "top": 0.17102904040404046,
+          "left": 70.866,
+          "title": "SWE-Atlas-QnA",
+          "children": [],
+          "summary": "SWE-Atlas-QnA variants ask about different code behaviors in the same repository commits as the 124 source questions across 11 repositories. Candidates first face a textual-similarity cutoff of 0.66, then semantic review against same-repository questions and grading criteria to exclude repeated mechanisms, failure scenarios, or facts. For accepted candidates, targeted runtime probes ground the reference answer and rubric, followed by a separate review of source evidence, probe relevance, and question–rubric agreement. Because the repository commits are shared, results should be interpreted alongside out-of-distribution coding evaluations."
+        },
+        {
+          "page": 35,
+          "top": 0.808054292929293,
+          "left": 70.866,
+          "title": "Terminal-Bench",
+          "children": [],
+          "summary": "Terminal-Bench variants recombine task capabilities into new workflows with different inputs, dependencies, and processing steps, and are validated through reference runs, negative cases, boundary cases, and input transformations. Source inheritance is scored across five dimensions, with a target below 60 out of 100; the order-reconciliation example scores 45 and requires order association, version management, and reconciliation absent from the source solution. At the reporting cutoff, that example had passed engineering validation but had not completed teacher trials, so teacher performance and training inclusion remained undetermined."
+        },
+        {
+          "page": 37,
+          "top": 0.704364898989899,
+          "left": 70.866,
+          "title": "Toolathlon",
+          "children": [],
+          "summary": "Toolathlon variants replace business inputs while preserving information retrieval, cross-file reasoning, and tool-use requirements, updating instructions, initialization, reference answers, and evaluation together. Checks include recomputing answers from revised inputs, testing boundary and incorrect outputs, and reviewing normalized text, file contents, and structured business fields for disallowed source reuse. Trajectories are retained only after task and overlap review, successful evaluation, and inspection of relevant tool actions; complete examples must fit the 262,144-token limit and pass duplicate checks."
+        },
+        {
+          "page": 39,
+          "top": 0.32448484848484843,
+          "left": 70.866,
+          "title": "WorkspaceBench",
+          "children": [],
+          "summary": "WorkspaceBench tasks use new business settings and independently generated files to retain capabilities such as file retrieval, version selection, cross-file matching, reconciliation, and deliverable creation. Requests, inputs, reference values, and grading criteria are checked for consistency and solvability, with generators rerun to test reproducibility. Automated text and file comparisons are supplemented by structural review: high-overlap variants and all associated trajectories are removed, even when names and values have changed, if source-specific workflows and structures remain substantially intact."
+        }
+      ],
+      "summary": "The excerpt describes construction of new training tasks and trajectories from benchmark references while excluding original benchmark trajectories and identified contaminated samples. Across examples, authors preserve targeted skills or workflow dependencies but revise instructions, data, scenarios, or code requirements, then validate tasks with reference solutions, tests, audits, and controlled environments. Trajectory filters vary by benchmark; the DeepSWE example, for instance, retains full passes and specified partial passes (at least 0.80 on new-feature tests and 0.99 on regression tests). The excerpt also describes overlap checks and separation of solver inputs from answers and grading materials."
+    },
+    {
+      "page": 41,
+      "top": 0.4553219696969697,
+      "left": 70.866,
+      "title": "Single-GPU Output Throughput and KV-Cache Capacity",
+      "children": [],
+      "summary": "On one 80 GB GPU, with 90% of memory budgeted, CUDA graphs enabled, and prefix caching disabled, W4A8 achieved 2.14–2.24× BF16 output throughput for 1,024-token outputs across 4K, 8K, and 16K prompts; W4A8 with an FP8 KV cache achieved 2.07–2.17×. BF16 incurred 8, 4, and 2 scheduler preemptions at the tested concurrency levels, while both W4A8 variants finished without preemption. The authors report KV-cache capacities of 267,573 tokens for BF16, 798,841 for W4A8, and 1,578,996 for W4A8 with FP8 KV, with the last figure 5.90× BF16; the throughput ratios across all 23 settings ranged from 1.49× to 2.24×."
+    }
+  ]
+}

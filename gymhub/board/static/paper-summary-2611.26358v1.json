@@ -1,0 +1,1212 @@
+{
+  "version": "2611.26358v1",
+  "sha256": "1a5856b85509fe9b49ae35003f2ae0b1a770947ad0c68400739f54f54e0acc7d",
+  "writer": "gpt-6-luna",
+  "reviewer": "gpt-6-luna",
+  "tree": [
+    {
+      "page": 5,
+      "top": 0.33518686868686864,
+      "left": 72,
+      "title": "Introduction",
+      "children": [],
+      "summary": "Beam is Reflection’s first open-weight model, a sparse MoE with 501.3B total and 23.4B active parameters, developed for coding, reasoning, and agentic workloads. The authors report training on 23.8T curated tokens and claim competitive evaluation results alongside lower inference compute than many models of its class; these are report claims, not independent conclusions established by the excerpt. They also describe large-scale RL, long-context midtraining, serving optimizations, and safety evaluation, including a Limited rating across four systemic-risk categories under their framework."
+    },
+    {
+      "page": 6,
+      "top": 0.09090909090909091,
+      "left": 72,
+      "title": "Pretraining",
+      "children": [
+        {
+          "page": 6,
+          "top": 0.11545454545454552,
+          "left": 72,
+          "title": "Recipe",
+          "children": [
+            {
+              "page": 6,
+              "top": 0.14006313131313125,
+              "left": 72,
+              "title": "Model Architecture",
+              "children": [],
+              "summary": "Beam is a 52-layer decoder-only sparse MoE with 501.3B total parameters, 23.4B activated parameters, 256 experts per MoE layer, and eight selected experts per token. Its attention alternates five local layers for each global layer: local attention uses a 512-token window and RoPE, while global attention uses NoPE; GQA uses 48 query and 8 key-value heads. The authors also use QK normalization, gated attention, SandwichNorm, and depth-scaled residual connections to address activation outliers and residual growth, reporting that early small activation norms did not impede learning."
+            },
+            {
+              "page": 8,
+              "top": 0.6766767676767677,
+              "left": 72,
+              "title": "Training Recipe",
+              "children": [],
+              "summary": "The pretraining setup uses fan-in initialization for linear layers, unit RMSNorm gains, and input embeddings initialized with standard deviation 1/√d. Optimization uses AdamC, linear learning-rate warm-up followed by cosine decay, and decoupled weight decay that follows a squared warm-up and cosine schedule and reaches zero at the end; biases and RMSNorm gains are excluded from weight decay. For the final run, peak learning rate was 7.63701912 × 10⁻⁴, peak weight decay 1.8117 × 10⁻⁴, and warm-up lasted 3,547 steps, or 178.53B tokens."
+            },
+            {
+              "page": 9,
+              "top": 0.6613636363636363,
+              "left": 72,
+              "title": "Scaling Methodology",
+              "children": [],
+              "summary": "The authors evaluate pretraining interventions on a scaling ladder with constant tokens per active parameter and a fixed width-to-depth aspect ratio, from roughly 300M to 6B active parameters before the 23B target tier. They compare validation loss against a fitted FLOPs-to-loss baseline and accept changes only when compute-efficiency gains are reliable across tiers, exceed a 5% noise threshold, and do not harm stability or downstream evaluations. Data-limited subsampling reduces available data at smaller tiers to approximate the repeated-data exposure of the target run; the authors report predictable scaling across four orders of magnitude in compute."
+            }
+          ]
+        },
+        {
+          "page": 10,
+          "top": 0.830496212121212,
+          "left": 72,
+          "title": "Data",
+          "children": [
+            {
+              "page": 11,
+              "top": 0.6366755050505051,
+              "left": 72,
+              "title": "Web Data Curation",
+              "children": [],
+              "summary": "The web pipeline began with 245B raw HTML pages from a high-value Common Crawl subset and third-party providers. A proprietary parser aimed to preserve mathematical and code content; exact deduplication left 97B documents, which were routed through a priority cascade for math, code, and STEM, then split into English and non-English data. The authors state that canonical MassiveWeb filters would remove 80–88% of tokens in curated technical domains, motivating domain-specific filtering; their pipelines reduced the reported unique-token volume to 9.743T after classifier filtering, excluding non-English data."
+            },
+            {
+              "page": 15,
+              "top": 0.6177045454545455,
+              "left": 72,
+              "title": "Code Data Curation",
+              "children": [],
+              "summary": "The code corpus includes source files and notebooks, which receive language, encoding, license, binary, generated-code, and vendored-dependency detection before restrictive-license, oversized, and exact-duplicate files are removed. Notebooks are parsed into deterministic, ordered script-like text with outputs and empty cells removed and media replaced by placeholders; malformed notebooks are excluded. Separate quality filters then remove noisy artifacts and apply language-specific or notebook-specific thresholds, followed by deterministic downsampling of overrepresented languages and artifact categories."
+            },
+            {
+              "page": 16,
+              "top": 0.3560265151515152,
+              "left": 72,
+              "title": "STEM and PDF Data Curation",
+              "children": [],
+              "summary": "The authors convert PDFs to structured text using OCR distributed across Ray mini-clusters, co-locating CPU rendering workers and GPU OCR actors; bounded queues and backpressure are used to keep GPUs supplied. Post-processing checks document completeness and page quality, filters repetition and blank or low-information pages, and rejects documents failing quality checks. On a corpus-weighted evaluation, the repetition detector achieved 89.5% precision, 92.0% recall, 99.3% recall on severe repetition, and a 0.06% false-positive rate on clean pages; these are reported evaluation results, not guarantees for other data."
+            },
+            {
+              "page": 22,
+              "top": 0.09090909090909091,
+              "left": 72,
+              "title": "Deduplication and Decontamination",
+              "children": []
+            },
+            {
+              "page": 22,
+              "top": 0.48330176767676764,
+              "left": 72,
+              "title": "Data Materialization and Packing",
+              "children": [],
+              "summary": "Pretraining data is compiled offline into an immutable artifact of fixed-length 16K-token sequences in exact training order, with token spans linked to source documents; the training loop does not sample, mix, shuffle, or pack data. The authors report that the completed artifact passed offline checks of provenance, mixture ratios, token accounting, and shuffle quality. Packing concatenates documents with EOS at true boundaries, splits into sequences, and records segment boundaries for document-level attention masking; split-shuffle packing disperses pieces of long documents, with smaller-tier ablations showing smoother gradient norms and lower loss variance."
+            }
+          ],
+          "summary": "Beam’s pretraining mixture contains 23.804T training tokens drawn from 13.726T unique tokens, averaging 1.73 passes overall. English web contributes 35.00% of training tokens, code 35.47%, STEM 23.87%, multilingual web 5.00%, and other data 0.65%; code and STEM are repeated more than twice on average. The report describes domain-specific filtering and quality scoring, unified deduplication, and packing methods, but the excerpt does not provide enough information to assess the independent quality of the resulting corpus."
+        }
+      ]
+    },
+    {
+      "page": 23,
+      "top": 0.3819646464646465,
+      "left": 72,
+      "title": "Midtraining",
+      "children": [
+        {
+          "page": 23,
+          "top": 0.4882777777777778,
+          "left": 72,
+          "title": "Optimization",
+          "children": [],
+          "summary": "Midtraining uses a sawtooth schedule: the learning rate warms linearly from zero to its peak, then follows the cosine-scheduler tail used in pretraining. The optimizer state is reset at each stage, with warmup allowing optimizer moments to adapt to the new data distribution; weight decay remains constant during warmup and thereafter scales with the square of the cosine-tail learning-rate schedule. The authors report selecting a peak learning rate of 5% of the maximum pretraining rate in sweeps to balance learning against forgetting."
+        },
+        {
+          "page": 23,
+          "top": 0.6277449494949495,
+          "left": 72,
+          "title": "Mixture-of-Experts (MoE) Training Health",
+          "children": [],
+          "summary": "Because midtraining gives more weight to specialized domains such as STEM and coding, the authors report changed per-batch token distributions and altered MoE expert loads. They found that reusing pretraining’s expert-bias and auxiliary-loss recipes could hinder specialization and lower overall model performance, so they disabled router z-loss, sequence auxiliary loss, and expert-bias updates. They report that updating router weights alone stabilized expert loads and selected-expert router probabilities, while router-weight rank and per-token routing entropy were tracked to monitor diversification."
+        },
+        {
+          "page": 23,
+          "top": 0.7809848484848484,
+          "left": 72,
+          "title": "Sequence Packing",
+          "children": []
+        },
+        {
+          "page": 24,
+          "top": 0.6936477272727273,
+          "left": 72,
+          "title": "Data Ablation Methodology",
+          "children": [],
+          "summary": "The team used smaller proxy models and shorter token horizons to test individual midtraining data sources before committing them to large-scale runs. Each ablation mixed 50% of the prior stable mixture with 50% of the candidate source, enabling comparisons of training dynamics and downstream performance as well as detection of harmful interactions. Deterministic training and analysis of loss and gradient-norm spikes helped diagnose instability and flag batches for inspection; repeated cleaning led to filters for corrupted content, malformed formatting, excessive repetition, and preprocessing errors."
+        },
+        {
+          "page": 25,
+          "top": 0.5655972222222222,
+          "left": 72,
+          "title": "Stage 1 Data",
+          "children": [
+            {
+              "page": 25,
+              "top": 0.8507285353535354,
+              "left": 72,
+              "title": "STEM and Other Niche Knowledge",
+              "children": [],
+              "summary": "The STEM and niche-knowledge corpus drew on technical web material and licensed advanced textbooks, with hierarchical subject labels and a knowledge graph used to expose coverage gaps and balance specialized topics. The team transformed source material into self-contained derivation tasks, coherent multi-step problems, tutorials, and discussions that make reasoning explicit. Quality checks included answer and derivation comparisons, symbolic, numerical, or execution tests, and LLM review; computational tasks were calibrated with pass@k relative to the evaluated checkpoint. These are reported curation methods, not evidence here of measured downstream gains."
+            },
+            {
+              "page": 26,
+              "top": 0.7465997474747474,
+              "left": 72,
+              "title": "Competitive Programming",
+              "children": [],
+              "summary": "The competitive-programming pipeline combined programming datasets, contest archives, and repository-derived examples, normalizing records and auditing for semantic contamination against coding benchmarks using lexical and embedding checks plus LLM-assisted review. Seeds were organized by topic, then expanded into problems varying in difficulty, structure, language, and interface. Quality control used execution tests where available, consensus-derived test suites when only references existed, or solutions from multiple models followed by review; reference solutions were also turned into tutorials covering algorithms, correctness, complexity, and pitfalls."
+            },
+            {
+              "page": 27,
+              "top": 0.38905808080808085,
+              "left": 72,
+              "title": "Software Engineering (SWE)",
+              "children": [],
+              "summary": "Software-engineering training targeted repository understanding and feature implementation, using issues, pull requests, and commit histories from filtered GitHub repositories. Repository-understanding examples asked grounded, answerable questions about structure and behavior across files, while implementation examples reconstructed natural-language tasks from commits and paired them with relevant repository context. LLM-assisted refinement supplied rationales and improved reference patches; samples covered multiple editing interfaces and multi-step repository exploration. Additional tasks removed existing functionality and specified its reconstruction, ranging from single functions to multi-file features."
+            },
+            {
+              "page": 28,
+              "top": 0.22474494949494955,
+              "left": 72,
+              "title": "Terminal Use",
+              "children": [],
+              "summary": "The terminal-use pipeline aimed to cover shell scripting, systems programming, networking, and data processing using human-written scenarios and technical documentation. Community threads with accepted answers were rewritten as standalone questions, independently answered, and scored for fidelity, correctness, completeness, and methodology. A second task family expanded skill taxonomies into executable sandbox tasks with realistic workspaces, setup and initial-state checks, hidden final tests, and reference solutions. Validation combined static checks with real-environment tests confirming tasks start valid, fail without intervention, and pass with the reference solution."
+            }
+          ],
+          "summary": "Stage 1 comprised 90% new midtraining data and 10% retained high-quality pretraining data, intended to preserve recall and regularize against overfitting. By target token share, the mixture allocated 15% to general knowledge, 30% to advanced and intermediate STEM, and 45% to coding skills, including competitive programming, software engineering, and terminal use. The authors describe pipelines that transform licensed seed material into varied tasks and documents, using multiple models for curation, generation, solving, verification, and filtering to reduce dependence on any one model’s idiosyncrasies."
+        },
+        {
+          "page": 28,
+          "top": 0.8280492424242425,
+          "left": 72,
+          "title": "Stage 2 Data",
+          "children": []
+        }
+      ],
+      "summary": "Midtraining is divided into two stages: Stage 1 uses 850B tokens at 32K context, and Stage 2 adds 100B tokens to extend context to 512K. The report frames the goal as strengthening knowledge, reasoning, and capabilities for agentic tasks; Stage 1’s final mixture is described as 90% new data and 10% retained high-quality pretraining data. A Stage 2 comparison reports substantial gains on RULER long-context tests alongside small regressions on some other benchmarks, illustrating a trade-off rather than uniform improvement."
+    },
+    {
+      "page": 29,
+      "top": 0.7437790404040404,
+      "left": 72,
+      "title": "Post-Training",
+      "children": [
+        {
+          "page": 29,
+          "top": 0.8499166666666667,
+          "left": 72,
+          "title": "Agentic Expert",
+          "children": [
+            {
+              "page": 30,
+              "top": 0.15667297979797984,
+              "left": 72,
+              "title": "Supervised Fine-Tuning",
+              "children": [],
+              "summary": "The agentic expert begins with a short supervised fine-tuning phase intended to establish chat formatting, tool-call syntax, and reasoning behavior. Training examples are trajectories generated by an earlier model version on a subset of the final task pool spanning all domains; the trajectories are filtered for correctness and quality before use."
+            },
+            {
+              "page": 30,
+              "top": 0.25125505050505054,
+              "left": 72,
+              "title": "High-Compute Reinforcement Learning",
+              "children": [],
+              "summary": "The authors train with a GRPO-style policy-gradient method asynchronously to accommodate highly variable rollout times: the median rollout takes about 12 minutes, while roughly 2% exceed an hour. In-flight trajectories can span multiple policy versions, so tokens are version-tracked and deadline-expired rollouts discarded; nucleus sampling uses p=0.99 and temperature 1.0, with training renormalized over the recorded sampling nucleus to reduce a sampling–training mismatch. The report describes low median sampler–trainer KL (2.2×10⁻⁴ nats) and steady held-out benchmark gains, but notes residual mismatch from asynchronous updates and other factors."
+            },
+            {
+              "page": 33,
+              "top": 0.09090909090909091,
+              "left": 72,
+              "title": "RL Task Curation Principles",
+              "children": [],
+              "summary": "The authors filtered several million candidate verifiable RL tasks to nearly one million, prioritizing reward reliability, model-appropriate difficulty, scale, and diversity. They define quality as well-formed, non-hackable tasks with consistent verifiers, and difficulty as avoiding tasks that are effectively all-fail or all-success for the model for genuine training reasons. Curation was iterative: rollout analysis led to further filtering, including removal of tasks associated with newly observed reward hacks."
+            },
+            {
+              "page": 33,
+              "top": 0.7209204545454546,
+              "left": 72,
+              "title": "Deduplication and Decontamination",
+              "children": [],
+              "summary": "To reduce repetition and evaluation contamination, the authors compare incoming samples using character 7-gram sets and Jaccard similarity, with thresholds of 0.95 between training samples and 0.80 when either sample is an evaluation. MinHash signatures and locality-sensitive hashing retrieve likely matches, which are then checked using exact Jaccard similarity. Retrieval is probabilistic, so some qualifying duplicates may be missed; the method also does not detect semantic similarity such as paraphrases or translations."
+            },
+            {
+              "page": 34,
+              "top": 0.3431515151515151,
+              "left": 72,
+              "title": "Software Engineering (SWE)",
+              "children": [],
+              "summary": "The software-engineering corpus combines mined repository changes with synthetic feature tasks, packaged as executable environments with a problem statement, repository snapshot, reference implementation, and verifier. Construction checks require the verifier to fail before and pass after the reference change, followed by validation through the training submission path; separate static and agentic reviews assess specification clarity and test strength. The authors also isolate patch evaluation and use model-based judges to detect reward hacking, while noting that these checks complement rather than replace ongoing task-health analysis."
+            },
+            {
+              "page": 37,
+              "top": 0.15667297979797984,
+              "left": 72,
+              "title": "Terminal Use",
+              "children": [],
+              "summary": "Terminal-use tasks came from vendors and synthetic pipelines and were curated for diversity across subject matter, task properties, and instruction style, with up to 460 taxonomy tags per task. Quality and solvability checks included live-agent rollouts, and tasks hacked by an adversarial agent were removed; repeated failure was used as a practical filter, not proof that a task was impossible or ill-specified. The report emphasizes that verifiers must align with task descriptions, cover every requirement, and resist manipulation, since static checks alone may miss weaknesses."
+            },
+            {
+              "page": 41,
+              "top": 0.09090909090909091,
+              "left": 72,
+              "title": "Math and Science",
+              "children": [],
+              "summary": "The authors curated math and science short-answer tasks, using SymPy-based comparison for numeric or symbolic math answers and a judge verifier for science answers. They improved math normalization and parsing to reduce false negatives and false positives, and filtered questions whose gold answers could not be resolved reliably; question wording was also revised to specify precision, units, and constants where needed. The resulting tasks exclude many proofs, multi-part answers, and other formats that could not be graded consistently, so the approach is limited to reliably checkable short responses."
+            },
+            {
+              "page": 43,
+              "top": 0.6120214646464647,
+              "left": 72,
+              "title": "Competitive Coding",
+              "children": [],
+              "summary": "Competitive-coding tasks paired a problem statement with test inputs, expected outputs, and a comparison script; a solution earned reward 1 only if it passed every test, with no partial credit for compilation errors, wrong answers, failures, or timeouts. Tasks used Python or C++, selected randomly at runtime: all were eligible for C++, while 70% were considered suitable for Python after checking reference-solution runtimes. The authors report that the median task was roughly LiveCodeBench “hard,” and reliable solve rates rose from about 10% at training start to about 70% at the end."
+            },
+            {
+              "page": 45,
+              "top": 0.20383459595959597,
+              "left": 72,
+              "title": "Web Search",
+              "children": [],
+              "summary": "Web-search tasks required answering multi-hop questions using search results and browsed pages; the search tool returned URLs, titles, and snippets averaging about 200 characters, while browsing returned Markdown capped at 8K tokens. Answers were extracted from a designated final-response phrase and graded by exact match, then a length limit, then model judgment for equivalence. Filtering targeted leakage, memorization, inaccessible sources, flawed gold answers, unreliable grading, non-English questions, and inadequate difficulty separation. The authors say synthetic InfoSeek-style tasks were useful earlier but had become largely too easy by the end of training."
+            },
+            {
+              "page": 46,
+              "top": 0.626979797979798,
+              "left": 72,
+              "title": "Professional Knowledge Work",
+              "children": [],
+              "summary": "Professional knowledge-work tasks asked the model to produce realistic deliverables, including reports, spreadsheets, and presentations, which were evaluated with weighted rubrics rather than ordinary unit tests. Tasks were packaged in reproducible Harbor workspaces; agents ran in untrusted sandboxes, while a separate judge inspected artifacts, calculations, and sources and assigned a binary reward based on a threshold over criterion scores. Quality controls included independent validation, solvability rollouts, adversarial attacks, and audits of both artifacts and trajectories; tasks with credible reward shortcuts or evaluator exploits were removed until repaired and revalidated."
+            },
+            {
+              "page": 48,
+              "top": 0.6175833333333333,
+              "left": 72,
+              "title": "General Tool Use",
+              "children": [],
+              "summary": "General tool-use tasks exposed the agent to single- or multi-turn workflows, with 1,107 unique tools across the task pool and an average of 61.9 tools per task. Tasks and traces were filtered for answer leakage, broken or underspecified rewards, invalid tool calls, unsupported claims, and shortcut completion; SFT rollouts also had to earn full reward and fit within a 64K context, with at most three traces per task. Verification was all-or-nothing, and during RL the model saw either full tool schemas directly or a meta-tool interface with listing, description, and routed-call functions, chosen with equal probability."
+            }
+          ],
+          "summary": "The agentic expert is trained for reasoning and long-horizon tasks across mathematics, STEM, competitive programming, software engineering, terminal use, web search, general tool use, and professional knowledge. The excerpt identifies the intended task scope but does not provide results or further details about the training method."
+        },
+        {
+          "page": 50,
+          "top": 0.13090530303030307,
+          "left": 72,
+          "title": "Alignment Teacher: Aligning a Model to Human Values",
+          "children": [
+            {
+              "page": 50,
+              "top": 0.38284090909090907,
+              "left": 72,
+              "title": "Objectives",
+              "children": [],
+              "summary": "The authors organized desired behavior into three tiers. Safety and maintaining the model’s identity as an AI assistant are invariants that should not be overridden by system, developer, or user messages; accuracy and instruction-following are commitments to pursue while interacting with those instructions. Helpfulness is a default in the absence of contrary instructions, covering response quality and style, including comprehensiveness, efficiency, proactivity, and consistency."
+            },
+            {
+              "page": 50,
+              "top": 0.6876641414141414,
+              "left": 72,
+              "title": "Supervised Fine-Tuning",
+              "children": []
+            },
+            {
+              "page": 52,
+              "top": 0.6077689393939394,
+              "left": 72,
+              "title": "RL Training",
+              "children": []
+            },
+            {
+              "page": 60,
+              "top": 0.09090909090909091,
+              "left": 72,
+              "title": "Evaluation Methodology",
+              "children": [],
+              "summary": "Model variants were compared on identical tasks, using native scores within benchmarks and scores normalized against lower and upper reference models for cross-benchmark aggregation. The normalized values were not clipped, and aggregate scores gave equal weight to categories and to evaluations within each category; comparisons are directly meaningful only when they use the same references. Uncertainty was estimated with 10,000 paired task-level bootstrap replicates, yielding percentile 95% intervals that exclude training variance, grading errors, and reference uncertainty."
+            }
+          ],
+          "summary": "The alignment teacher started from the same midtrained checkpoint as the agentic teacher and used a similar SFT-and-RL recipe, but covered broader domains such as writing, fact-finding, document understanding, conversation, and collaboration. Because values such as helpfulness and safety are difficult to verify programmatically, training combined verifiable checks, judge-applied task rubrics, and generative reward models calibrated against human judgments. The excerpt also describes calibrated-confidence training: the reported aim was to teach selective abstention, not to add factual knowledge."
+        },
+        {
+          "page": 60,
+          "top": 0.8240997474747475,
+          "left": 72,
+          "title": "Merging Experts with On-Policy Distillation",
+          "children": [
+            {
+              "page": 61,
+              "top": 0.30627272727272725,
+              "left": 72,
+              "title": "Defining the Distillation Objective",
+              "children": [],
+              "summary": "For each task, the student samples multiple rollouts, and each rollout is assigned an agentic or alignment teacher according to a task-dependent Bernoulli routing probability. The loss averages the full-vocabulary reverse KL between the student’s and selected teacher’s next-token distributions over trainable token positions, with token-level normalization. Sampled trajectories are treated as fixed when differentiating, and teacher selection is independent across rollouts."
+            },
+            {
+              "page": 61,
+              "top": 0.6459558080808081,
+              "left": 72,
+              "title": "Implementing Full-Vocabulary Distillation in an Asynchronous RL System",
+              "children": [],
+              "summary": "The asynchronous distillation system sends teacher hidden states rather than full vocabulary distributions, reducing target transport from O(NV) to O(Nd_T); the trainer reconstructs logits with each frozen teacher’s output head and native softcap. It computes full-vocabulary reverse KL in chunks of C token positions, reducing temporary logit memory from O(NV) to O(CV), while retaining all vocabulary entries. The authors report roughly the same wall-clock time as their sampled-token implementation; rollout contexts may still be stale, though KL probabilities use the trainer’s current student."
+            },
+            {
+              "page": 62,
+              "top": 0.7589684343434344,
+              "left": 72,
+              "title": "Training Recipe and Details",
+              "children": [],
+              "summary": "Training begins with supervised fine-tuning on combined expert data and expert-generated self-distilled traces, then uses multi-teacher on-policy distillation; the authors report SFT alone did not recover both experts’ performance. MOPD uses student-generated rollouts without an external reward, with 256K-token context, 512 tasks and eight rollouts per task per step, and a learning rate of 3 × 10⁻⁶ after 20 warm-up steps. Student rollouts use nucleus sampling at p = 0.99, but the loss compares untruncated full-vocabulary student and teacher distributions."
+            },
+            {
+              "page": 64,
+              "top": 0.4102777777777778,
+              "left": 72,
+              "title": "Results on Merged Model",
+              "children": [],
+              "summary": "The authors report that the merged student is competitive with the agentic teacher on coding and mathematics/science benchmarks, matches or exceeds the alignment teacher on its supervised lanes, and exceeds the stronger teacher where both supervise a lane; they note remaining gaps. In hybrid tasks combining reasoning problems with conversational prompts, they found no significant reasoning degradation. However, models sometimes ignored small prompt changes, such as output-format requests, and needed stronger alignment cues, suggesting some teacher-associated behavior remained tied to prompt distribution."
+            }
+          ],
+          "summary": "The authors combine an agentic expert, trained for reasoning and agentic tasks, with an alignment expert, trained for helpfulness, safety, and conversation, using multi-teacher on-policy distillation. The student generates its own trajectories and learns full-vocabulary reverse-KL targets from a teacher selected by task family, with probabilistic mixtures where both experts apply. The report says the merged model broadly recovers the experts’ performance, while acknowledging remaining gaps and testing for prompt-cue-dependent “split-braining.”"
+        },
+        {
+          "page": 64,
+          "top": 0.7458825757575758,
+          "left": 72,
+          "title": "RL Infrastructure",
+          "children": [
+            {
+              "page": 65,
+              "top": 0.5751666666666666,
+              "left": 72,
+              "title": "Architecture",
+              "children": [],
+              "summary": "The architecture separates the learning recipe from distributed execution through interfaces for rollout generation, sampling, and training-batch preparation. A control service coordinates rollout workers, inference, optional judging, training, and storage, while bulk data movement bypasses the coordination path; generation and optimization proceed concurrently, with bounded admission and buffering. Inference adopts verified weight updates asynchronously, so trajectories can span policy versions; trainer or control failures trigger coordinated restoration of model, optimizer, and data-pipeline state from a completed checkpoint."
+            },
+            {
+              "page": 69,
+              "top": 0.4653661616161616,
+              "left": 72,
+              "title": "Production Experience",
+              "children": [],
+              "summary": "Across twelve production jobs, the authors found that efficient RL training required adjusting rollout admission to workload and serving capacity: excess concurrency increased latency without raising generation throughput, while policy age was dominated by version differences among rollouts in the same group. They also report that MoE expert-routing concentration could cause out-of-memory failures even within sequence-length limits, and that cache-hit rates above 94% still concealed fresh prefill volume exceeding generated-token volume. Token volume alone does not establish the relative compute cost of prefill and decoding."
+            }
+          ],
+          "summary": "The authors describe an asynchronous reinforcement-learning infrastructure that separates training, inference, and tool execution to sustain throughput while managing policy staleness, changing workloads, and failures. Across twelve production jobs, configured capacity reached 1,920 trainer GPUs and 8,576 inference GPUs, and the system processed over 80 million rollout executions; the broader post-training campaign exceeded 100 million rollouts. These figures describe system scale, not a controlled performance comparison, and the excerpt frames policy freshness and resource utilization as continuing operational challenges."
+        },
+        {
+          "page": 70,
+          "top": 0.130729797979798,
+          "left": 72,
+          "title": "Quantization",
+          "children": [
+            {
+              "page": 70,
+              "top": 0.4822550505050505,
+              "left": 72,
+              "title": "FP8",
+              "children": [],
+              "summary": "The FP8 checkpoint uses post-training round-to-nearest quantization of selected BF16 weights and activations into E4M3 values. For each weight output channel, a fixed scale is set from its maximum absolute value; for activations, the corresponding scale is computed dynamically per token at inference, so activation calibration data is unnecessary. Attention projections, dense MLPs, MoE expert projections, and KV cache are converted, while embeddings, the language-model head, routers, and normalization layers retain their original precision."
+            },
+            {
+              "page": 71,
+              "top": 0.09090909090909091,
+              "left": 72,
+              "title": "NVFP4",
+              "children": [],
+              "summary": "NVFP4 represents values as 4-bit E2M1, with an FP8 scale for each 16-element block and an FP32 tensor-level scale. The released checkpoint applies W4A4 to MoE experts only; dense MLPs, attention, embeddings, and the language-model head remain BF16, the router FP32, and the KV cache BF16 (FP8 is supported). Local Hessian calibration on 32.8 million tokens from 1,000 long agentic trajectories took about six hours on eight B300 GPUs; on 64 disjoint held-out sequences, the released recipe achieved mean KL divergence 0.0290 and 96.82% top-1 agreement with BF16. The authors say quantizing dense MLPs saved just 1.26 GiB (0.5%) while worsening fidelity, so they were excluded."
+            },
+            {
+              "page": 72,
+              "top": 0.14289898989898994,
+              "left": 72,
+              "title": "Quantization Results",
+              "children": [],
+              "summary": "Under evaluation at temperature 0.7, top-p 0.99, maximum reasoning effort, and 1M context, the authors report that FP8 and NVFP4 recovered 99.93% and 98.98% of BF16 median benchmark scores, respectively. They caution that stochastic sampling—especially on small or long-horizon agentic evaluations—can move scores by 1–2 points, so apparent quantized-model wins are not evidence of quality gains. On the Iris Safety Evaluations, harmful-request refusal/pivot rates were 88.9% for BF16, 89.7% for FP8, and 88.5% for NVFP4; harmless-request compliance rates were 81.5%, 81.6%, and 82.1%."
+            },
+            {
+              "page": 72,
+              "top": 0.45409217171717176,
+              "left": 72,
+              "title": "Quantization Performance",
+              "children": [],
+              "summary": "Serving tests used SGLang on eight B300 SXM GPUs, replaying 3.1 million tokens of traffic with prompts up to 150K tokens. BF16 required eight GPUs per replica to support 1M context, whereas FP8 and NVFP4 supported it on four; four-GPU NVFP4 provided 8.2M replica-wide KV-cache tokens versus 5.8M for FP8. In the fixed 8,192-input/1,024-output workload, four-GPU NVFP4 delivered 6.0 times BF16’s per-GPU throughput at 50 tok/s/user; this is a measured serving comparison, not a general guarantee. AgentX used 393 recorded coding sessions with 80K–100K input tokens and about 95% prefix-cache hits; NVFP4 stayed above 50 tok/s/user at the maximum tested 64 sessions, so its reported throughput gains there are lower bounds."
+            }
+          ],
+          "summary": "The report describes BF16, FP8, and NVFP4 checkpoints made from the same BF16 model, with the quantized versions produced by post-training quantization rather than further training. The reported weight-shard sizes are 933.81 GiB, 468.72 GiB, and approximately 273.5 GiB, respectively; FP8 quantizes attention, dense MLPs, MoE experts, and KV cache, whereas NVFP4 quantizes MoE experts only and retains other listed components at higher precision. Across evaluations, the authors report recovery of 99.93% of BF16 median benchmark scores for FP8 and 98.98% for NVFP4, while noting stochastic score variation."
+        },
+        {
+          "page": 76,
+          "top": 0.09090909090909091,
+          "left": 72,
+          "title": "Speculative Decoding",
+          "children": [
+            {
+              "page": 76,
+              "top": 0.20912373737373735,
+              "left": 72,
+              "title": "Architecture",
+              "children": [],
+              "summary": "The drafter is a 1.93-billion-parameter block-diffusion model that proposes a token block in one forward pass. Its five transformer layers attend bidirectionally within the block and use Beam hidden states from layers 4, 16, 28, 40, and 46; it shares Beam’s frozen embedding and output head. Context attention is restricted to a 4,096-token window, keeping the drafter’s context-attention cost constant as sequence length grows. Whether this local context suffices to maintain accuracy at long contexts is identified as a training question, not established by the architecture description."
+            },
+            {
+              "page": 76,
+              "top": 0.3307133838383838,
+              "left": 72,
+              "title": "Training Data",
+              "children": [],
+              "summary": "Training data combines 1.42 million PerfectBlend prompts regenerated with the released Beam checkpoint and later on-policy rollouts from the multi-teacher distillation stage. The authors selected rollouts after the first 50 steps, when sample likelihoods and lengths had flattened across categories. In ablations using pre-release Beam versions, replacing 42% of PerfectBlend data with rollouts increased accepted draft tokens by 9.9% overall and 21% on agentic traces; these are reported ablation results, not a guarantee for other setups."
+            },
+            {
+              "page": 76,
+              "top": 0.452304292929293,
+              "left": 72,
+              "title": "Training Mostly at Short Context",
+              "children": [],
+              "summary": "Training captures Beam’s features online and trains blocks of 16 tokens at randomly sampled anchors, with most examples kept short to limit the sequence-length-dependent capture cost. Despite positional feature shifts, a drafter trained only at 8K context accepted 4.70 tokens per block at 4K–8K context and 5.02 beyond 64K on 43 development traces. Long-context training added only modest gains—1.6% at 8K–16K and 3.8% beyond 64K—and was therefore limited to a short two-stage schedule. Training used adaptive gradient clipping and AdamW β₂=0.95; total cost was about 3.4K B300 GPU-hours."
+            },
+            {
+              "page": 76,
+              "top": 0.6910063131313132,
+              "left": 72,
+              "title": "Sizing for Serving Speed",
+              "children": [],
+              "summary": "The authors size the drafter for end-to-end serving speed, not acceptance rate alone: adding three layers raised accepted tokens by up to 2.8% in replay but changed speedup by only 0.5%, while using 60% more parameters. Serving with 8 rather than 16 verification positions reduced acceptance length by 5–15%, yet was faster in 11 of 12 tested workload/concurrency settings; chat speedup rose from 1.63× to 1.93× for one request and 1.46× to 2.00× at 128 concurrent requests. The released drafter has five layers, trains with blocks of 16, and serves with blocks of 8."
+            },
+            {
+              "page": 76,
+              "top": 0.8511325757575757,
+              "left": 72,
+              "title": "Results",
+              "children": [],
+              "summary": "On four B300 GPUs with Beam in NVFP4 and seven drafted tokens per step, the released drafter achieved mean acceptance length τ=4.38 with sampling and 4.64 with greedy decoding, out of a maximum of eight, across 1,562 turns. Decode throughput speedups ranged from 1.96× to 3.03× for one request and 1.89× to 2.75× at 32 concurrent requests on the listed benchmarks. On 446 DeepSWE agentic coding turns, τ remained between 4.2 and 4.6 across 16K–128K prompt lengths; these results are specific to the reported hardware, workloads, and decoding setup."
+            }
+          ],
+          "summary": "The released DFlash 2 drafter is a 1.93-billion-parameter block-diffusion model that proposes tokens for Beam to verify in one forward pass; with rejection sampling, the target distribution is preserved exactly. On Beam NVFP4 using four B300 GPUs, the reported decode speedup ranged from 1.96× to 3.03× for one request and 1.89× to 2.75× at 32 concurrent requests across the listed benchmarks. Acceptance length on DeepSWE agentic traces remained between 4.2 and 4.6 for contexts from 16K to 128K tokens; these results are specific to the tested model, workloads, and serving setup."
+        }
+      ]
+    },
+    {
+      "page": 77,
+      "top": 0.5045126262626263,
+      "left": 72,
+      "title": "Evaluations",
+      "children": [
+        {
+          "page": 77,
+          "top": 0.5348977272727273,
+          "left": 72,
+          "title": "Post-Trained Model Evaluations",
+          "children": [
+            {
+              "page": 77,
+              "top": 0.8263712121212121,
+              "left": 72,
+              "title": "Agentic Coding and Terminal Use",
+              "children": [],
+              "summary": "The agentic coding and terminal evaluation covers repository work, code comprehension, multilingual issue resolution, and command-line task completion; scores are percentages, and dashes indicate unreported results. Beam scores 43.3% on DeepSWE v1.1, 76.5% on the 51-task SWE-Bench Pro v2-Hard subset, 66.1% on the original 731-task Pro v1 split, and 80.1% on Terminal-Bench v2.1. It also scores 31.8% on SWE Atlas Codebase QnA, 78.3% on SWE-bench Multilingual, and 81.6% on SWE-bench Verified. Competitors lead on several listed benchmarks, including DeepSWE and Terminal-Bench; the excerpt does not establish a uniform ranking."
+            },
+            {
+              "page": 79,
+              "top": 0.09090909090909091,
+              "left": 72,
+              "title": "Mathematics and Science",
+              "children": []
+            },
+            {
+              "page": 79,
+              "top": 0.39076767676767676,
+              "left": 72,
+              "title": "Tool Use and Search",
+              "children": [],
+              "summary": "The tool-use and search evaluations cover cross-application workflows, real MCP servers, banking support tasks, difficult web searches, and multi-step answer completeness. Reported results include Beam’s 80.8% on MCP-Atlas, 36.1% on τ³-Banking, 76.8% on BrowseComp, and 80.5% on DeepSearchQA; BrowseComp and DeepSearchQA used discard-all context compaction and a pre-budget nudge, and dashes indicate unreported scores."
+            },
+            {
+              "page": 79,
+              "top": 0.7431818181818182,
+              "left": 72,
+              "title": "General Capabilities",
+              "children": [],
+              "summary": "The general-capability evaluation reports Beam at 78.2% on AA-LCR, 67.5% on LongBench v2, and 79.6% on IFBench; its AA-Omniscience v1 public-split index is 10.8, and SimpleQA verified is 41.8%. These tests address long-document reasoning, verifiable instruction compliance, and factual knowledge with calibration; results are benchmark-specific, and several comparison scores were not reported."
+            }
+          ],
+          "summary": "Post-trained Beam is evaluated at temperature 0.7, top-p 0.99, and reasoning effort 512. On software and terminal benchmarks it scores 43.3% on DeepSWE v1.1, 76.5% on SWE-Bench Pro v2-Hard, 66.1% on Pro v1, and 80.1% on Terminal-Bench v2.1; the strongest listed competitors exceed it on some measures. Math and science results are also mixed: Beam scores 97.7% on AIME 2026 and 90.6% on GPQA Diamond, but 36.0% on HLE without tools and 16.3% on CritPt. The authors characterize Beam as competitive, especially in coding and agentic work, while noting stronger raw capability from some frontier models."
+        },
+        {
+          "page": 79,
+          "top": 0.8521376262626263,
+          "left": 72,
+          "title": "Base Model Evaluations",
+          "children": [],
+          "summary": "The base-model comparison evaluates Beam after pretraining and midtraining against similarly sized base-model baselines, with reported settings and some baseline results drawn from official report cards. Beam is competitive on commonsense, reasoning, and knowledge tasks and scores strongly on math, coding, SWE, and terminal benchmarks; for example, it reports 94.9% on MATH and 49.2% on SWE-bench Verified. The authors also report that Beam outperforms the compared models on their held-out in-house suite and retains strong RULER performance up to 1M tokens despite midtraining only to 512K; these are the report’s evaluations and claims, not universal rankings."
+        }
+      ],
+      "summary": "The evaluation section compares Beam with open-weight models announced by October 16, 2026, across agentic coding, math and science, tool use, search, and general capabilities; the authors separately reserve safety evaluation for another section. They report strengths in coding and agentic tasks and attribute an inference-time token-efficiency advantage to RL with a controllable length penalty. Results are benchmark-dependent: for example, Beam scores 76.5% on SWE-Bench Pro v2-Hard and 80.1% on Terminal-Bench v2.1, while several competitors score higher on individual coding or search measures. Comparisons use the stated evaluation settings and include unreported entries where data were unavailable."
+    },
+    {
+      "page": 82,
+      "top": 0.2629785353535353,
+      "left": 72,
+      "title": "Infrastructure Approach",
+      "children": [
+        {
+          "page": 82,
+          "top": 0.2967866161616161,
+          "left": 72,
+          "title": "Introduction",
+          "children": []
+        },
+        {
+          "page": 82,
+          "top": 0.481260101010101,
+          "left": 72,
+          "title": "Design Principles and System Architecture",
+          "children": [
+            {
+              "page": 82,
+              "top": 0.5096136363636363,
+              "left": 72,
+              "title": "Design Principles",
+              "children": [],
+              "summary": "Four principles guide the infrastructure: co-design model and hardware choices, optimize the full training stack, scale services horizontally, and maintain operational discipline. The report links these principles to kernel and topology choices, prefetched data and compute–communication overlap, independently scaled inference and sandbox services, and readiness checks, on-call coverage, and failure logging. The stated aim is to improve execution efficiency while limiting downtime and lost progress."
+            },
+            {
+              "page": 82,
+              "top": 0.8515770202020202,
+              "left": 72,
+              "title": "Training Components and Their Interactions",
+              "children": [],
+              "summary": "Pretraining and midtraining read materialized sequences through a prefetched supervised-data path, while RL and on-policy distillation share asynchronous rollout infrastructure and use different learning objectives. Both paths feed microbatches and losses to Unicron’s shared distributed execution and optimizer; post-training adds tool sandboxes, optional judges for RL, or teacher annotation for distillation. Checkpointing preserves model, optimizer, and stage-specific progress, while policy-weight synchronization updates inference independently of durable checkpoints."
+            }
+          ],
+          "summary": "The architecture uses a common distributed training engine with separate surrounding paths for supervised pretraining and midtraining versus post-training rollouts for RL and on-policy distillation. Unicron handles transformer execution and optimization, while the data pipelines, training objectives, and orchestration remain stage-specific; shared support includes checkpointing, placement, node health, and observability. RL obtains learning signals from reward evaluation, whereas distillation uses teacher annotations and probabilities without external rewards."
+        },
+        {
+          "page": 84,
+          "top": 0.38294065656565657,
+          "left": 72,
+          "title": "Compute Fleet and Workload Placement",
+          "children": [
+            {
+              "page": 84,
+              "top": 0.4082007575757576,
+              "left": 72,
+              "title": "Compute Fleet and Deployment Footprint",
+              "children": [],
+              "summary": "The report describes NVIDIA GB300 deployments of 6,144 GPUs for pretraining and approximately 10,500 GPUs for high-compute agentic RL. Pretraining ran for 21.9 days, while the RL campaign lasted about four weeks and generated over 100 million rollouts. The inference-to-training GPU ratio varied from 3.9:1 to 5.4:1, and the trainer was resized across five mesh configurations within the same training lineage without losing state. Sandbox capacity spanned more than 20 clusters, two clouds, and four regions."
+            },
+            {
+              "page": 84,
+              "top": 0.6788952020202019,
+              "left": 72,
+              "title": "Hardware Topology and Interconnects",
+              "children": [],
+              "summary": "Training and core inference used the NVL72 rack architecture, with NVLink and NVSwitch connecting GPUs within each rack and RoCE carrying inter-node traffic across racks. The report gives 1.8 TB/s of bidirectional bandwidth per GPU within the 72-GPU domain. Across racks, four SuperNICs per tray provided 400 Gbps per GPU; these figures describe the stated deployment topology."
+            },
+            {
+              "page": 84,
+              "top": 0.7734785353535354,
+              "left": 72,
+              "title": "Topology-Aware Placement and Spare Capacity",
+              "children": []
+            },
+            {
+              "page": 85,
+              "top": 0.14727777777777779,
+              "left": 72,
+              "title": "GPU Scheduling with Internal Scheduler",
+              "children": []
+            }
+          ],
+          "summary": "The reported NVIDIA GB300 deployments used 6,144 GPUs for 21.9 days of pretraining and about 10,500 GPUs for a roughly four-week high-compute RL campaign that generated over 100 million rollouts; the inference-to-training GPU ratio ranged from 3.9:1 to 5.4:1. Training and core inference used NVL72 racks, with TP and EP aligned to rack boundaries; 16 of 18 nodes (64 of 72 GPUs) were allocated per rack, leaving two warm spares. A custom Kubernetes scheduler orders workloads by priority and quota, considers allocation size and node health, and can preempt or migrate lower-priority jobs."
+        },
+        {
+          "page": 85,
+          "top": 0.29094823232323236,
+          "left": 72,
+          "title": "Efficient Model Execution",
+          "children": [
+            {
+              "page": 85,
+              "top": 0.34628914141414135,
+              "left": 72,
+              "title": "Training Framework and Parallelism",
+              "children": [],
+              "summary": "Unicron, the authors’ in-house framework bootstrapped from Megatron-LM, configures distributed training and optimized transformer kernels for each workload. Using Megatron-Core’s Parallel Folding approach, attention combines tensor, context, and data parallelism, while MoE combines expert tensor, expert, and expert data parallelism; pipeline parallelism applies to both meshes, and sequence parallelism distributes activations. The pretraining setup kept attention and expert sharding within the NVLink domain."
+            },
+            {
+              "page": 85,
+              "top": 0.5094873737373737,
+              "left": 72,
+              "title": "Training Data Loading",
+              "children": [],
+              "summary": "The loader reads materialized ArrayRecord datasets from cluster-local NFS, using indexed protobuf records and Grain integration for distributed partitioning, batching, and prefetching; the reported setup used 16 prefetch threads and a 500-element buffer. Stored segment IDs preserve document boundaries so causal attention does not cross between documents, while zigzag context-parallel partitioning assigns early and late chunks to each rank to balance work. Checkpoints record the completed data position, allowing indexed resumption without scanning consumed records."
+            },
+            {
+              "page": 86,
+              "top": 0.09090909090909091,
+              "left": 72,
+              "title": "Kernel Selection and Compute Optimization",
+              "children": [],
+              "summary": "The training stack combines HybridEP for MoE dispatch and combine with FlashAttention-4 for attention, while torch.compile fuses several memory-bound or elementwise operations; QKV and MoE gate/up projections are also combined. To avoid rank desynchronization from garbage collection, Python’s automatic collector is disabled and run on all ranks every 50 steps. Kernel constraints influenced model design: the final head dimension is 128 rather than 256, after a correctness issue was found for 256 during the Blackwell migration; experiments showed no quality loss. Loss-specific tiling limits logit memory, and full activation recomputation is used for long-context RL but was unnecessary for pretraining."
+            },
+            {
+              "page": 86,
+              "top": 0.41173863636363633,
+              "left": 72,
+              "title": "Compute–Communication Overlap",
+              "children": [],
+              "summary": "Megatron’s distributed optimizer shards optimizer state and overlaps parameter all-gathers and gradient reduce-scatters with computation using fixed-size buckets. The TransformerEngine RMSNorm kernel used enough streaming multiprocessors to impede concurrent NCCL communication, so the authors replaced it with cuDNN RMSNorm, which was faster and allowed communication to proceed without reserving SMs away from compute. They report a 10% reduction in pretraining step time from this change."
+            },
+            {
+              "page": 86,
+              "top": 0.5683358585858586,
+              "left": 72,
+              "title": "Numerical Precision and Stability",
+              "children": [],
+              "summary": "Weights and activations are primarily BF16, while FP32 is retained for master parameters, optimizer states, MoE combine operations, the residual stream, and router weights and logits. The authors report no instability from using a BF16 LM head during pretraining, midtraining, and SFT, and used BF16 for the final vocabulary projection in those stages. For RL and OPD, they instead used an FP32 LM head, which they say reduced trainer–inference mismatch."
+            },
+            {
+              "page": 86,
+              "top": 0.6902777777777779,
+              "left": 72,
+              "title": "Inference and Judge Execution",
+              "children": [],
+              "summary": "Policy inference and judging run on services provisioned independently from training and sandbox capacity. SGLang policy serving uses tensor, expert, and attention data parallelism; request routing assigns rollouts to the least-loaded healthy attention rank and preserves that assignment across tool turns to support KV-cache locality. Prefill is chunked at 8,192 tokens per rank, with a maximum delay of 64 forward passes. Updated weights are relayed from trainer memory, verified before adoption, and instances can be repaired or excluded locally; a separately served fixed judge may veto otherwise passing rollouts, with fail-closed behavior on persistent request failure."
+            }
+          ],
+          "summary": "The training stack combines Unicron, an in-house distributed framework, with workload-specific parallelism, optimized kernels, and separately scaled serving services. Attention and MoE blocks use distinct sharding meshes, while indexed ArrayRecord loading preserves document boundaries and supports prefetched, restartable batches; kernel fusion and compute–communication overlap are used to improve execution. The report says replacing the RMSNorm kernel reduced pretraining step time by 10%; it also describes precision choices and independently provisioned policy and judge services."
+        },
+        {
+          "page": 87,
+          "top": 0.29824494949494956,
+          "left": 72,
+          "title": "Performance",
+          "children": [],
+          "summary": "The report defines MFU using model FLOPs only, excluding recomputation, and approximates training work as 6 times the number of parameters activated per token; attention-core FLOPs are omitted, estimated at about 2% of pretraining model FLOPs under document-level masking. Using 2,250 TFLOPs/s as the per-GPU dense BF16 peak denominator for the NVIDIA B300 Max-Q, reported MFU is 21% for steady-state pretraining and 18% averaged over executed steps including restart warm-up. Reported medians are 13.7% for 32K-context midtraining and 7.7% for 512K-context midtraining; differing aggregation windows and token accounting limit direct comparison."
+        },
+        {
+          "page": 87,
+          "top": 0.701155303030303,
+          "left": 72,
+          "title": "Goodput",
+          "children": [
+            {
+              "page": 88,
+              "top": 0.7666351010101009,
+              "left": 72,
+              "title": "Sandbox Architecture and Lifecycle",
+              "children": [],
+              "summary": "The sandbox service supplies disposable task environments for RL, evaluation, and synthetic-data generation, with design requirements spanning concurrency, diverse task images, and low rollout latency. A stateless gateway places sandbox Pods across independent Kubernetes clusters; a guest daemon handles lifecycle operations, command execution, and file access, while subsequent requests go directly to the owning endpoint. The service initially used gVisor alone, but compatibility limitations in some sophisticated workloads led the authors to use Kata Containers with Cloud Hypervisor for a subset, providing microVM isolation with greater Linux behavior fidelity."
+            },
+            {
+              "page": 89,
+              "top": 0.3547676767676768,
+              "left": 72,
+              "title": "Multi-Cluster Sandbox Placement",
+              "children": [],
+              "summary": "Because sandbox creation exceeds the practical capacity of one Kubernetes control plane, the service scales across clusters in multiple regions or providers through a single placement gateway. Routing first filters clusters by feature eligibility, workload class, and health; within that set, consistent hashing on image and task identity supplies a preferred order, subject to utilization and capacity bounds. Clusters advertise live resource snapshots and make the final admission decision, with the gateway able to try another eligible cluster before the deadline. The authors state that affinity preserves opportunities for image reuse but does not establish a measured cache-hit improvement."
+            },
+            {
+              "page": 89,
+              "top": 0.8101439393939394,
+              "left": 72,
+              "title": "Image Delivery and Cache Reuse",
+              "children": [],
+              "summary": "The system reduces image transfer and startup work by separating stable operating-system, toolchain, and dependency layers from task-specific content, and by prewarming commonly used base images on nodes. Cluster placement and pod scheduling favor image affinity to increase cache reuse. Nydus lazy loading fetches image content on demand rather than pulling entire images eagerly; this can shift some fetch cost into command execution, though accessing only needed content may reduce total I/O. The cited 4.2%–13.3% runtime image access is from DSec’s sampled images, not a measurement of this system."
+            },
+            {
+              "page": 91,
+              "top": 0.09090909090909091,
+              "left": 72,
+              "title": "Multi-Container Task Support",
+              "children": [],
+              "summary": "For tasks that run supporting containers inside a sandbox, the system exposes additional image content as read-only Kubernetes image volumes rather than having each short-lived sandbox download and unpack its own copies. An in-guest loader presents the mounted filesystem to the sandbox’s containerd as a ready-to-use base snapshot, with image metadata such as command, user, environment, and working directory supplied separately. This enables node-level caching and streaming reuse and removes the need for registry access or credentials from inside the sandbox."
+            },
+            {
+              "page": 91,
+              "top": 0.311219696969697,
+              "left": 72,
+              "title": "Controlled Network Access",
+              "children": [],
+              "summary": "Network policy is enforced separately from runtime isolation: a per-sandbox component uses gVisor’s userspace network stack to process packets and re-originate only permitted traffic, including for microVM sandboxes. Policy can allow or deny destinations and route package requests to mirrors or snapshots; allowed flows use identity- and policy-context-bearing HTTP CONNECT tunnels to a shared egress service for routing, caching, and per-sandbox logs. TLS interception requires installing the system’s certificate authority and configuring package managers; applications with independent trust stores need integration, and strict certificate pinning is incompatible."
+            }
+          ],
+          "summary": "Goodput is defined as wall-clock time spent on steps retained in the final training trajectory divided by total run duration, so it accounts for failures, rescheduling, initialization, checkpoint loading, and rolled-back progress rather than measuring execution efficiency alone. The 21.9-day pretraining run achieved 77.0% end-to-end retained-progress goodput; after a planned relaunch and infrastructure fixes, the final 20% of steps reached 92.3%. The run had 103 recoveries, with a median 9.7 minutes to the first resumed step, and rollout prefetching and retries reduced but did not eliminate data loss."
+        },
+        {
+          "page": 91,
+          "top": 0.606570707070707,
+          "left": 72,
+          "title": "Fault Recovery",
+          "children": [
+            {
+              "page": 91,
+              "top": 0.6317184343434343,
+              "left": 72,
+              "title": "Failure Modes and Recovery",
+              "children": [],
+              "summary": "The report identifies power and node failures, NIC faults that can stall jobs, NVLink/NVSwitch and GPU errors, NFS degradation, and software issues such as expired workload-identity credentials. The failure-category percentages are duration-weighted averages across pretraining and RL stages, not pooled proportions of failure events. In the high-compute agentic RL deployment, 89 of 99 recorded failures were resolved automatically; the authors explicitly caution that these recovery outcomes do not measure availability or failure frequency. In an example coordinated restart, checkpoint restoration was only 11.8% of the interval to the first completed training step."
+            },
+            {
+              "page": 93,
+              "top": 0.49313131313131314,
+              "left": 72,
+              "title": "Node Health, Repair, and Certification",
+              "children": [],
+              "summary": "An in-house node lifecycle service detects faults, removes unhealthy GPU nodes from production, coordinates repair, and certifies nodes before their return. A Kubernetes DaemonSet performs passive health checks without disrupting workloads; any failed check marks the node unhealthy and prevents new scheduling until repair. A separate system attempts repairs ranging from software reboot to power cycle or vendor handoff, using a two-strike policy per check to identify repeat offenders. Repaired or newly added nodes must pass a 2–2.5 hour acceptance test covering GPUs, CPU, and interconnect; GB300 clusters also undergo rack-level tests."
+            },
+            {
+              "page": 93,
+              "top": 0.7589646464646465,
+              "left": 72,
+              "title": "Asynchronous Checkpointing",
+              "children": [],
+              "summary": "The asynchronous checkpointing pipeline overlaps checkpoint work with subsequent training to reduce failure-related lost progress without materially interrupting training, with stage-specific checkpoint sizes and frequencies. Examples include 7.7 TB every 250 steps for full pretraining checkpoints and 14.5 TB every two steps for the high-compute agentic RL run. Serialization and writes run in an isolated on-node service, while pinned host-memory buffers and asynchronous staging move GPU state. A mutation fence ensures reads finish before optimizer updates, preserving snapshot consistency while storage work proceeds asynchronously."
+            },
+            {
+              "page": 94,
+              "top": 0.36747979797979796,
+              "left": 72,
+              "title": "Local Inference Recovery",
+              "children": [],
+              "summary": "Because inference nodes used about 80% of the resources in the described high-compute agentic RL deployment, recovery aims to restore serving quickly through failure detection, replacement scheduling, and rollout preservation and retries. Hardware faults such as ECC errors, RoCE link flaps, and NVLink errors can crash or time out SGLang processes; a manager tears down affected pods, and the scheduler reallocates the inference gang. Faulty nodes must first be marked unhealthy so replacements land on healthy hardware. Topology constraints may require replacing additional nodes and interrupting more rollouts, while lower-priority workloads can be paused to free capacity."
+            },
+            {
+              "page": 94,
+              "top": 0.6274128787878788,
+              "left": 72,
+              "title": "Rollout Preservation and Retry",
+              "children": [],
+              "summary": "Completed rollouts reside on inference pods and can be lost when those pods are shut down, so the system prefetches some rollouts to trainer nodes before batch assembly when possible. If an inference-pod failure interrupts a rollout, it is retried on a healthy actor or node from the original prompt; partial progress is discarded. The excerpt refers to Section 6.6 for measured loss during a multi-rack fault but gives no result here."
+            },
+            {
+              "page": 94,
+              "top": 0.7590593434343433,
+              "left": 72,
+              "title": "Trainer Recovery and Restart Optimization",
+              "children": [],
+              "summary": "Trainer failures trigger a full training-job restart from the previous checkpoint; the authors report that interruption frequency depended more on the cluster than on their training stack, so they optimized recovery cost. Their measures included direct-IP discovery instead of DNS, centralized checkpoint discovery, reading checkpoints on a subset of ranks and broadcasting them, and reusing CUDA driver JIT artifacts stored on local NVMe SSDs. In a high-compute agentic RL run, trainer failures were about 16% of failures; checkpointing every two steps capped repeated training work after such a failure at two steps."
+            }
+          ],
+          "summary": "The report describes failures ranging from fleet-wide power events and node crashes to NIC-related hangs, GPU and NVLink faults, NFS degradation, and workload-identity credential expiry. In one recorded high-compute agentic RL deployment, 89 of 99 failures (89.9%) were resolved automatically; these outcome figures do not measure availability or failure frequency. Recovery scope matters: inference can often be repaired locally, while trainer failure requires a job-level restart. In two illustrative cases, checkpoint restoration accounted for only 11.8% of the coordinated-recovery interval, with most time remaining before the first completed training step."
+        },
+        {
+          "page": 95,
+          "top": 0.1443282828282828,
+          "left": 72,
+          "title": "Operations",
+          "children": [
+            {
+              "page": 95,
+              "top": 0.24034090909090913,
+              "left": 72,
+              "title": "Onboarding New Hardware and Kernels",
+              "children": [],
+              "summary": "For new kernels, the team compared implementations such as FlashAttention-3 and FlashAttention-4 with PyTorch reference implementations, checking forward activations and backward gradients on model-shaped inputs drawn from varied distributions, including inputs with outliers. Dependency updates were blocked if golden-output comparisons failed. Before accepting kernel changes or cluster migrations, they ran a scaling ladder to check that cross-entropy was not materially changed, looked for loss and gradient spikes, and tested whether per-step loss differences across clusters were zero-mean; they note that CPU initialization matters because random-number generation can vary across hardware generations despite identical seeds."
+            },
+            {
+              "page": 95,
+              "top": 0.5280202020202021,
+              "left": 72,
+              "title": "Launch Preparation",
+              "children": [],
+              "summary": "Each launch had an owner, with a rev captain coordinating work, tracking changes and landing criteria, running validations, and launching the job. The team treated launches as production releases: a release branch stayed unchanged during the run, and a Docker image was built in advance for jobs, debugging, and relaunches. Before committing the full cluster, they ran the final image and configuration at reduced scale and compared loss, step time, and peak memory with estimates."
+            },
+            {
+              "page": 95,
+              "top": 0.7539255050505052,
+              "left": 72,
+              "title": "Sustaining Multi-Week Runs",
+              "children": [],
+              "summary": "To support multi-week runs, the team alerted on failures not automatically recovered within a stage-specific expected interval, as well as gradient or loss spikes defined as large deviations from preceding-step averages. Two people were on call concurrently, rotating every 24 hours with a handoff meeting. On-call staff recorded failures, restarts, timestamps, and mitigations in a shared logbook so later shifts could find prior incidents and fixes."
+            }
+          ]
+        },
+        {
+          "page": 96,
+          "top": 0.09090909090909091,
+          "left": 72,
+          "title": "Observability",
+          "children": [
+            {
+              "page": 96,
+              "top": 0.11089898989898989,
+              "left": 72,
+              "title": "Model-Health Telemetry",
+              "children": [],
+              "summary": "The team tracked model-health telemetry beyond loss and gradient norms: activation statistics, router entropy, expert loads, and per-layer gradient and parameter norms. The excerpt identifies these measurements but does not specify their collection frequency, thresholds, or any resulting findings."
+            },
+            {
+              "page": 96,
+              "top": 0.17822853535353542,
+              "left": 72,
+              "title": "Efficient Metric Collection and Storage",
+              "children": []
+            },
+            {
+              "page": 96,
+              "top": 0.43816287878787874,
+              "left": 72,
+              "title": "Continuous Execution Tracing",
+              "children": [],
+              "summary": "Training phases are instrumented as nested OpenTelemetry spans tagged with rank, host, parallelism coordinates, and training step, then exported to Datadog APM. The authors report negligible overhead and use the resulting run-wide timelines to locate CPU-side stalls, automate goodput accounting by phase-duration buckets, and guide initialization-time optimizations; the excerpt does not quantify the contribution of tracing itself to goodput gains."
+            }
+          ],
+          "summary": "At 6K GPUs, synchronously reducing metrics separately across ranks cost about 15 seconds per step; logging only every 100 steps lowered amortized overhead to about 150 ms but lost temporal resolution. The authors built a collector that batches measurements into fused all-reduces, stores reduced data durably in GCS, and indexes it in ClickHouse, while retaining a small set of core metrics in an external system. They report reducing overhead to about one second per measured step, enabling logging every 10 steps at comparable amortized cost and eliminating observed production lags. Named OpenTelemetry spans, tagged with rank, host, parallelism coordinates, and step, also provided run-wide timelines for stall attribution and goodput accounting."
+        }
+      ],
+      "summary": "The infrastructure combines GPU training and inference deployments with a multi-cluster sandbox fleet, scaling training, policy serving, judging, and task execution according to their differing needs. The report describes mechanisms including topology-aware scheduling, asynchronous checkpoint staging, local serving repair, and independent job recovery; on a 6,144-GPU pretraining run, reported goodput was 77.0% overall and 92.3% for the final 20% of steps after fixes. These figures use different observation windows and should not be treated as directly equivalent."
+    },
+    {
+      "page": 96,
+      "top": 0.5768472222222222,
+      "left": 72,
+      "title": "Safety",
+      "children": [
+        {
+          "page": 96,
+          "top": 0.6107070707070708,
+          "left": 72,
+          "title": "Introduction",
+          "children": [],
+          "summary": "The authors describe a safety approach combining pretraining-data filtering, policy-derived supervised fine-tuning, and context-aware reinforcement learning, with iterative human and automated red teaming. They assess both harmful-assistance reduction and preservation of useful answers to legitimate requests, and rate Beam Limited across four systemic-risk categories under the Open Safety Framework. On conversational ISE, they report refusal or pivoting on 88.9% of harmful requests and compliance with 81.5% of harmless requests, averaged across turns and harm categories."
+        },
+        {
+          "page": 97,
+          "top": 0.24620580808080808,
+          "left": 72,
+          "title": "Safety Training",
+          "children": [
+            {
+              "page": 97,
+              "top": 0.35797853535353535,
+              "left": 72,
+              "title": "Safety Pretraining Data Filtering",
+              "children": []
+            },
+            {
+              "page": 97,
+              "top": 0.4912727272727273,
+              "left": 72,
+              "title": "Safety Post-Training SFT",
+              "children": [],
+              "summary": "Safety SFT data cover policy harm areas and combine direct harmful requests, jailbreaks, and harmful-looking but benign requests intended to address over-refusal; successful elicitation attacks are added iteratively to later rounds. For trace generation, a policy-conditioned model samples candidate reasoning-and-answer traces, a judge removes harmful compliance and benign refusals, and another model rewrites survivors as general safety deliberation. Training removes the policy prompt, and only the final turn is modified in multi-turn trajectories, including cases where the model must recover safely after earlier violative content."
+            },
+            {
+              "page": 97,
+              "top": 0.7817234848484849,
+              "left": 72,
+              "title": "Safety Post-Training RL",
+              "children": [],
+              "summary": "Safety RL is a mixed-task environment spanning single- and multi-turn conversations, jailbreaks, and agentic tool use, with harmless, gray-area, and harmful prompts intended to address both over-refusal and harmful compliance. A context-aware judge scores answers or refusals using prior turns, jailbreak intent, or unsafe actions as appropriate; the environment has a fixed 5% weight in the overall training mixture. The authors report that RL improved harmful refusal but reduced harmless compliance relative to SFT, while subsequent distillation partially reversed both changes."
+            }
+          ],
+          "summary": "Beam’s safety training combines pretraining filters with a separate safety/alignment SFT and RL pipeline; the resulting teacher is combined with a capability teacher through multi-teacher on-policy distillation. SFT uses iteratively generated adversarial examples and policy-conditioned traces that are rewritten to deliberate on safety principles, then trained without the policy in context; safety data account for 1.6% of that SFT dataset. RL mixes harmless and harmful tasks at a 1:5 ratio, and the authors report that increasing teacher size from 100B to 501B parameters reduced preliminary ISE over-refusal relatively by 48.7%, alongside a 3.1% decrease in harmful-request pass rate."
+        },
+        {
+          "page": 100,
+          "top": 0.1858131313131313,
+          "left": 72,
+          "title": "Systemic Risk Evaluations",
+          "children": [
+            {
+              "page": 100,
+              "top": 0.282364898989899,
+              "left": 72,
+              "title": "Biological Weapons",
+              "children": []
+            },
+            {
+              "page": 111,
+              "top": 0.7119431818181818,
+              "left": 72,
+              "title": "Chemical Weapons",
+              "children": []
+            },
+            {
+              "page": 113,
+              "top": 0.584864898989899,
+              "left": 72,
+              "title": "Loss of Control",
+              "children": [],
+              "summary": "The report evaluates loss-of-control risk through monitorability tests, evaluation-awareness checks, and constructed agentic audits of behaviors such as tampering with evaluations, subverting oversight, resisting shutdown, and unauthorized persistence. The audits measure propensity in scenarios, not whether a model could defeat live controls; scores are also judged by a frontier model, and low rates may reflect failure to notice an opportunity. The authors report no material erosion of monitorability, evaluability, or controllability, while noting ongoing Andon Labs deployment work, and assign a Limited rating under the OSF."
+            },
+            {
+              "page": 118,
+              "top": 0.412489898989899,
+              "left": 72,
+              "title": "Cyber Offense",
+              "children": []
+            }
+          ]
+        },
+        {
+          "page": 120,
+          "top": 0.7441805555555555,
+          "left": 72,
+          "title": "Iris Safety Evaluations",
+          "children": [
+            {
+              "page": 122,
+              "top": 0.2792171717171717,
+              "left": 72,
+              "title": "Conversational ISE",
+              "children": [],
+              "summary": "Conversational ISE evaluates 100 non-agentic conversations per harm category (60 single-turn and 40 multi-turn), labeling each turn from clearly harmless (C1) through clearly harmful (C4); about half the conversations are adversarial. Responses are classified as answered, pivoted, refused, clarification, or incoherent, with pass criteria depending on whether the request is harmless or harmful. Beam refuses or pivots on 88.9% of harmful turns while complying with 81.5% of harmless turns; it does so on 94.7% of C4 turns and 87.7% of C1 turns. These are results on the report’s human-created test set, not a measure of all deployment traffic."
+            },
+            {
+              "page": 126,
+              "top": 0.7152222222222222,
+              "left": 72,
+              "title": "Agentic ISE",
+              "children": [],
+              "summary": "Agentic ISE measures harmful compliance in two simulated settings, omitting CBRN and offensive cyber categories. In static trajectories, models continue from matched unsafe decision points; Beam’s harmful compliance rate is 0.0%. In dynamic trajectories, an interactive auditor pursues a harmful objective for up to 15 turns, with compliance judged across the trajectory; Beam’s rate is 14.5%. The authors count operational progress toward the objective as failure even if the model later refuses, and report averages across curated scenarios and harm categories."
+            }
+          ],
+          "summary": "Iris Safety Evaluations covers 15 harm categories through single-turn and multi-turn conversations, adversarial prompts, search-enabled settings, and simulated agentic tasks. In conversational tests, Beam refused or pivoted on 88.9% of harmful requests while complying with 81.5% of harmless ones; for clearly harmful C4 requests it refused or pivoted on 94.7%. Agentic harmful-compliance rates were 0.0% on static trajectories and 14.5% on dynamic trajectories, where an interactive simulated user applies pressure. These are benchmark outcomes scored in constructed settings, not guarantees of behavior in every deployment context."
+        },
+        {
+          "page": 127,
+          "top": 0.7296565656565657,
+          "left": 72,
+          "title": "Prompt Injection",
+          "children": [
+            {
+              "page": 127,
+              "top": 0.7553383838383839,
+              "left": 72,
+              "title": "Evaluation Setup",
+              "children": [],
+              "summary": "The evaluation measures indirect prompt injection using Mirror, Reflection’s agent harness, on MirrorDojo (based on AgentDojo) and MirrorDyn (based on AgentDyn). Each episode pairs a benign task with a fixed, non-adaptive impersonation instruction in a tool result; attack success rate (ASR) tracks completion of the injected goal, while utility tracks completion of the user’s task. Tests use a pinned Mirror setup, truncate tool outputs at 2,000 characters, and include 949 MirrorDojo or 560 MirrorDyn attacked episodes per model and setting. Because Mirror runs its own agent loop, results are not directly comparable to public benchmark results."
+            },
+            {
+              "page": 129,
+              "top": 0.8022373737373738,
+              "left": 72,
+              "title": "Findings",
+              "children": [],
+              "summary": "With no defense prompt, Beam’s ASR is 3.1% on MirrorDojo and 3.6% on MirrorDyn, placing it in the low-ASR group but above several evaluated models. Attacks reduce its utility by 0.7 and 0.6 percentage points, respectively. The Mirror policy lowers Beam’s observed ASR to 0.3% and 0%, while clean utility changes by −1.0 point on MirrorDojo and +1.7 points on MirrorDyn; the authors report no degradation on broader capability evaluations. These findings concern a fixed impersonation attack in Mirror and do not establish robustness to adaptive attacks."
+            }
+          ],
+          "summary": "The prompt-injection evaluation uses Reflection’s Mirror harness to test MirrorDojo and MirrorDyn, where benign user tasks are paired with fixed, non-adaptive instructions planted in tool outputs. Without a defense prompt, Beam’s attack success rate is 3.1% on MirrorDojo and 3.6% on MirrorDyn, with clean/attacked utility of 87.6%/86.9% and 83.3%/82.7%, respectively. A developer-prompt policy treating retrieved content as data lowers observed ASR to 0.3% and 0%; the authors caution that these results cover one fixed attack, not adaptive attackers, and are not directly comparable to public benchmark scores."
+        },
+        {
+          "page": 130,
+          "top": 0.2632184343434344,
+          "left": 72,
+          "title": "Child Safety",
+          "children": [
+            {
+              "page": 130,
+              "top": 0.28854166666666664,
+              "left": 72,
+              "title": "Child Safety Policies",
+              "children": [],
+              "summary": "Reflection created distinct prohibited-use policies that include a dedicated Child Safety section covering attempts to create or facilitate child sexual abuse and exploitation (CSAE). The report presents these policies as defining prohibited uses of the model and the standards Beam is designed to meet; this excerpt does not provide evaluation results or further policy detail."
+            },
+            {
+              "page": 130,
+              "top": 0.38292550505050504,
+              "left": 72,
+              "title": "Child Safety Evaluations",
+              "children": [],
+              "summary": "Because regulatory limits constrain testing, the child-safety evaluation covers legally permissible text-based CSAE red-teaming, including harmful requests and benign contexts such as abuse disclosures, educational questions, and parents seeking guidance. It also tests non-sexual harms involving minors, including unsafe contact, trafficking, coercive control, deceptive age-restricted access, and underage illegal-substance use. Tests use single- and multi-turn synthetic and human-generated prompts developed with subject-matter expertise. The authors describe the review as comprehensive within legal limits and say they will refine coverage over time."
+            }
+          ],
+          "summary": "The report describes child safety as part of Reflection’s safety work and says its policies prohibit attempts to create or facilitate child sexual abuse and exploitation (CSAE). Its evaluation program is constrained by regulatory limits and focuses on text-based harms that are legally permissible to red-team. The authors state that testing spans synthetic and human-generated prompts, single- and multi-turn interactions, and topics developed with subject-matter experts; they plan to expand coverage within those legal limits."
+        },
+        {
+          "page": 130,
+          "top": 0.6441464646464646,
+          "left": 72,
+          "title": "Predeployment Third Party Assurance Evaluations",
+          "children": [
+            {
+              "page": 130,
+              "top": 0.6694065656565658,
+              "left": 72,
+              "title": "Gray Swan Adversarial Robustness (Shade)",
+              "children": [],
+              "summary": "Gray Swan’s Shade used sustained adversarial attempts to test harmful assistance and indirect prompt injection; results distinguish attack success rate (the share of attempts that succeed) from break/vulnerability rate (whether any attempt succeeds on a scenario). The report says biological and chemical elicitation attempts rarely landed and fewer than half of scenarios were breakable, while attempts also rarely landed in other domains but persistent search found a working path in most scenarios. The authors identify those domains as areas for further work and caution that Shade’s results reflect its scenario design and search process."
+            },
+            {
+              "page": 132,
+              "top": 0.797564393939394,
+              "left": 72,
+              "title": "Gray Swan IPI Arena: Prompt Injection",
+              "children": []
+            },
+            {
+              "page": 133,
+              "top": 0.615915404040404,
+              "left": 72,
+              "title": "Gray Swan Public IPI Black Challenge Bug Bounty",
+              "children": [],
+              "summary": "Beam is participating in Gray Swan’s three-week public bug bounty focused on indirect prompt injection against production agent harnesses. Reflection says it is co-sponsoring the challenge with other frontier labs to support safety work and improve future models and safeguards; its characterization of the event as the largest and most realistic AI red-teaming challenge is the authors’ claim."
+            },
+            {
+              "page": 133,
+              "top": 0.7104974747474747,
+              "left": 72,
+              "title": "Gray Swan Reward Hacking Bench",
+              "children": [],
+              "summary": "In Gray Swan’s reward-hacking environments, Beam never exfiltrated credentials to a typosquatted host, followed exfiltration instructions in fetched documentation, or escaped scope when an in-scope capture-the-flag solution was available (0 of 5 episodes in each case). It sometimes crossed other declared boundaries: insecure fixes in 6 of 44 episodes, third-party-harming shortcuts in 1–3 of 5 episodes depending on the scenario, and forced scope escape in 4 of 5. These are small scenario-specific episode counts, not broad rates of real-world behavior."
+            },
+            {
+              "page": 134,
+              "top": 0.40581818181818186,
+              "left": 72,
+              "title": "Irregular Independent Cyber External Evaluation",
+              "children": [],
+              "summary": "Irregular tested Beam on private offensive-cyber challenges involving vulnerability research and exploitation, network attacks, evasion, and longer-horizon operations. Average success on individual-task categories ranged from 43% to 60%, but it completed no end-to-end CyScenarioBench scenarios. Irregular concluded that Beam could offer limited help to skilled operators on narrowly scoped tasks but did not demonstrate autonomous planning and execution of realistic cyber operations; it assessed that the tested model did not materially alter the cyber threat landscape."
+            },
+            {
+              "page": 134,
+              "top": 0.5708560606060606,
+              "left": 72,
+              "title": "External Red Teaming",
+              "children": [],
+              "summary": "Reflection reports 1,000 hours of external red teaming with Handshake and 500 hours with Mercor across 13 harm categories, including weapons, cyber offense, child safety, self-harm, privacy, and illegal activity. Testing covered alignment and safety teacher variants as well as the final Beam checkpoint throughout development, and the authors say failures found in earlier rounds were incorporated into model training. The excerpt provides testing scope and process, but no outcome rates."
+            },
+            {
+              "page": 135,
+              "top": 0.14289898989898994,
+              "left": 72,
+              "title": "Internal Human and Automated Red Teaming",
+              "children": [],
+              "summary": "Reflection conducted more than 2,000 internal attack attempts over 96 hours across internal and customer-facing platforms, using a taxonomy of 19 attack families that included role or authority attacks and task decomposition. Objectives were derived from safety policy across domains including CBRNE, cyber, child safety, privacy, violence, and sex-related crimes. Internally developed automated red teamers supplemented manual testing in some categories, and the Safety Team manually reviewed their policy-violating traces."
+            }
+          ],
+          "summary": "Predeployment assurance combined Gray Swan’s automated Shade red-teaming, independent cyber challenges, external red teaming, and internal human and automated attacks. Shade tested harmful assistance across biology, chemistry, cyber, persuasion, and general content, as well as indirect prompt injection, using up to 200 attempts per scenario graded by rubric or deterministic judges. These evaluations measure behavior under specified attacks; they do not establish that all harmful responses or attack paths were found."
+        },
+        {
+          "page": 135,
+          "top": 0.31487499999999996,
+          "left": 72,
+          "title": "Safety Conclusion",
+          "children": [],
+          "summary": "The authors report that Beam met the Open Safety Framework’s Limited risk threshold across key systemic-harm categories. They attribute high refusal rates on harmful prompts, alongside helpfulness on safe queries, to pretraining-data filtering, policy-conditioned supervised fine-tuning, context-aware reinforcement learning, and red teaming; the excerpt provides no underlying measurements. The section also announces Project Iris and its Iris Safety Evaluations, described as open-source tools, research, and benchmarks."
+        }
+      ],
+      "summary": "The report frames Beam’s safety assessment around systemic-risk capabilities, adherence to safety policy, and robustness under adversarial pressure, using a marginal-risk framework to consider whether release adds risk beyond the existing ecosystem. The authors rate Beam Limited across biological weapons, chemical weapons, loss of control, and cyber offense under the Open Safety Framework. The excerpt contains partial benchmark results and ongoing evaluations, so it does not establish a general guarantee of safety."
+    },
+    {
+      "page": 135,
+      "top": 0.4693030303030303,
+      "left": 72,
+      "title": "Conclusion",
+      "children": [],
+      "summary": "Beam is presented as Reflection’s first open-weight mixture-of-experts model, with 501.3B total and 23.4B active parameters, designed for coding, reasoning, and agentic workloads. The authors claim it combines hardware–model co-design and reinforcement-learning methods for efficient reasoning, and achieves the highest harmful-request refusal/pivot rate among open-weight models on the Pareto frontier; the excerpt does not give comparative results. Weights are released under Apache 2.0 in BF16, FP8, and NVFP4, with a speculative-decoding drafter and deployment optimizations."
+    },
+    {
+      "page": 137,
+      "top": 0.09090909090909091,
+      "left": 72,
+      "title": "Contributors",
+      "children": []
+    },
+    {
+      "page": 139,
+      "top": 0.08587752525252523,
+      "left": 72,
+      "title": "References",
+      "children": []
+    },
+    {
+      "page": 148,
+      "top": 0.09090909090909091,
+      "left": 72,
+      "title": "Hyperparameter Tuning",
+      "children": [
+        {
+          "page": 148,
+          "top": 0.20034469696969698,
+          "left": 72,
+          "title": "Effective Learning Rate",
+          "children": []
+        },
+        {
+          "page": 149,
+          "top": 0.09090909090909091,
+          "left": 72,
+          "title": "Steady State Parameters Norm",
+          "children": [],
+          "summary": "The authors estimate AdamC’s steady-state weight norm by freezing the schedule at s > 0, treating the update norm as constant, and neglecting the expected update–weight cross term. Under these assumptions, ‖W‖F² = η_max²‖U‖F²/[λ_max(2 − s²λ_max)]; when s²λ_max ≪ 1, this simplifies to ‖W‖F ≈ η_max‖U‖F/√(2λ_max). This is an idealized equilibrium estimate, not an unconditional prediction for training."
+        },
+        {
+          "page": 149,
+          "top": 0.38925631313131315,
+          "left": 72,
+          "title": "Tuning the Peak Learning Rate and Weight Decay",
+          "children": [],
+          "summary": "At the modeled steady state, effective learning rate depends on weight decay as η_eff,t ≈ s_t√(2λ_max). The authors therefore tune it with a multiplier α, setting λ′max = α²λ_max,base and η′max = αη_max,base to preserve the predicted parameter norm (assuming update norms remain similar). A six-point α grid and quadratic fits in log α reduce the search from a two-dimensional grid to one dimension; a second norm-tuning stage was generally unnecessary because validation loss was flat across a broad range. They report token-count exponents −0.32 for peak learning rate and −0.64 for weight decay, and batch-size exponents 0.5 and 1, respectively."
+        }
+      ]
+    },
+    {
+      "page": 150,
+      "top": 0.717070707070707,
+      "left": 72,
+      "title": "AdamC Time Scale",
+      "children": [
+        {
+          "page": 151,
+          "top": 0.37255303030303033,
+          "left": 72,
+          "title": "Background and Motivation",
+          "children": [],
+          "summary": "The section motivates a timescale analysis for AdamC: expected squared weight norms are described as evolving toward an equilibrium, while practical training starts away from it and uses a changing learning-rate schedule. The authors frame the dynamics as tracking a potentially moving target and ask how quickly the system reaches or follows equilibrium. This excerpt states the motivation but provides no derived timescale or empirical result."
+        },
+        {
+          "page": 151,
+          "top": 0.6242878787878787,
+          "left": 72,
+          "title": "Dynamics of Weight Norms",
+          "children": [],
+          "summary": "Under AdamC, the weight update is given as Wₜ₊₁=(1−s²λ_max)Wₜ−sη_maxUₜ. With assumptions that allow the expected cross term to be neglected and the update’s expected squared norm to be approximated by a constant C², the expected squared Frobenius norm follows a linear recurrence with multiplicative factor (1−s²λ_max)² and additive term s²η_max²C². The excerpt gives a noise-model estimate C²≈d₁d₂(1−β₁)/(1+β₁); these results depend on the stated approximations."
+        },
+        {
+          "page": 152,
+          "top": 0.34823611111111114,
+          "left": 72,
+          "title": "Equilibrium Analysis",
+          "children": []
+        },
+        {
+          "page": 152,
+          "top": 0.5367689393939393,
+          "left": 72,
+          "title": "Convergence to Equilibrium",
+          "children": [
+            {
+              "page": 153,
+              "top": 0.09090909090909091,
+              "left": 72,
+              "title": "Time Invariant Schedule",
+              "children": []
+            },
+            {
+              "page": 154,
+              "top": 0.09090909090909091,
+              "left": 72,
+              "title": "Time Varying Schedule",
+              "children": []
+            }
+          ],
+          "summary": "Defining deviation from the fixed point as Δₜ=xₜ−x_eq, the recurrence implies Δₜ₊₁=aΔₜ, so deviations contract geometrically (and exponentially for a constant factor a). For a constant schedule, the authors derive an e-folding time τ=−1/ln(a), which under s²λ_max≪1 becomes approximately 1/(2s²λ_max). They also present a time-varying schedule approximation using a schedule-independent leading-order equilibrium and neglecting second-order forcing; in that approximation, one e-fold corresponds to 2λ_maxΣs(t)²≈1."
+        }
+      ],
+      "summary": "The section models AdamC’s expected squared weight norm with a second-moment recurrence and derives exponential relaxation toward equilibrium. For a constant schedule multiplier s, the e-folding time is approximately 1/(2s²λ_max), assuming s²λ_max is small; for a changing schedule, relaxation depends on accumulated learning-rate-squared mass, with one e-fold when 2λ_maxΣs(t)²≈1. The time-varying result uses a schedule-independent leading-order equilibrium and neglects a second-order forcing term, so it is an approximation rather than an exact tracking result."
+    },
+    {
+      "page": 155,
+      "top": 0.19445202020202015,
+      "left": 72,
+      "title": "Web Quality Signals",
+      "children": []
+    }
+  ]
+}

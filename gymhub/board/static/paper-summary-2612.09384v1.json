@@ -1,0 +1,303 @@
+{
+  "version": "2612.09384v1",
+  "sha256": "420922928d0a09aa35e9a5069e7cb5e2858efba25a03aa1f0193cc1b8122836f",
+  "writer": "gpt-6-luna",
+  "reviewer": "gpt-6-luna",
+  "tree": [
+    {
+      "page": 1,
+      "top": 0.8181603535353534,
+      "left": 58.5,
+      "title": "Introduction",
+      "children": []
+    },
+    {
+      "page": 2,
+      "top": 0.49309848484848484,
+      "left": 317.25,
+      "title": "Related Work",
+      "children": [],
+      "summary": "Prior work includes synthetic code instruction data, teacher distillation, filtered self-training, verifiable-reward reinforcement learning, self-correction, and privileged-information methods. Semiconductor models have largely targeted Verilog generation or RTL-specific correction and verification; the authors distinguish SiliconCoder by covering software across the broader semiconductor workflow and using supervised fine-tuning after distillation, with ground-truth answers to select verified student responses and guide repairs. The excerpt describes relevant benchmark categories but gives no comparative benchmark results for this section."
+    },
+    {
+      "page": 3,
+      "top": 0.32793939393939386,
+      "left": 58.5,
+      "title": "Software Knowledge Trees",
+      "children": [
+        {
+          "page": 3,
+          "top": 0.5178522727272727,
+          "left": 58.5,
+          "title": "Workflow-to-Software Mapping",
+          "children": [],
+          "summary": "The workflow is divided into product and architecture; process and device; front-end design; verification and simulation; synthesis and physical design; and sign-off and tape-out. The authors map software packages to these stages and connect packages through their inputs and outputs, making coverage traceable by function. Collection focuses on 21 open-source chip-design and EDA packages, including CVA6 and SystemC for architecture, Amaranth and Verible for front-end work, Verilator and cocotb for verification, Yosys and OpenROAD for physical design, and KLayout and OpenSTA for sign-off."
+        },
+        {
+          "page": 3,
+          "top": 0.78877398989899,
+          "left": 58.5,
+          "title": "Per-Package Knowledge Trees",
+          "children": []
+        },
+        {
+          "page": 3,
+          "top": 0.2057651515151515,
+          "left": 317.25,
+          "title": "Corpus Collection and Filtering",
+          "children": []
+        }
+      ],
+      "summary": "The authors structure domain data around six semiconductor workflow stages and map each stage to its software, linking packages by inputs and outputs. They build a separate functional knowledge tree for each package, placing code, user-guide material, and development records together at its leaves so synthesized tasks retain implementation context and package-specific constraints. Their corpus spans 21 packages: 1,403 repository-category entries were examined and 1,115 contributed retained files; only high-quality, semantically complete HDL, EDA, and engineering-script code was used for synthesis."
+    },
+    {
+      "page": 3,
+      "top": 0.4479116161616161,
+      "left": 317.25,
+      "title": "Verifiable Task Synthesis and Data Iteration",
+      "children": [
+        {
+          "page": 3,
+          "top": 0.6302777777777778,
+          "left": 317.25,
+          "title": "Task Types and Sampling",
+          "children": []
+        },
+        {
+          "page": 4,
+          "top": 0.572935606060606,
+          "left": 58.5,
+          "title": "Self-Contained Questions and Ground-Truth Answers",
+          "children": [],
+          "summary": "Questions are generated from a planned target function and must state the inputs, interfaces, contracts, observable requirements, edit boundaries, and output format needed to solve the task without source code; the generator abstains if decisive evidence is missing. For each cross-node task, a candidate ground-truth implementation is checked against two or three source implementations, with at most two candidates; surviving question-answer pairs receive a further review for requirement coverage and source support, and enter the dataset only if at least one of up to three teacher solution attempts passes verification."
+        },
+        {
+          "page": 4,
+          "top": 0.6519204545454546,
+          "left": 317.25,
+          "title": "Capability-Driven Data Iteration",
+          "children": [],
+          "summary": "The authors use capability-driven iteration to find functions the current model solves inconsistently or not at all, then gather additional documentation, examples, and development records for those functions and synthesize tasks through the same verification pipeline. Tasks are split 85%/15% into training and validation by functional node, and the iteration runs for four rounds. The resulting dataset has 22,770 verified tasks: 19,354 training and 3,416 validation, covering 21 packages and all workflow stages; synthesis and physical design and verification contribute the most examples."
+        }
+      ],
+      "summary": "The data pipeline synthesizes tasks within package-specific functional trees, verifies question-answer pairs, and uses model failures on held-out validation tasks to target later collection and synthesis. Tasks include completion, debugging, module implementation, and larger cross-node implementations; questions are designed to be self-contained, while answers are checked against source-derived references or multiple implementations. The reported dataset has 22,770 verified tasks—19,354 for training and 3,416 for validation—covering all workflow stages, with the largest contributions from synthesis and physical design (5,805) and verification (5,482)."
+    },
+    {
+      "page": 5,
+      "top": 0.5490189393939394,
+      "left": 58.5,
+      "title": "Two-Stage Training",
+      "children": [
+        {
+          "page": 5,
+          "top": 0.7087411616161616,
+          "left": 58.5,
+          "title": "Stage 1: Verified Teacher Distillation",
+          "children": [],
+          "summary": "For each reviewed question and ground-truth answer, the teacher generates a reasoning trace and answer without seeing either the source code or ground truth. A verifier checks up to three attempts against the ground truth and rejects consequential reasoning errors that remain uncorrected, even when the final answer is correct; tasks with no passing attempt are excluded. The first passing demonstration for each training task forms the distillation set, used to fine-tune the student by token-level negative log-likelihood over assistant tokens only."
+        },
+        {
+          "page": 5,
+          "top": 0.3786363636363636,
+          "left": 317.25,
+          "title": "Stage 2: Self-Selection and Ground-Truth-Guided Repair",
+          "children": [],
+          "summary": "Stage 2 samples each task three times from the Stage-1 student and uses verified pass rate to assign easy (3/3), medium (2/3), hard (1/3), or unsolved (0/3) status. For solvable tasks it retains a verified student response; for unsolved tasks, the student diagnoses a failed attempt using the ground truth, then continues without access to it, and the verifier selects the shortest passing repair. Repair training supervises only the reflection, continuation, and answer. Sampling shifts from an easy-heavy curriculum toward harder tiers; the reported target easy:medium:hard:repaired ratio moves from 90:6:3:1 to 55:24:15:6."
+        }
+      ],
+      "summary": "Training has two stages: verified teacher distillation followed by student-directed self-selection and ground-truth-guided repair. In Stage 1, the teacher sees only each question, and up to three reasoning-and-answer attempts are checked against the ground truth; consequential uncorrected reasoning errors disqualify an attempt even if its final answer is right. In Stage 2, the student’s three-sample pass rate defines easy, medium, hard, and unsolved tasks; verified student responses are retained for solvable tasks, while unsolved tasks receive repairs and examples are sampled with a curriculum that shifts toward harder tiers."
+    },
+    {
+      "page": 6,
+      "top": 0.5244633838383839,
+      "left": 317.25,
+      "title": "Experiments",
+      "children": [
+        {
+          "page": 6,
+          "top": 0.5611060606060606,
+          "left": 317.25,
+          "title": "Setup",
+          "children": [],
+          "summary": "Evaluation covers ten benchmarks spanning RTL design and completion, HDLs and netlists, and specialized design tasks; scores are pass@1 percentages and the overall score is their unweighted mean. Both training stages fully fine-tune Qwen3.8-27B’s language-model parameters while freezing its vision tower and alignment layers. Stage 1 uses 19,354 demonstrations for five epochs; Stage 2 assesses 4,688 tasks and trains on 9,953 curriculum samples. Training uses a global batch of 128 packed sequences, 32,768-token packing, and 16 H200 GPUs."
+        },
+        {
+          "page": 7,
+          "top": 0.7386502525252525,
+          "left": 317.25,
+          "title": "Main Results",
+          "children": [],
+          "summary": "On the ten benchmark average, SiliconCoder improves from its base model’s 52.47% to 70.93%, a gain of 18.46 points. The authors report that this is 0.04 points below the 2.8T-parameter teacher Kimi K3, placing SiliconCoder third overall and second among open-weight models; it also exceeds Gemini 3.0 Flash and Claude Sonnet 5.0 on the reported average. Gains are especially large on HDL and netlist tasks and specialized tasks, while SiliconCoder trails Kimi K3 on five individual benchmarks, most notably ChipBench."
+        },
+        {
+          "page": 8,
+          "top": 0.5872601010101011,
+          "left": 58.5,
+          "title": "Ablation Studies",
+          "children": [],
+          "summary": "The ablations report that four capability-driven data-iteration rounds expanded training data from 12,348 to 19,354 tasks and raised the average benchmark score from 52.47% to 67.81%; Stage 2 reached 70.93%. Removing synthesis components reduced mean scores, with uniform node sampling costing the most (9.04 points), while single-node tasks scored lower on nine of ten benchmarks. Continuing training without new supervision did not help, but self-selection and repair improved results; combined, they gained 3.12 points over Stage 1 on eight benchmarks. These results support the authors’ claim that the synthesis components and complementary Stage 2 data sources matter."
+        },
+        {
+          "page": 8,
+          "top": 0.7985883838383838,
+          "left": 317.25,
+          "title": "Reasoning Efficiency",
+          "children": [],
+          "summary": "On the ten benchmarks, SiliconCoder averaged 8,432 output tokens per problem, including reasoning, versus 13,423 for its base model—a 37.2% reduction—while scoring higher on every benchmark. Token savings varied substantially: they reached 56.3% on PyHDL-Eval, where the score rose 46.13 points, and were 34.9% on Rule2DRC, where the score rose 44.80 points, but only 4.2% on NetlistBench. The comparison reports an association between fewer generated tokens and improved scores, not a causal explanation."
+        },
+        {
+          "page": 9,
+          "top": 0.34228409090909095,
+          "left": 58.5,
+          "title": "Limitations",
+          "children": [],
+          "summary": "The study trains only a single 27B model, so applying the recipe to other model sizes or base models remains untested, despite the authors’ view that neither the data flywheel nor pipeline is architecture-specific. Both training stages use supervised fine-tuning only. Since synthesized tasks are automatically verifiable, the authors identify reinforcement learning with verifiable rewards on top of Stage 2 as a possible extension, not a demonstrated improvement."
+        }
+      ],
+      "summary": "The experiments evaluate ten semiconductor coding benchmarks using pass@1 accuracy and an unweighted mean, comparing proprietary and open-weight models; the excerpt reports SiliconCoder’s mean as 70.93% and the base model’s as 52.47%. Ablations show the full task-synthesis pipeline scores 65.18% on average versus 56.14–60.58% for variants, while the full two-stage model reaches 70.93% versus 67.36–68.97% for the listed alternatives. The authors limit their study to one 27B base model and supervised fine-tuning, leaving other model sizes and reinforcement learning for future work."
+    },
+    {
+      "page": 9,
+      "top": 0.4915542929292929,
+      "left": 58.5,
+      "title": "Conclusion",
+      "children": [],
+      "summary": "SiliconCoder is a 27B semiconductor-engineering code model trained with a knowledge-tree-driven data flywheel: model failures on held-out tasks guide task synthesis, followed by verified teacher distillation and training on the student’s verified responses and ground-truth-guided repairs. Across ten benchmarks, the authors report an 18.46-point average improvement over the base model with 37.2% fewer generated tokens, and performance on par with their 2.8T-parameter teacher. They propose extending the knowledge trees to more industrial software and agentic, multi-step design flows."
+    },
+    {
+      "page": 11,
+      "top": 0.2503888888888889,
+      "left": 58.5,
+      "title": "Benchmark Overlap Screening",
+      "children": []
+    },
+    {
+      "page": 11,
+      "top": 0.6968787878787879,
+      "left": 317.25,
+      "title": "Human Evaluation of Verifier-Accepted Data",
+      "children": [],
+      "summary": "Two semiconductor experts independently audited random samples of verifier-accepted data: 200 question–answer pairs and 100 teacher-generated final answers. They assessed QA clarity, answerability, and reference correctness, and teacher-answer correctness, relevance, and task compliance; a third expert adjudicated disagreements or uncertainty. Raw inter-annotator agreement was 95.5% for QA pairs and 98% for teacher answers. After adjudication, 194 QA pairs (97%) and 93 teacher answers (93%) passed, providing a spot check rather than a full audit of accepted data."
+    },
+    {
+      "page": 12,
+      "top": 0.5634482323232323,
+      "left": 58.5,
+      "title": "Benchmark Evaluation Settings",
+      "children": []
+    },
+    {
+      "page": 12,
+      "top": 0.09659090909090909,
+      "left": 317.25,
+      "title": "Case Studies of Task Planning",
+      "children": [
+        {
+          "page": 12,
+          "top": 0.3546388888888889,
+          "left": 317.25,
+          "title": "Debug: mixed-signedness width extension",
+          "children": [],
+          "summary": "The planned Yosys debug task targets SatGen::extendSignalWidth, where a mutation changes the condition for sign extension from requiring both binary operands to be signed to requiring either one. The stated correct behavior is to sign-extend only two signed operands unless forced-signed mode applies; with mixed signedness, both are zero-extended. Proposed checks inspect high-bit SAT constraints across signed/signed, unsigned/unsigned, both mixed orders, and forced-signed cases; the excerpt describes a plan, not reported test results."
+        },
+        {
+          "page": 13,
+          "top": 0.44656565656565655,
+          "left": 58.5,
+          "title": "Code completion: topological dependency construction",
+          "children": []
+        },
+        {
+          "page": 13,
+          "top": 0.5552361111111112,
+          "left": 317.25,
+          "title": "Module implementation: flip-flop control unmapping",
+          "children": [],
+          "summary": "The planned DffunmapPass::execute implementation parses options, respects module and cell selection, and transforms eligible clocked built-in flip-flops. Default mode unmaps clock enable and synchronous reset together; -ce-only and -srst-only select one control, while using both options must error before transformation. Verification is intended to check unchanged unselected cells, control priorities and reset values, option conflicts, and emitted transformed objects; the excerpt describes expected behavior, not measured results."
+        },
+        {
+          "page": 14,
+          "top": 0.4796098484848485,
+          "left": 58.5,
+          "title": "Full-function implementation: target-aware synthesis pipeline",
+          "children": []
+        }
+      ],
+      "summary": "The appendix presents four illustrative task plans showing how source evidence is used to define task boundaries, behavioral contracts, and acceptance checks; the excerpt details a Yosys mixed-signedness debugging task. A mutation changes the sign-extension condition from requiring both operands to be signed to requiring either, producing incorrect high bits for mixed-signedness inputs; planned checks cover both operand orders and forced-signed mode. The authors explicitly note that these examples do not establish inclusion in the final dataset, and the fourth case uses a subsequently prepared C++17 reference rather than a documented verifier-accepted answer."
+    },
+    {
+      "page": 15,
+      "top": 0.23736994949494944,
+      "left": 58.5,
+      "title": "Repository Planning Prompts",
+      "children": [
+        {
+          "page": 15,
+          "top": 0.40962121212121216,
+          "left": 58.5,
+          "title": "The prompt for debug planning",
+          "children": [],
+          "summary": "The debug-planning prompt requires selecting a substantive implementation and defining one to three reversible, local mutations that produce a supported behavioral defect while preserving syntax and public interfaces. It requires exact source intervals and original/replacement text in private ground truth, with observable failure criteria, while public task content must not reveal the defect or its location. Unsupported cases must be rejected rather than supplied with fabricated source details."
+        },
+        {
+          "page": 15,
+          "top": 0.20246969696969697,
+          "left": 317.25,
+          "title": "The prompt for code-completion planning",
+          "children": [],
+          "summary": "The code-completion prompt calls for one continuous, semantically complete hole, normally 8–40 lines, whose behavior is determined by retained context and has an approximately unique testable answer. The plan must preserve surrounding control flow and interfaces, define source-supported normal and boundary behavior, and give at least four observable checks covering core behavior, a branch, an error or boundary, and regression. Exact removed code belongs in private ground truth, not public hints."
+        },
+        {
+          "page": 16,
+          "top": 0.28947222222222213,
+          "left": 58.5,
+          "title": "The prompt for module-implementation planning",
+          "children": [],
+          "summary": "The module-implementation prompt requires a complete, visible natural implementation boundary with one cohesive responsibility, preserving its signature, data contracts, and calling protocol. Requirements and verification must match behavior supported by the saved implementation, including relevant branches and boundary cases, without inventing error or recovery guarantees or demanding fixes for limitations the reference retains. Private ground truth stores the complete original symbol and removal interval; the public task should describe behavior without revealing the answer."
+        },
+        {
+          "page": 16,
+          "top": 0.5467133838383839,
+          "left": 317.25,
+          "title": "The prompt for full-function-implementation planning",
+          "children": [],
+          "summary": "The planning prompt asks for a standalone, hard implementation task built by combining two or three code materials into one coherent end-to-end capability; materials are evidence, not source text to concatenate. A plan must define the functional contract, interfaces, state flow, errors and recovery, and at least three interacting constraints, with observable verification covering normal, boundary, recovery, interaction, and determinism cases. It requires a contribution from every material and rejects combinations that cannot support a unified capability chain."
+        }
+      ],
+      "summary": "This section lays out planning rules for four software-task categories: debugging, code completion, module implementation, and full-function implementation. Across them, plans must define a bounded task from visible evidence, preserve interfaces and source-supported behavior, and specify observable acceptance checks without inventing requirements or exposing private answers. The full-function guidance additionally calls for one coherent end-to-end outcome with interacting constraints, recovery and commit semantics, and deterministic repeated or concurrent behavior; the excerpt states methodology rather than evaluation findings."
+    },
+    {
+      "page": 17,
+      "top": 0.09659090909090909,
+      "left": 317.25,
+      "title": "Stage 2 Repair Prompts",
+      "children": [
+        {
+          "page": 17,
+          "top": 0.12589393939393936,
+          "left": 317.25,
+          "title": "The prompt for reflection",
+          "children": [],
+          "summary": "The reflection prompt requires a semantic check of the previous reasoning and answer against the original question, treating the candidate reference as fallible evidence rather than authority. It requests six string fields locating any supported error, its violated requirement and diagnosis, a static counterexample where justified, repair guidance, and a standalone first-person reflection; unsupported errors and invented execution claims are prohibited. Only reflection_text is used as continuation input, and the output must be a JSON object with exactly the specified keys."
+        },
+        {
+          "page": 18,
+          "top": 0.24398106060606053,
+          "left": 58.5,
+          "title": "The prompt for continuation",
+          "children": [],
+          "summary": "The continuation prompt appends the prior reasoning and self-check to an already-open reasoning prefix, but treats both as drafts and keeps the original user question as the sole source of requirements. Generation supplies the remaining reasoning, closes the reasoning block exactly once, and then produces the answer in the user’s requested format; it must not claim tool execution. The excerpt defines this concatenation and delimiter behavior, not a requirement to expose the continuation instructions in the final answer."
+        },
+        {
+          "page": 18,
+          "top": 0.7893762626262627,
+          "left": 58.5,
+          "title": "The prompt for final-answer verification",
+          "children": [],
+          "summary": "The verifier performs static review of behavior, interface and context, domain validity, edge cases, and output contract. Each aspect is classified as pass, reject, uncertain, or not applicable; rejection needs an established material violation, while uncertainty requires a concrete decisive unknown and cannot rest solely on missing execution. The functional verdict aggregates the first four aspects, whereas the overall candidate verdict includes output-contract compliance; reference-answer issues alone do not justify rejecting the candidate."
+        }
+      ],
+      "summary": "The excerpt specifies a three-part repair workflow: reflection identifies supported errors while preserving valid work, continuation resumes the existing reasoning using the original question as the sole requirements source, and a verifier statically assesses the final answer. Reflection output has six string fields, but only reflection_text is appended to the continuation. Verification distinguishes functional compliance across four aspects from the overall candidate verdict, which also includes output-contract compliance; lack of execution alone is not grounds for uncertainty."
+    }
+  ]
+}

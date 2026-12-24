@@ -1,0 +1,226 @@
+{
+  "version": "2612.21728v1",
+  "sha256": "d9c05d207ea5cdc8e191fcd29691f2f41148469e676c7945dd7ac66fad323e2a",
+  "writer": "gpt-6-luna",
+  "reviewer": "gpt-6-luna",
+  "tree": [
+    {
+      "page": 1,
+      "top": 0.5595353535353536,
+      "left": 72,
+      "title": "1 Introduction",
+      "children": [],
+      "summary": "AuxGeoWAM adds training-only supervision that denoises current and future 3D XYZ point maps, using visual-stream features to improve representations for action generation while leaving deployment inputs unchanged. The authors use simulator ground-truth depth to avoid errors in estimated geometry targets, and remove the geometry branch at inference. They report 99.25% success on LIBERO, 93.17% on RoboTwin 2.0, and 75.0% across four real-world tasks; these are experimental results, not evidence that geometry supervision will improve every setting."
+    },
+    {
+      "page": 3,
+      "top": 0.5331098484848485,
+      "left": 72,
+      "title": "2 Method",
+      "children": [
+        {
+          "page": 3,
+          "top": 0.5595606060606061,
+          "left": 72,
+          "title": "2.1 Problem Formulation and Overview",
+          "children": [],
+          "summary": "The policy is trained from robot demonstrations to map a task instruction and the backbone’s available observations, including RGB and robot state, to an action chunk. Demonstrated actions and subsequent RGB frames are training targets for the original video–action objective; future frames are not deployment observations. AuxGeoWAM adds denoising of current and future XYZ point maps during training, then removes that geometry branch at inference."
+        },
+        {
+          "page": 3,
+          "top": 0.4626300505050505,
+          "left": 317.25,
+          "title": "2.2 Geometry DiT: Point-Map Denoising",
+          "children": [],
+          "summary": "Geometry DiT predicts XYZ point maps directly, without a geometry autoencoder. Valid depth pixels are back-projected using camera intrinsics, then coordinates are centered and scaled per camera; geometry targets may come from fewer views than the policy’s RGB inputs. Training mixes each map G_i with Gaussian noise as G_τ,i = τG_i + (1−τ)ϵ_i, using one noise level across current and future blocks in an example, and minimizes flow-matching loss only on valid coordinates."
+        },
+        {
+          "page": 4,
+          "top": 0.4693358585858586,
+          "left": 72,
+          "title": "2.3 Asymmetric Cross-Branch Attention",
+          "children": []
+        },
+        {
+          "page": 4,
+          "top": 0.09090909090909091,
+          "left": 317.25,
+          "title": "2.4 Training Objective and Inference",
+          "children": []
+        }
+      ]
+    },
+    {
+      "page": 4,
+      "top": 0.3813156565656566,
+      "left": 317.25,
+      "title": "3 Experiments",
+      "children": [
+        {
+          "page": 4,
+          "top": 0.501084595959596,
+          "left": 317.25,
+          "title": "3.1 Experimental Setup",
+          "children": []
+        },
+        {
+          "page": 5,
+          "top": 0.5643232323232323,
+          "left": 72,
+          "title": "3.2 Simulation Benchmark Results",
+          "children": [],
+          "summary": "On LIBERO, AuxGeoWAM succeeds in 1,985 of 2,000 trials (99.25%), versus 98.50% for Fast-WAM-Joint; it matches that baseline on Spatial and improves on the other three suites, with the largest gain on LIBERO-Long (98.60% versus 96.80%). On RoboTwin 2.0, it reaches 93.80% on Clean and 92.54% on Random scenes, exceeding Fast-WAM-Joint by 2.96 and 2.22 percentage points. It ranks first in average success on both benchmarks among the compared methods."
+        },
+        {
+          "page": 5,
+          "top": 0.8153244949494949,
+          "left": 72,
+          "title": "3.3 Generalization in Simulation",
+          "children": [],
+          "summary": "Without adaptation, a 28,500-step LIBERO-trained AuxGeoWAM checkpoint averages 74.72% across seven LIBERO-Plus perturbation categories, 6.35 percentage points above retrained Fast-WAM-Joint and 3.24 above 4D-WAM. Its largest reported advantage over Fast-WAM-Joint is under sensor noise (+25.98 points); it also improves under changes to robot initial state, language, and lighting. In a separate Clean-only RoboTwin training experiment, AuxGeoWAM achieves 13.46% on unseen Random scenes and 87.82% on Clean, leading the compared methods in both conditions; these are results from 30,000-step policies, not the benchmark setup in the preceding section."
+        },
+        {
+          "page": 6,
+          "top": 0.7734015151515151,
+          "left": 317.25,
+          "title": "3.4 Real-World Manipulation Results",
+          "children": [],
+          "summary": "In real-world evaluation, three policies perform four pick-and-place tasks on an AGIBOT G1, with 20 trials per product and randomized object poses. Full-task success requires picking up and placing the correct product in a felt bag; AuxGeoWAM succeeds in 60 of 80 trials (75.0%), versus 50.0% for LingBot-VA and 52.5% for π0.5. It also has the highest mean cumulative score, 2.55 out of 3, and leads both baselines on each product. These are observed results under the stated trial setup."
+        },
+        {
+          "page": 7,
+          "top": 0.803590909090909,
+          "left": 72,
+          "title": "3.5 Real-World Robustness",
+          "children": []
+        },
+        {
+          "page": 7,
+          "top": 0.818195707070707,
+          "left": 317.25,
+          "title": "3.6 Ablation Study",
+          "children": [],
+          "summary": "In a ten-task RoboTwin 2.0 ablation trained for 7,000 steps, adding both wrist-camera inputs raises Fast-WAM’s Clean/Random mean success from 58.45% to 64.75%. Holding the three RGB inputs fixed, AuxGeoWAM reaches 70.25% with head-camera XYZ supervision and 73.20% when wrist-view targets are added, gains of 5.50 and 8.45 points over the three-view baseline; simulator depth is used only to form training targets. Adding wrist targets helps with XYZ supervision but lowers the VGGT-Ω fused-feature variant from 69.95% to 67.90%; the authors note teacher depth errors of 4.63–6.45 cm in wrist views even after scale alignment."
+        }
+      ],
+      "summary": "The experiments remove the geometry branch at test time and compare auxiliary XYZ supervision against backbone baselines. On LIBERO, AuxGeoWAM reports 99.25% success versus 98.50% for Fast-WAM-Joint; on RoboTwin 2.0 it reports 93.17% average success, with 93.80% Clean and 92.54% Random. The excerpt also reports 74.72% average on unadapted LIBERO-Plus and 75.0% success over 80 real-world trials, versus 50.0% for LingBot-VA and 52.5% for π0.5; these outcomes are benchmark-specific."
+    },
+    {
+      "page": 9,
+      "top": 0.09090909090909091,
+      "left": 72,
+      "title": "4 Related Work",
+      "children": [
+        {
+          "page": 9,
+          "top": 0.11250505050505055,
+          "left": 72,
+          "title": "4.1 World Action Models for Manipulation",
+          "children": [],
+          "summary": "This section reviews world action models that use video prediction either to form manipulation plans or to provide a training signal. It contrasts inverse-dynamics pipelines and predictive visual features with methods that jointly generate video and actions, including approaches trained on heterogeneous robot data or using different denoising schedules. Citing Fast-WAM as evidence that video co-training can help even when future video generation is skipped at deployment, the authors frame their question as whether auxiliary 3D-structure prediction can improve manipulation while holding the inference procedure fixed."
+        },
+        {
+          "page": 9,
+          "top": 0.5590555555555555,
+          "left": 72,
+          "title": "4.2 Geometry-Aware World Action Models",
+          "children": []
+        }
+      ],
+      "summary": "The related-work discussion situates world action models between video-based planning, predictive visual representations, and joint video–action generation. It distinguishes geometry used as an action-time observation from geometry used only to train representations, and reviews approaches based on depth maps, trajectory fields, relational features, or learned geometric teachers. The authors position AuxGeoWAM as using ground-truth-depth-derived XYZ targets to denoise current and future point maps during training; geometry tokens do not feed the video or action streams, and the auxiliary branch is removed at deployment."
+    },
+    {
+      "page": 9,
+      "top": 0.31502398989898994,
+      "left": 317.25,
+      "title": "5 Conclusion",
+      "children": []
+    },
+    {
+      "page": 10,
+      "top": 0.11250505050505055,
+      "left": 72,
+      "title": "References",
+      "children": []
+    },
+    {
+      "page": 12,
+      "top": 0.11965404040404036,
+      "left": 72,
+      "title": "Appendix",
+      "children": [
+        {
+          "page": 12,
+          "top": 0.28082575757575756,
+          "left": 72,
+          "title": "A Simulation Setup and Analysis",
+          "children": [
+            {
+              "page": 12,
+              "top": 0.3101553030303031,
+              "left": 72,
+              "title": "A.1 Training Details",
+              "children": []
+            },
+            {
+              "page": 12,
+              "top": 0.34197727272727274,
+              "left": 317.25,
+              "title": "A.2 Evaluation Details",
+              "children": [],
+              "summary": "For reported AuxGeoWAM results, the policy predicts 32-action chunks using 10 denoising steps; it executes all 32 actions before replanning on RoboTwin 2.0 and the first 10 on LIBERO. At evaluation, the auxiliary geometry branch and its dedicated projections are removed, preserving the backbone’s original inputs and inference procedure. The LIBERO-trained policy is also evaluated on LIBERO-Plus without adaptation, with success averaged equally across seven perturbation categories. In a separate generalization experiment, RoboTwin policies trained on Clean demonstrations are tested without adaptation in Clean and Random scenes, with 100 trials per task and condition."
+            },
+            {
+              "page": 13,
+              "top": 0.09090909090909091,
+              "left": 72,
+              "title": "A.3 Setup for the Ten-Task Ablation",
+              "children": [],
+              "summary": "To reduce computational cost, the authors selected ten RoboTwin 2.0 tasks where Fast-WAM had relatively low success. Six variants were trained on this subset for five epochs (7,000 steps), using global batch size 1,024 and cosine learning-rate decay from 10⁻⁴ to 10⁻⁶, then evaluated in Clean and Random conditions. These ablation runs are separate from the 30,000-step main experiments."
+            },
+            {
+              "page": 13,
+              "top": 0.5963699494949495,
+              "left": 72,
+              "title": "A.4 Analysis of VGGT-Ω Depth Errors",
+              "children": [],
+              "summary": "The authors compared VGGT-Ω depth predictions with simulator ground truth across all 50 RoboTwin 2.0 tasks, covering 27,500 trajectories and 145,213 three-frame windows at policy input resolutions. Even with a separate scale fitted to each frame, wrist depth had 4.63–6.45 cm mean absolute error across cameras and splits, and wrist AbsRel exceeded head AbsRel in both conditions. Sharing one scale across cameras and time raised Clean wrist AbsRel from 17.76% to 84.49% for the left view and from 21.50% to 77.13% for the right; the increase occurred on all Clean tasks. The authors interpret this as evidence of less accurate wrist predictions and inconsistent scale across views, an indirect indicator of how faithfully VGGT-Ω features encode geometry."
+            }
+          ],
+          "summary": "Simulation demonstrations lacked depth, so the authors replayed them to record RGB, depth, and camera calibration, then back-projected depth into camera-frame XYZ maps. Valid points were normalized per camera with fixed offline centroid and mean-distance statistics; invalid points were excluded from the geometry loss. The geometry branch predicts clean coordinates, with squared error weighted by the scheduler’s velocity-loss weight divided by (1−τ)². Main simulation runs used 30,000 training steps and did not initialize from a trained robot policy; the Geometry DiT was initialized from Wan2.2 Video DiT and then kept parameter-independent from the other branch. At evaluation, the auxiliary branch is removed. A separate VGGT-Ω diagnostic across 50 RoboTwin tasks found worse wrist than head depth estimates and severe wrist scale inconsistency: on Clean, all-view shared-scale AbsRel rose to 84.49% and 77.13% for left and right wrists, respectively. These measurements indicate errors in predicted depth, not a direct measurement of policy performance."
+        },
+        {
+          "page": 13,
+          "top": 0.6497512626262627,
+          "left": 317.25,
+          "title": "B Real-World Experimental Setup",
+          "children": [
+            {
+              "page": 13,
+              "top": 0.6765164141414141,
+              "left": 317.25,
+              "title": "B.1 Data Collection",
+              "children": [],
+              "summary": "Stage one contains 3,712 single-instruction episodes: 1,975 from Supermarket and 1,737 from PickPlace. Of the Supermarket episodes, 1,973 have complete head-camera depth and constitute the stage-two set, comprising 999 pickup and 974 placement segments; segment counts do not necessarily represent complete demonstrations. The data also cover varied objects, arms, and placement targets, while the four grocery evaluation products vary in shape, pose, and packaging."
+            },
+            {
+              "page": 15,
+              "top": 0.7575000000000001,
+              "left": 72,
+              "title": "B.2 Two-Stage Training and Deployment Inputs",
+              "children": []
+            },
+            {
+              "page": 16,
+              "top": 0.38994823232323234,
+              "left": 72,
+              "title": "B.3 Evaluation and Robustness Protocols",
+              "children": []
+            }
+          ],
+          "summary": "The real-world setup uses 3,712 single-instruction training episodes across Supermarket and PickPlace; the 1,973 Supermarket episodes with complete head-camera depth form the stage-two subset. Policies receive head- and wrist-camera RGB, while geometry targets are derived only from head-camera depth during training. Evaluation tests four grocery products in sequential right-arm pickup-and-placement trials into a felt bag, with randomized starting poses and separately tested tabletop height and texture perturbations."
+        }
+      ]
+    }
+  ]
+}

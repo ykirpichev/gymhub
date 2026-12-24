@@ -1,0 +1,156 @@
+{
+  "version": "2607.02770v2",
+  "sha256": "b20b25f18d76217d0c49c89f9ed1ffe3cf1912cd8ce710e1a325977653c7bfa6",
+  "writer": "gpt-6-luna",
+  "reviewer": "gpt-6-luna",
+  "tree": [
+    {
+      "page": 1,
+      "top": 0.3515114801221062,
+      "left": 62.362,
+      "title": "Introduction",
+      "children": []
+    },
+    {
+      "page": 1,
+      "top": 0.9018339688082766,
+      "left": 305.11,
+      "title": "Model Architecture",
+      "children": [
+        {
+          "page": 2,
+          "top": 0.40997636270771715,
+          "left": 305.11,
+          "title": "Vision modality",
+          "children": []
+        },
+        {
+          "page": 2,
+          "top": 0.6727897943911912,
+          "left": 305.11,
+          "title": "Audio modality",
+          "children": []
+        },
+        {
+          "page": 3,
+          "top": 0.14905866562139947,
+          "left": 62.362,
+          "title": "Encoder-free architecture",
+          "children": []
+        },
+        {
+          "page": 3,
+          "top": 0.7068833220491988,
+          "left": 62.362,
+          "title": "Pre-training",
+          "children": [],
+          "summary": "The authors describe pre-training on a large, diverse dataset spanning web documents, code, images, and audio; audio is included for E2B, E4B, and 12B. The data cutoff is January 2025, and the models use a 262,000-entry SentencePiece tokenizer with split digits, preserved whitespace, and byte-level encodings. The excerpt says filtering is used to decontaminate benchmarks and reduce unsafe utterances and recitation risk, but does not provide further details about data composition or training procedures."
+        },
+        {
+          "page": 3,
+          "top": 0.5152929717659077,
+          "left": 305.11,
+          "title": "Quantization-Aware Training",
+          "children": []
+        },
+        {
+          "page": 4,
+          "top": 0.6955207925025834,
+          "left": 62.362,
+          "title": "Multi-Token Prediction Drafter",
+          "children": [],
+          "summary": "For speculative decoding, Gemma 4 uses an autoregressive multi-token-prediction head that receives prior-step final-layer activations and token embeddings, then generates future tokens sequentially. Its four-layer Transformer cross-attends to the main model’s KV cache, avoiding a separate MTP prefill and allowing any draft length; dimensions are 256 for E2B/E4B and 1,024 for 26B-A4B/31B. For E2B and E4B, clustered top-k token selection reduces the final projection from d × 262,000 to d × 4,096, which the authors say preserves a similar acceptance rate."
+        },
+        {
+          "page": 4,
+          "top": 0.7010274501419426,
+          "left": 305.11,
+          "title": "Compute Infrastructure",
+          "children": []
+        }
+      ],
+      "summary": "Gemma 4 uses decoder-only Transformers with pre- and post-RMSNorm and QKNorm; the family includes dense models and a 26B-total, 3.8B-activated MoE, while E2B and E4B use per-layer embeddings. For long contexts, the models use local-to-global attention ratios of 4:1 for E2B and 5:1 otherwise, p-RoPE on global layers, and KV-cache sharing; the report says these choices reduce global KV-cache footprint by 37.5%. The excerpt also describes model parameter counts and training infrastructure, but does not give enough detail to summarize the full architecture."
+    },
+    {
+      "page": 5,
+      "top": 0.714354606896388,
+      "left": 62.362,
+      "title": "Instruction Tuning",
+      "children": []
+    },
+    {
+      "page": 5,
+      "top": 0.8672451270355985,
+      "left": 305.11,
+      "title": "Evaluation of final models",
+      "children": [
+        {
+          "page": 6,
+          "top": 0.44854909786314123,
+          "left": 62.362,
+          "title": "Human evaluation",
+          "children": []
+        },
+        {
+          "page": 6,
+          "top": 0.628283980092411,
+          "left": 62.362,
+          "title": "Static benchmarks",
+          "children": []
+        }
+      ]
+    },
+    {
+      "page": 6,
+      "top": 0.9018339688082766,
+      "left": 62.362,
+      "title": "Responsibility, Safety, Security",
+      "children": [
+        {
+          "page": 6,
+          "top": 0.5156706933209801,
+          "left": 305.11,
+          "title": "Governance & Assessment",
+          "children": []
+        },
+        {
+          "page": 6,
+          "top": 0.9018339688082766,
+          "left": 305.11,
+          "title": "Safety Policies and Train-Time Mitigations",
+          "children": [],
+          "summary": "The fine-tuned models are aligned with Google AI principles and safety policies intended to reduce generation of child sexual abuse or exploitation content, dangerous content, sexually explicit material, hate speech, and harassment. The authors report that input data was preprocessed and scrutinized, with training data filtered to remove certain personal information and other sensitive data. They also say post-training evaluations and train-time mitigations were used to align models with these policies."
+        },
+        {
+          "page": 7,
+          "top": 0.7461592369549466,
+          "left": 305.11,
+          "title": "Safety Evaluations",
+          "children": []
+        },
+        {
+          "page": 8,
+          "top": 0.5611469431873523,
+          "left": 62.362,
+          "title": "Ethical Considerations and Risk Mitigation",
+          "children": []
+        },
+        {
+          "page": 8,
+          "top": 0.47137987147964694,
+          "left": 305.11,
+          "title": "Our Approach to Responsible Open Models",
+          "children": [],
+          "summary": "The authors frame responsible deployment as a system-level task: risks depend on the application’s use case and environment, not just the model. They provide content-safety guidelines, mechanisms, and safeguards, and encourage developers to configure them to fit product policies. They say future mitigations will be proportionate to potential risks and that models will be shared only when they judge the benefits to significantly outweigh foreseeable risks."
+        }
+      ]
+    },
+    {
+      "page": 8,
+      "top": 0.7167563458409055,
+      "left": 305.11,
+      "title": "Discussion and Conclusion",
+      "children": []
+    }
+  ]
+}

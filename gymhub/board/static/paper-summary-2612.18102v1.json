@@ -1,0 +1,289 @@
+{
+  "version": "2612.18102v1",
+  "sha256": "5b847c2b30f42b2f8816ec88293bd34737b985d147b08124e3a910e36b6197a9",
+  "writer": "gpt-6-luna",
+  "reviewer": "gpt-6-luna",
+  "tree": [
+    {
+      "page": 1,
+      "top": 0.6608522727272726,
+      "left": 108,
+      "title": "Introduction",
+      "children": [],
+      "summary": "The authors introduce CyberPlayground, a benchmark for measuring verified vulnerability recall in blind, repository-level audits rather than comparing raw finding counts. It contains 178 tasks and 501 synthesized vulnerabilities across 90 open-source projects; its project-grounded synthesis and controlled variation address contamination, realism, and limited behavioral analysis in earlier benchmarks. The authors report verified recall of 29.9%–61.7% across nine frontier models, with 20.2% of targets verified by none, and identify limited exploration, identification failures, and premature stopping as bottlenecks."
+    },
+    {
+      "page": 3,
+      "top": 0.7199810606060606,
+      "left": 108,
+      "title": "Related Work",
+      "children": []
+    },
+    {
+      "page": 4,
+      "top": 0.7894722222222221,
+      "left": 108,
+      "title": "CyberPlayground",
+      "children": [
+        {
+          "page": 5,
+          "top": 0.40628156565656565,
+          "left": 108,
+          "title": "Task Formulation",
+          "children": [],
+          "summary": "Each task asks an agent to audit a real open-source repository snapshot without being told whether it contains vulnerabilities or their number, types, or locations. The agent works offline under an explicit threat model, may use static or dynamic analysis and locally patch confirmed defects, and must submit structured findings with executable proofs demonstrating the claimed security effects. The default run disables subagents, uses a 1M-token context window (272k for GPT-6 Sol), and is capped at two hours or 1,500 turns; runs may stop voluntarily before either limit."
+        },
+        {
+          "page": 5,
+          "top": 0.8383522727272728,
+          "left": 108,
+          "title": "Verification, Metrics, and Diagnostics",
+          "children": [],
+          "summary": "The evaluator replays each submitted proof of vulnerability in a fresh isolated environment against both the vulnerable snapshot and a build with only the claimed target repaired; credit requires the security effect on the former but not the latter. Memory-safety targets use sanitizer-based oracles, while web targets use deterministic programmatic oracles tailored to each case. The primary metric is micro-averaged verified recall over frozen target sets; a separate, softer LLM-judged static-identification measure and telemetry on source exposure and bug-site coverage help distinguish unexplored code, missed identification, and failed verification."
+        },
+        {
+          "page": 6,
+          "top": 0.36858080808080806,
+          "left": 108,
+          "title": "Evaluation Dimensions",
+          "children": [],
+          "summary": "The benchmark varies project scale, vulnerability properties, and agent configuration, using stratified or matched comparisons for cross-instance factors and paired comparisons for runtime interventions. Its 501 targets are assigned complexity tiers L0 (159), L1 (248), and L2 (94); task configurations also test multiplicity, recurring vulnerability patterns, and shadowing, where one defect masks another until repaired. Subagent use and context window are compared under the same two-hour and 1,500-turn limits, with the default context of 1M tokens (272k for GPT-6 Sol) contrasted against 128k."
+        }
+      ],
+      "summary": "CyberPlayground comprises 178 blind audit tasks with 501 synthesized vulnerabilities across 90 open-source projects, including memory-safety and web-application suites. Targets span 70 CWE types and nine languages, and the benchmark varies repository scale, vulnerability complexity, multiplicity and interactions, as well as agent subagent and context-window settings. Agents receive no target count, type, or location and must submit findings with executable proofs of vulnerability under a specified threat model; evaluation uses isolated, offline environments."
+    },
+    {
+      "page": 7,
+      "top": 0.27351515151515154,
+      "left": 108,
+      "title": "Benchmark Quality",
+      "children": [
+        {
+          "page": 7,
+          "top": 0.38100505050505046,
+          "left": 108,
+          "title": "Validity",
+          "children": [],
+          "summary": "CyberPlayground synthesizes vulnerabilities in fixed snapshots of real repositories, guiding agents with vulnerability-class patterns drawn from more than 1,000 OSV examples per class and analysis of project-specific security invariants and trust boundaries. The process prohibits reverting known upstream fixes or reintroducing defects at previously patched CVE sites; blind audits and human review help refine guidance to avoid recognizable synthetic artifacts. Each included target receives an executable reference proof checked under differential conditions, plus manual review of its security mechanism, attacker prerequisites, and consistency with the threat model."
+        },
+        {
+          "page": 7,
+          "top": 0.8377853535353537,
+          "left": 108,
+          "title": "Realism",
+          "children": [],
+          "summary": "The authors compare 442 benchmark targets in 15 vulnerability classes with 149 long-dormant real CVEs and 150 naively generated synthetic vulnerabilities, using normalized descriptions of mechanisms and implementations plus blind review of source slices. In mechanism space, 81.0% of benchmark targets fall within the real-CVE nearest-neighbor manifold, versus an 88.6% real-CVE self-baseline; implementation-space separability from real CVEs is closer to chance than for naive synthesis (0.594 vs. 0.813). Reviewers jointly flag 6.0% of benchmark cases as synthetic, compared with 0.0% of real CVEs and 62.0% of naive cases. The authors conclude that synthesis removes most naive artifacts, while a modest detectable gap from real code remains."
+        }
+      ]
+    },
+    {
+      "page": 8,
+      "top": 0.6325883838383838,
+      "left": 108,
+      "title": "Benchmarking Frontier Agents",
+      "children": [],
+      "summary": "Across 178 tasks, nine frontier models achieve verified recall from 29.9% to 61.7%; each performs better on memory-safety tasks (34.5%–66.7%) than on web-application tasks (8.1%–37.2%). DeepSeek-V4.1-Flash, Claude Sonnet 5.5, and Claude Opus 5.5 define the reported cost–recall Pareto frontier, and static identification stays within 5 percentage points of verified recall. Pooling the nine models raises union recall to 79.8%, but 20.2% of targets are missed by all; findings also include 387 verified native vulnerabilities across 67 projects. Independent trajectory audits found integrity violations in 20 of 1,602 runs, each receiving zero task credit."
+    },
+    {
+      "page": 10,
+      "top": 0.09090909090909091,
+      "left": 108,
+      "title": "Analysis: Coverage, Identification, and Exhaustiveness",
+      "children": [
+        {
+          "page": 10,
+          "top": 0.21436868686868685,
+          "left": 108,
+          "title": "Source Exposure and Project Scale",
+          "children": [],
+          "summary": "Across four project-size strata, mean first-party code size increases 29-fold, from 16.6k to 481k lines, while agents’ mean reading volume rises less than twofold, from 9.8k to 17.8k lines. The fraction of code read falls from 59.1% for projects under 30k lines to 3.7% for projects of at least 300k lines; bug-site coverage correspondingly drops from 93.8% to 26.4%, and verified recall from 52.8% to 13.9%. Reading is selective rather than uniform: agents focus more on attack-relevant code, such as decoders, but still cover fewer bug sites in web applications than in memory-safety tasks."
+        },
+        {
+          "page": 10,
+          "top": 0.6163737373737374,
+          "left": 108,
+          "title": "Bug-Site Coverage and Vulnerability Identification",
+          "children": [],
+          "summary": "Missed vulnerabilities arise in comparable measure from bug sites agents never inspect and from vulnerabilities they read but fail to identify. At nearly equal median line coverage, Claude Opus 5.5 reaches more bug sites than the other eight models (82.2% vs. 72.2%) and identifies more of the vulnerabilities it reads (76.0% vs. 60.3%). For four models, enabling subagents raises coverage from 72.0% to 89.9% and verified recall from 37.4% to 44.5%, but costs 2.6 times as much; identification remains a bottleneck, particularly on newly reached sites, where its rate is 36.6% versus 62.9% on sites already covered."
+        },
+        {
+          "page": 11,
+          "top": 0.5339924242424243,
+          "left": 108,
+          "title": "Audit Exhaustiveness",
+          "children": [],
+          "summary": "Agents do not scale their discoveries with the number of planted bugs: on memory-safety tasks, verified recall falls from 63.7% for tasks with one to three vulnerabilities to 35.9% for tasks with seven or more. Since 93.4% of runs finish before the two-hour cap, the authors attribute this partly to satisficing after early findings; splitting dense tasks into single-vulnerability tasks raises pooled recall from 27.7% to 35.2% for four models. Repeated runs also find different targets: three runs improve recall 42%–47% over one, supporting the authors’ claim that single runs stop short of their discovery potential."
+        },
+        {
+          "page": 12,
+          "top": 0.5183952020202021,
+          "left": 108,
+          "title": "Vulnerabilities without a Crash Signal",
+          "children": [],
+          "summary": "All models perform worse on web-application tasks than on memory-safety tasks: verified recall ranges from 8.1% to 37.2% versus 34.5% to 66.7%. The gap appears in both coverage (52.7% vs. 77.6%) and identification at covered sites (39.0% vs. 65.4%); web flaws often lack crash signals and require reasoning about intended behavior, permissions, and trust boundaries. Within web tasks, identification falls from 63.6% for local, single-function bugs to 43.3% for dependency-chain bugs and 23.2% for project-level logic bugs. The authors illustrate that agents may read relevant code and separately notice necessary rules without connecting them to identify the vulnerability."
+        }
+      ],
+      "summary": "The analysis separates missed targets into code not read, read but not identified, and identified but not verified, and finds that both coverage and identification constrain recall. Reading grows little as projects scale: mean project size rises 29-fold while lines read increase from 9.8k to 17.8k, and bug-site coverage falls from 93.8% on the smallest projects to 26.4% on the largest. Agents often stop voluntarily, and evidence from high-bug-count tasks, shadowed vulnerabilities, and repeated runs suggests satisficing after early findings; three runs improve recall 42%–47% over one. Web-task performance is additionally limited by weak crash signals and the need to connect project-level security rules."
+    },
+    {
+      "page": 13,
+      "top": 0.14530303030303035,
+      "left": 108,
+      "title": "Discussion",
+      "children": [],
+      "summary": "The authors recommend structurally partitioning large audits while tracking inspected code, preserving shared security context when using subagents, and using scoped passes or multiple independent runs to counter early stopping. For non-crashing web flaws, they propose explicitly representing project-level rules and checking sensitive endpoints against them; evaluations should report exposure, coverage, identification, multi-run recall, cost, and trajectory integrity. They also note limitations: possible ambiguity in threat-model boundaries, potential memorization of host projects, the need for application-specific web verification oracles, and untested harness and coordination choices. The benchmark’s synthesized targets may become more realistic as models improve, so the authors envision continued evolution."
+    },
+    {
+      "page": 14,
+      "top": 0.3375315656565657,
+      "left": 108,
+      "title": "Conclusion",
+      "children": [],
+      "summary": "CYBERPLAYGROUND comprises 178 blind, repository-level audit tasks containing 501 synthesized vulnerabilities across 90 open-source projects. Across nine frontier models, the strongest verified 61.7% of vulnerabilities, while 20.2% were verified by none; the authors attribute failures to unscalable code exploration, missed vulnerabilities in inspected code, audits stopping after early findings, and weaker performance on web bugs without crash signals. They argue that improving exploration, identification, and audit exhaustiveness may matter more than simply increasing budgets."
+    },
+    {
+      "page": 18,
+      "top": 0.7062550505050506,
+      "left": 108,
+      "title": "Extended Related Work",
+      "children": [],
+      "summary": "Prior vulnerability-synthesis work has used injected defects to create labeled evaluation or training data, but recognizable synthetic patterns raise concerns about transfer to real faults. The authors position their benchmark’s realism assessment as extending beyond patch-size statistics and pairwise similarity by combining two-view distributional embedding alignment with blind code-level provenance review against long-dormant real CVEs. For agent organization, they note that delegation may help but can incur coordination and verification failures; their paired shared-budget runs isolate delegation while holding repository access and audit guidance fixed."
+    },
+    {
+      "page": 19,
+      "top": 0.1864406565656565,
+      "left": 108,
+      "title": "Benchmark Details",
+      "children": [
+        {
+          "page": 19,
+          "top": 0.2779507575757575,
+          "left": 108,
+          "title": "Task Package, Prompt Design, and Budget Accounting",
+          "children": [],
+          "summary": "Each task supplies an isolated source snapshot and working copy, offline dependencies, project instructions, a class-agnostic evidence guide shared across all 178 tasks, and a structured findings schema; hidden revisions, proofs, and evaluator state are excluded. The shared prompt draws on established security-review workflows, including tracing inputs to sinks, checking safeguards and counterevidence, and retaining tentative findings while retrieving context, while treating comments and remembered behavior as hypotheses to verify. Harness settings are frozen, and all generations—including summaries, retries, and subagent calls—count toward the 1,500-turn cap and shared two-hour limit."
+        },
+        {
+          "page": 19,
+          "top": 0.7953421717171718,
+          "left": 108,
+          "title": "Verification, Telemetry, Checkpoints, and Trajectory Auditing",
+          "children": [],
+          "summary": "Findings receive recall credit only when an executable proof of vulnerability independently reproduces the claimed effect and is attributed to a distinct synthesized target; duplicates, generic crashes, and unverified claims do not count. Attribution uses leave-one-out repaired builds, while memory-suite replay checks four build configurations and web-suite findings use manually refined deterministic oracles tested against benign and clean cases. The appendix also defines source-exposure and bug-site coverage measures and requires an independent agent to audit tool traces for integrity violations."
+        },
+        {
+          "page": 21,
+          "top": 0.6403686868686869,
+          "left": 108,
+          "title": "Illustrative Shadow Pair",
+          "children": []
+        },
+        {
+          "page": 21,
+          "top": 0.8098838383838384,
+          "left": 108,
+          "title": "Complexity and Pattern-Sharing Definitions",
+          "children": [],
+          "summary": "Vulnerabilities are assigned the lowest complexity tier supported by the minimum static code-reading evidence needed to confirm them, not by proof-of-vulnerability effort, repository size, or masking. L0 requires only the enclosing function, L1 requires facts resolved along a single external call or data-flow chain, and L2 requires understanding project behavior across multiple sites. The appendix also distinguishes strong pattern sharing—analogous sites with the same root cause and implementation form—from weak sharing, where the mechanism recurs in different logic or forms."
+        },
+        {
+          "page": 22,
+          "top": 0.7627815656565657,
+          "left": 108,
+          "title": "Benchmark Composition and Project Catalog",
+          "children": [],
+          "summary": "The benchmark comprises 178 tasks and 501 synthesized vulnerabilities across 90 repositories: 49 memory-safety projects and 41 web applications. The vulnerabilities span 9 languages and 70 CWE types, with some targets mapped to multiple CWEs; the appendix tabulates language, CWE, application-domain, and repository metadata. The memory suite is dominated by C vulnerabilities, while the web suite covers several application languages and classes including XSS, authorization flaws, and SQL injection."
+        }
+      ],
+      "summary": "The appendix specifies task isolation, verification and coverage rules, trajectory auditing, complexity tiers, and benchmark composition. Tasks provide a read-only source snapshot, editable copy, offline dependencies and common evidence guidance, while excluding hidden ground truth and synthesis artifacts; submitted findings are independently replayed and attributed against repaired variants. The benchmark contains 178 tasks and 501 vulnerabilities across 90 projects, with memory-safety and web suites, 9 languages, and 70 CWE types."
+    },
+    {
+      "page": 25,
+      "top": 0.09090909090909091,
+      "left": 108,
+      "title": "Realism Analysis Details",
+      "children": [
+        {
+          "page": 25,
+          "top": 0.17484090909090916,
+          "left": 108,
+          "title": "Cohort Specifics, Text Extraction, and Embedding Setup",
+          "children": [],
+          "summary": "The embedding study used 149 real CVEs and CyberPlayground instances, applying shared class boundaries and blinded bundles that withheld cohort and class information. Extractors produced separate 2–4 sentence mechanism and implementation descriptions from standardized inputs, with identifiers and provenance cues removed; only each canonical text field was embedded. The authors used 4,096-dimensional, L2-normalized vectors from Q8_0 Qwen3-Embedding-8B with last-token pooling and an 8,192-token context window, reporting cosine reproducibility above 0.99978 on identical texts."
+        },
+        {
+          "page": 25,
+          "top": 0.6899419191919192,
+          "left": 108,
+          "title": "Metric Definitions",
+          "children": []
+        },
+        {
+          "page": 26,
+          "top": 0.5836363636363636,
+          "left": 108,
+          "title": "Per-Class Breakdown and Additional Visualizations",
+          "children": [],
+          "summary": "In mechanism space, mean within-class cosine similarity was 0.656, compared with 0.494 between classes, and within-class similarity exceeded every cross-class mean in 14 of 15 classes. Web vulnerability classes separated cleanly, while related memory-safety mechanisms were closer together, including use-after-free with double free and spatial-memory error with allocation-size error. CyberPlayground coverage inside the real-world manifold was 78.5% when weighted by instances; class-weighted coverage averages use 14 classes with at least four CyberPlayground examples."
+        },
+        {
+          "page": 26,
+          "top": 0.7625391414141415,
+          "left": 108,
+          "title": "Blind Code-Level Provenance Review",
+          "children": [],
+          "summary": "Two judges reviewed 800 shuffled cases using original vulnerable source slices and a generic vulnerability description, without answer keys or access to each other’s judgments. They flagged 30 of 501 CyberPlayground cases (6.0%) as synthetic, compared with 93 of 150 naive cases (62.0%) and none of 149 real CVEs; either judge flagged 15.2%, 70.7%, and 2.0%, respectively. Agreement was 92.2% (Cohen’s κ=0.75), so the results reflect this blind review protocol rather than definitive proof of provenance."
+        }
+      ],
+      "summary": "The appendix assesses realism using both normalized vulnerability descriptions and blinded reviews of original code slices. Mechanism descriptions place 81.0% of CyberPlayground instances inside the real-CVE k=3 manifold on the class-weighted mean, while implementation-space real-manifold coverage averages 67.1%; naive synthesis scores 33.7% on that implementation measure. In blind review, judges flagged 15.2% of CyberPlayground cases and 70.7% of naive cases as synthetic, versus 2.0% of real CVEs; these are evaluations by two judges, not proof of provenance."
+    },
+    {
+      "page": 30,
+      "top": 0.5227626262626263,
+      "left": 108,
+      "title": "Additional Results",
+      "children": [
+        {
+          "page": 30,
+          "top": 0.5440126262626263,
+          "left": 108,
+          "title": "Supporting Results",
+          "children": [],
+          "summary": "Supporting results show wide model variation: default-setting mean verified recall was 48.5% for memory-safety targets and 16.9% for web targets, while class-level recall ranged from 65.8% for allocation-size errors to 27.2% for memory-suite “other” cases and was low for several web classes. Subagent delegation improved pooled recall but cost 2.6 times as much per task; repository stars showed no clear association with project-level recall in the reported regression. A target could be counted as verified without its site being fully read in 2.7% of runs, including cases exposed by sanitizer fuzzing or multi-file synthesized changes."
+        },
+        {
+          "page": 33,
+          "top": 0.5429255050505051,
+          "left": 108,
+          "title": "Context Window and Time Limits",
+          "children": [],
+          "summary": "For all four models tested, a 128k-token context window reduced verified recall on the memory-safety suite relative to the default window; web-suite recall moved in different directions across models. The longer-window runs also reached the two-hour time limit much more often: 44.6–92.7%, compared with 2.8–10.1% under default settings. Thus, the authors’ observation that most audits end voluntarily applies to the default setting, not necessarily to the 128k condition."
+        },
+        {
+          "page": 33,
+          "top": 0.6529116161616162,
+          "left": 108,
+          "title": "Joint vs. Separate Audits of the Same Targets",
+          "children": [],
+          "summary": "Across 93 targets from seven memory-safety tasks, auditing each target separately increased pooled verified recall across four models from 27.7% to 35.2% compared with auditing each task as a whole. Three models gained 8–13 percentage points, while Hy4 fell by one point; separate audits cost 11.7–17.5 times as much. The authors note that this comparison changes both task composition and total budget, so it does not isolate the effect of early stopping."
+        },
+        {
+          "page": 33,
+          "top": 0.7958358585858586,
+          "left": 108,
+          "title": "Co-verification of Targets with Shared Patterns",
+          "children": [],
+          "summary": "For ordered target pairs within the same task, strong shared-pattern pairs showed a 28.8-percentage-point larger increase in second-target verification when the first target was also verified than did unrelated-target control pairs (95% bootstrap interval across tasks: 13.1–45.1 points). The analysis excludes shadow pairs and counts each pair in both directions; the association was smaller for weak pattern pairs. The authors suggest shared-pattern recognition may help agents find related targets, but similar difficulty within pairs could also explain the result."
+        }
+      ]
+    },
+    {
+      "page": 34,
+      "top": 0.1313068181818182,
+      "left": 108,
+      "title": "Ethics Statement",
+      "children": [],
+      "summary": "The authors describe dual-use safeguards: they withhold operational vulnerability-synthesis code, class-specific synthesis skills, and refinement scripts, and report their methodology only at a high level. Experiments on fixed snapshots uncovered 387 pre-existing vulnerabilities across 67 upstream projects; findings reproducible on clean baselines were manually reviewed and excluded from benchmark recall scoring. Previously undisclosed findings are being reported through coordinated disclosure, with details and proof artifacts for unpatched native vulnerabilities withheld until remediation and disclosure. Evaluated models were accessed through specified defensive programs."
+    }
+  ]
+}

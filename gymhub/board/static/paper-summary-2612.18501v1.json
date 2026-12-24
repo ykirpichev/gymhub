@@ -1,0 +1,243 @@
+{
+  "version": "2612.18501v1",
+  "sha256": "7704325b461e9a803e519eadc4aed07d34bb474e5f43833b25f6a1c97634bd69",
+  "writer": "gpt-6-luna",
+  "reviewer": "gpt-6-luna",
+  "tree": [
+    {
+      "page": 2,
+      "top": 0.4578914141414141,
+      "left": 70.87,
+      "title": "Introduction",
+      "children": [],
+      "summary": "OpenPhysics-Bench evaluates whether autonomous agents can make verifiable progress on open physics problems, addressing the difficulty of measuring advances when the optimal answer is unknown. It contains 50 tasks across seven subdomains—41 open objectives and nine reproduction tasks—with milestones from valid submission through predefined scientific advance. In 1,200 runs across 20 agent configurations, agents improved on existing results in 30 of 41 open tasks and reached advance targets on 12; the authors also report 35 independently verified discoveries."
+    },
+    {
+      "page": 3,
+      "top": 0.36756313131313134,
+      "left": 70.87,
+      "title": "OpenPhysics-Bench",
+      "children": [
+        {
+          "page": 3,
+          "top": 0.4181439393939394,
+          "left": 70.87,
+          "title": "Design principles and task suite",
+          "children": [],
+          "summary": "The task suite was selected for scientific importance, openness, and the feasibility of computational verification. Its 41 open objectives cover new constructions, tighter bounds, and rigorous certification of phenomena previously studied numerically; each is measured against a pre-evaluation research reference, while nine tasks test reproduction. Verification may use exact or interval arithmetic, certificates, SAT, Lean 4, numerical recomputation, or randomized algebraic tests. The Lite set contains 20 tasks across all seven subdomains, selected to lower evaluation cost."
+        },
+        {
+          "page": 3,
+          "top": 0.7822348484848485,
+          "left": 70.87,
+          "title": "Scoring",
+          "children": []
+        },
+        {
+          "page": 5,
+          "top": 0.681489898989899,
+          "left": 70.87,
+          "title": "Anatomy of a task",
+          "children": [],
+          "summary": "Each task specifies a formal research question, scientific context, frozen reference, evaluation criteria, and verifier, while leaving research methods to the agent. Submitted evidence is checked with the original verifier in a clean environment. For the [[360, 12]] bivariate bicycle code, the reference was 16 ≤ d ≤ 24; a weight-24 logical operator and a machine-checkable LRAT proof certified both bounds and established d = 24 in four official runs. This result exceeded the task’s predefined L4 requirements."
+        }
+      ]
+    },
+    {
+      "page": 6,
+      "top": 0.6023989898989899,
+      "left": 70.87,
+      "title": "Validating open scientific tasks",
+      "children": [
+        {
+          "page": 6,
+          "top": 0.703320707070707,
+          "left": 70.87,
+          "title": "Domain-expert review",
+          "children": []
+        },
+        {
+          "page": 6,
+          "top": 0.8900883838383838,
+          "left": 70.87,
+          "title": "Adversarial verifier testing",
+          "children": [],
+          "summary": "All 50 task verifiers underwent adversarial testing by a domain-expert physicist, using established results as positive controls and invalid or adversarial submissions as negative controls. The resulting regression suites contain 1,482 cases, including 1,066 invalid or adversarial submissions; identified failures were retained as tests after correction. Testing refined spherical-dynamo criteria to separate genuine threshold improvements from resolution effects and adjusted plane-Couette criteria to recognize valid positive-semidefinite certificates."
+        },
+        {
+          "page": 7,
+          "top": 0.26247474747474747,
+          "left": 70.87,
+          "title": "Research trajectory audits",
+          "children": [],
+          "summary": "The authors audit research trajectories to assess how agents reached their results, including literature and tool use, task compliance, verifier integrity, and model identity. They compare reported advances against each task’s literature cutoff; protocol-violating results are excluded, with scores taken from the latest submission before the violation. Advances reported as scientific discoveries receive independent re-verification, literature comparison, and domain-expert review."
+        }
+      ],
+      "summary": "The benchmark’s validation uses domain-expert review, adversarial verifier testing, and audits of research trajectories. Candidate tasks were piloted and screened; 48 were excluded for insufficient significance, limited scope for progress, or unreliable verification. Experts reviewed all 50 retained tasks, producing 95 formal reports, while verifier tests checked positive and negative controls. Audits examined literature use, tool use, protocol compliance, and whether reported advances were independently established; noncompliant results were excluded."
+    },
+    {
+      "page": 7,
+      "top": 0.3964141414141414,
+      "left": 70.87,
+      "title": "Experiments and results",
+      "children": [
+        {
+          "page": 7,
+          "top": 0.4470075757575757,
+          "left": 70.87,
+          "title": "Experimental setup",
+          "children": [],
+          "summary": "The evaluation covers 20 model–harness configurations on OpenPhysics-Bench, pairing models with native coding harnesses where available. Agents use their highest available reasoning settings, web search, and general terminal environments, with six hours, eight CPU cores, and 30 GB of memory per task. GPT-6.1 Sol and Hy4 receive three independent runs per task; other configurations receive one, for 1,200 runs total. The study records scientific-progress scores, token use, and API-equivalent inference costs."
+        },
+        {
+          "page": 7,
+          "top": 0.5997727272727272,
+          "left": 70.87,
+          "title": "Overall performance",
+          "children": []
+        },
+        {
+          "page": 7,
+          "top": 0.748800505050505,
+          "left": 70.87,
+          "title": "Research efficiency over time and cost",
+          "children": [],
+          "summary": "For six leading configurations on 46 common tasks, most progress occurs within two hours, though later gains differ by agent: GPT-6.2 Astra reaches 89% of its six-hour score in the first hour, while Gemini 4 Neon rises from 19.5 to 41.0 points across six hours. Scores and API-equivalent inference costs have a moderate association (Spearman’s ρ = 0.43); GPT-6.2 Sol scores 46.8 at $28.72 per task, about one-third the cost of GPT-6.2 Astra. No evaluated configuration scores at least 25 points below $12 per task, a limitation the authors identify as room for better cost efficiency."
+        },
+        {
+          "page": 9,
+          "top": 0.5223989898989899,
+          "left": 70.87,
+          "title": "Research bottlenecks",
+          "children": [],
+          "summary": "Agents exceed the research reference more often on certified computation (58.0% of evaluations) and proof tasks (54.0%) than on construction (36.9%) or optimization (37.5%); only 7.3% of optimization evaluations reach the advance target. Among 239 eligible model–task pairs for the six leading configurations, 150 exceed the reference in at least half their repetitions. Of those, 78% first do so within the first hour and 11% between hours three and six. The authors interpret this pattern as evidence that finding productive directions early is important, while noting the results describe these evaluated tasks and agents."
+        },
+        {
+          "page": 9,
+          "top": 0.7268560606060606,
+          "left": 70.87,
+          "title": "Research strategies",
+          "children": [],
+          "summary": "On a shared six-hour quantum error-correcting-code task, the three agents pursue distinct search strategies. Claude Opus 5.5 uses simulated annealing with symmetry-preserving Clifford transformations and a low-weight syndrome-collision objective; GPT-6.2 Astra also explores algebraic symmetry and Hermitian constructions. Kimi K3.1 Pro searches multiple construction families and exact local neighborhoods, ultimately reaching the reference. A domain reviewer independently recomputed all 36 codes submitted by Claude Opus 5.5."
+        }
+      ]
+    },
+    {
+      "page": 9,
+      "top": 0.8758838383838384,
+      "left": 70.87,
+      "title": "Scientific discoveries",
+      "children": [],
+      "summary": "The authors report improvements over existing results on 30 of 41 open tasks. After consolidating submissions, separate AI checks, independent implementations, domain-expert review, and literature comparison, they confirm 38 of 45 documented results and identify 35 as new. Examples include a 134-sphere periodic packing at density 0.2516, computer-assisted existence proofs for six previously unreliable three-body orbits, and a certified five-charge configuration with 18 equilibria against Maxwell’s conjectured bound of 16. The excerpt says the packing is certified on its period lattice and tested supercells; it does not establish jamming on every possible supercell. A candidate new choreography is independently certified, but its novelty remains unconfirmed."
+    },
+    {
+      "page": 11,
+      "top": 0.680290404040404,
+      "left": 70.87,
+      "title": "Related work",
+      "children": []
+    },
+    {
+      "page": 12,
+      "top": 0.23925505050505053,
+      "left": 70.87,
+      "title": "Discussion and outlook",
+      "children": [],
+      "summary": "The authors present OpenPhysics-Bench as a framework for measuring verifiable progress on open physics problems, reporting that their experiments show agents contributing stronger theoretical bounds, constructions, and proofs from numerical observations. They identify research-direction selection and construction or optimization strategies as continuing challenges, and argue that evolving research records require a benchmark updated with physicists’ input. They propose experimental physics and autonomous problem formulation as possible extensions; these are future directions, not evaluated capabilities."
+    },
+    {
+      "page": 17,
+      "top": 0.10372474747474744,
+      "left": 70.87,
+      "title": "Task specifications and scoring",
+      "children": [
+        {
+          "page": 18,
+          "top": 0.7545580808080808,
+          "left": 70.87,
+          "title": "Scoring rules",
+          "children": [],
+          "summary": "Each task has a scoring function and milestone criteria implemented by released verifiers. Most tasks interpolate verified quantities between a lower anchor, the reference value worth 20 points, and an advance target worth 100; other schedules combine weighted instances, award points per certified object, or use milestone, accuracy-tier, or reproduction criteria. Submissions without an awarded milestone score zero, while valid L0 submissions can earn up to 10 points. A claimed numerical improvement must exceed stated uncertainties, or half a unit in the last reported digit when uncertainty is unspecified."
+        }
+      ],
+      "summary": "The benchmark specifies 50 Full tasks across physics subdomains, with task types including proofs, constructions, optimization, counterexamples, certified computations, and Lean formalizations. Verification ranges from exact algebra and rigorous interval arithmetic to numerical recomputation, SAT certificates, and Lean; references may come from literature, public records, or internal sources. Scores can reward verified quantitative improvement, multiple certified objects, milestones, or reproduction, with task-specific anchors and baselines; the excerpt does not provide the complete table or every task’s scoring details."
+    },
+    {
+      "page": 19,
+      "top": 0.450530303030303,
+      "left": 70.87,
+      "title": "Benchmark validation",
+      "children": [
+        {
+          "page": 19,
+          "top": 0.8634469696969698,
+          "left": 70.87,
+          "title": "Validation case studies",
+          "children": []
+        },
+        {
+          "page": 20,
+          "top": 0.41093434343434343,
+          "left": 70.87,
+          "title": "Lifecycle of a task: cubic-lattice fermion encoding",
+          "children": []
+        }
+      ]
+    },
+    {
+      "page": 21,
+      "top": 0.6389267676767676,
+      "left": 70.87,
+      "title": "Experimental details",
+      "children": []
+    },
+    {
+      "page": 23,
+      "top": 0.18545454545454546,
+      "left": 70.87,
+      "title": "Additional experimental results",
+      "children": [
+        {
+          "page": 23,
+          "top": 0.6382575757575758,
+          "left": 70.87,
+          "title": "Per-task and subdomain performance",
+          "children": []
+        },
+        {
+          "page": 23,
+          "top": 0.740719696969697,
+          "left": 70.87,
+          "title": "Repeated runs and Lite reliability",
+          "children": [],
+          "summary": "Three independent runs per task for GPT-6.1 Sol and Hy4 yield Full scores of 41.7, 42.2, and 41.6, and 20.2, 22.1, and 21.5, respectively; score ranges are 0.6 and 1.8 points before rounding. Each configuration reaches the same milestone in all three runs on 40 and 35 tasks, with estimated single-score standard deviations of 1.3 and 1.0 points. Lite correlates strongly with Full (Spearman ρ = 0.982) and its complementary 30-task set (ρ = 0.949), but averages 8.4 points higher, consistent with its selection of easier and medium-difficulty tasks."
+        },
+        {
+          "page": 23,
+          "top": 0.8897474747474748,
+          "left": 70.87,
+          "title": "Ranking sensitivity",
+          "children": [],
+          "summary": "Paired 95% intervals use 50,000 task-bootstrap draws stratified by subdomain and reflect uncertainty in task selection, not run-to-run variation; only four of 19 adjacent rank gaps exclude zero without adjustment, and three do so after Bonferroni adjustment. Astra ranks first when any one subdomain is omitted, and no configuration shifts more than two places. Rankings are robust across tested scoring rules and task subsets: Spearman correlations are at least 0.968, Kendall τb at least 0.882, and at least four of the official top five remain in the top five. The authors caution that results characterize complete model–harness configurations on a curated suite, with task selection, harness differences, and run variability limiting interpretation."
+        },
+        {
+          "page": 26,
+          "top": 0.6450883838383838,
+          "left": 70.87,
+          "title": "Research progress over working time",
+          "children": [],
+          "summary": "For the six leading configurations on open tasks with usable snapshots, mean best-observed scores rise to 28.2, 34.1, and 38.7 after one, two, and six hours. Of 150 model–task pairs that exceed the reference in at least half of eligible repetitions, 117 first do so within the first hour and 17 between hours three and six; early and later reference-attaining pairs have similar final improvement rates, 69.9% and 66.7%. Among evaluations reaching the reference, 61.1% improve it, with higher rates for certified computation and proof than for construction or optimization; only 19.6% of optimization evaluations that improve the reference also reach the advance target."
+        }
+      ],
+      "summary": "Across 50 tasks, GPT-6.2 Astra ranks first among 20 model–harness configurations, with a Full score of 50.9 and paired task-bootstrap 95% interval 43.6–58.5; GPT-6.2 Sol and Fable 5.2 follow at 46.8 and 45.9. Five tasks average below 10 points and eight above 50, while 11 of 41 open tasks remain unimproved across official runs, including three where no run reaches the reference. The authors report that alternative scoring and task-selection rules preserve high rank agreement, but the intervals measure task-selection uncertainty, not run-to-run variability."
+    },
+    {
+      "page": 26,
+      "top": 0.8243055555555556,
+      "left": 70.87,
+      "title": "Scientific discoveries",
+      "children": [],
+      "summary": "The authors consolidate official-run submissions into research objects and distinguish independent re-checking by a separate AI agent from domain-expert review and literature-based novelty assessment. Of 1,200 Full runs across 50 tasks, they document 115 objects from 13 tasks; 76 pass independent re-check, and 66 are judged novel after literature comparison, representing 35 objects from 10 tasks. The catalogue includes reported advances in code distances, channel capacities, mathematical constructions, and numerical configurations, with verification methods ranging from exact arithmetic and formal proof checkers to interval certificates; these counts describe the authors’ review process, not a claim that every submitted result is independently established."
+    }
+  ]
+}

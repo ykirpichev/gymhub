@@ -1,0 +1,113 @@
+{
+  "version": "2612.34577v1",
+  "sha256": "ff59af67ffb3e5cb478f879a2de4b56d3ed50f01d54bb0d19ecae5b56ae561a0",
+  "writer": "gpt-6-luna",
+  "reviewer": "gpt-6-luna",
+  "tree": [
+    {
+      "page": 1,
+      "top": 0.5407449494949494,
+      "left": 72,
+      "title": "1 Introduction",
+      "children": [],
+      "summary": "LLScenes aims to reconstruct real indoor and outdoor settings as editable 3D scenes, supporting view synthesis, object-level changes, and preparation for physical simulation. A coding agent builds Blender models from multi-view images, compares renders at estimated camera poses with the source views, and revises geometry, materials, and lighting. The first release contains 1,000 outdoor DL3DV scenes and 1,000 indoor ScanNet++ scenes; each project is manually reviewed and preserves its assets and camera trajectory."
+    },
+    {
+      "page": 2,
+      "top": 0.6941666666666666,
+      "left": 72,
+      "title": "2 Related Work",
+      "children": [],
+      "summary": "Prior scene datasets range from designed, furnished interiors to reconstructions of real rooms and driving sequences; related work also uses coding agents to create or refine scenes through render feedback. LLScenes uses outdoor DL3DV videos and indoor ScanNet++ photographs to guide both layout and appearance, retaining camera trajectories for comparison with source images. It provides editable meshes, but unlike SimNet++, the excerpt does not claim to encode object joints or physical properties; users can add those themselves."
+    },
+    {
+      "page": 3,
+      "top": 0.3146212121212121,
+      "left": 72,
+      "title": "3 Dataset Construction",
+      "children": [
+        {
+          "page": 3,
+          "top": 0.7361616161616161,
+          "left": 72,
+          "title": "3.1 Scene Selection and Data Preparation",
+          "children": [],
+          "summary": "The release selects 1,000 outdoor scenes from DL3DV and 1,000 indoor scenes from ScanNet++. For every scene, the source camera intrinsics and poses are used to reproduce the original viewpoints in Blender; the excerpt gives no further selection criteria or preprocessing details."
+        },
+        {
+          "page": 3,
+          "top": 0.8459090909090909,
+          "left": 72,
+          "title": "3.2 Agent-Based Scene Modeling",
+          "children": [],
+          "summary": "The agent estimates layout from sampled views by tracking landmarks, checking occlusions, and, when available, using estimated inverse depth as a cue to relative distance. It writes Python scripts to create meshes in the camera-trajectory coordinate system, using shared parameters for repeated structures and views of texture, wear, shadows, and reflections to guide appearance. Main structures must be explicit meshes: photographic textures are allowed, but full-frame image projections or depth slices cannot substitute for geometry."
+        },
+        {
+          "page": 4,
+          "top": 0.28015151515151515,
+          "left": 72,
+          "title": "3.3 Rendering and Iterative Refinement",
+          "children": [],
+          "summary": "Each preview typically renders eight views along the camera path and three slightly offset views. The agent compares path views with photographs for silhouettes, occlusions, textures, and shadows, and uses offset views to detect gaps or floating geometry; at least two preview rounds are required, with discrepancies recorded by frame and followed by corrections. After preview approval, it renders the full trajectory and inspects sampled comparisons; the system flags the frame with the largest mean absolute RGB error, but the agent may inspect more frames or defer judgment if evidence is insufficient."
+        },
+        {
+          "page": 4,
+          "top": 0.5837373737373738,
+          "left": 72,
+          "title": "3.4 Quality Control and Human Review",
+          "children": [],
+          "summary": "Quality checks verify that Blender projects contain renderable meshes and packed textures, that camera poses and focal lengths are correct at every frame, and that rendered frames preserve the source sequence order. The agent checks sampled views for layout, proportions, materials, and lighting. After agent approval, a human reviewer watches the complete render beside the original video; this review is performed for every scene before release."
+        }
+      ]
+    },
+    {
+      "page": 4,
+      "top": 0.7782828282828282,
+      "left": 72,
+      "title": "4 The LLScenes Dataset",
+      "children": [
+        {
+          "page": 4,
+          "top": 0.8260353535353536,
+          "left": 72,
+          "title": "4.1 Dataset Composition",
+          "children": [],
+          "summary": "LLScenes’ first release contains 2,000 editable Blender scenes, evenly divided between 1,000 outdoor environments from DL3DV and 1,000 indoor environments from ScanNet++. The scenes retain approximately 1.4 million original camera views and comprise about 1.9 million mesh parts and 2.4 billion polygon faces; Blender collections, names, and spatial proximity are used to group parts into an estimated 75,000 object instances. Each view is linked to its source image, camera pose, and intrinsics."
+        },
+        {
+          "page": 5,
+          "top": 0.5197348484848485,
+          "left": 72,
+          "title": "4.2 Scene Representation and Multi-View Correspondence",
+          "children": [],
+          "summary": "Each LLScenes reconstruction is stored as a native Blender project containing meshes, materials, textures, lights, and volumetric media, with scene geometry and camera trajectories in a shared world coordinate system. Preserved camera intrinsics and extrinsics enable aligned RGB, depth, surface-normal, and object-ID renders from any pose; shared 3D assets also establish cross-view correspondences between projections of the same surface points."
+        },
+        {
+          "page": 5,
+          "top": 0.7468813131313131,
+          "left": 72,
+          "title": "4.3 Modeling Quality",
+          "children": [],
+          "summary": "The authors report that reconstructions generally preserve scene layout, object placement, relative scale, and occlusion, while fine geometry, textures, and local illumination show the most visible differences. For 1,000 ScanNet++ scenes, they compare 1,055,371 renders at 810 × 540 with input photographs; mean PSNR is 17.96 dB. For 951 scenes with public scans, mean nearest-surface distance is 2.02 cm, and 77.80% of valid scan-depth pixels agree within 5 cm. These results concern static geometry and appearance."
+        },
+        {
+          "page": 7,
+          "top": 0.23536616161616158,
+          "left": 72,
+          "title": "4.4 Editability and Simulation",
+          "children": [],
+          "summary": "LLScenes allows lighting, materials, and geometry to be edited independently in 3D, so edits affect visibility and light transport across views; removing an object can also alter shadows, occlusion, and reflections. Rendering edited and original scenes along the same camera trajectory provides frame-aligned pairs, while synchronized RGB, depth, normal, and object-ID outputs support visual simulation. Physical interaction is less complete: the described door example requires users to supply collision shapes, mass, inertia, hinge limits, and resistance to predict motion under a robot’s push."
+        }
+      ],
+      "summary": "LLScenes contains 2,000 editable Blender scenes—1,000 each from DL3DV and ScanNet++—with about 1.4 million camera views, 1.9 million mesh parts, and 2.4 billion polygon faces. Projects preserve meshes, materials, lighting, volumetric media, and per-view camera parameters in a shared coordinate system, enabling aligned RGB, depth, normal, and object-ID renders. On ScanNet++, mean PSNR is 17.96 dB; for 951 scenes with public scans, mean nearest-surface distance is 2.02 cm and 77.80% of valid depth pixels agree within 5 cm. These figures use specified scan and camera comparisons and do not establish universal reconstruction accuracy; physical simulation also requires users to add properties such as mass, collision shapes, and joint limits."
+    },
+    {
+      "page": 8,
+      "top": 0.27481060606060603,
+      "left": 72,
+      "title": "5 Conclusion",
+      "children": [],
+      "summary": "The authors present LLScenes as a manually reviewed collection of 2,000 agent-modeled Blender scenes—1,000 indoor and 1,000 outdoor—with explicit scene assets and the original camera trajectories, enabling observation of environments before and after edits. Meshes provide a starting point for physical simulation, but the release does not systematically annotate joints, motion limits, or physical properties. The authors caution that predicting force-driven behavior requires validating those properties and testing motion and contact during interactions."
+    }
+  ]
+}

@@ -1,0 +1,181 @@
+{
+  "version": "2611.24636v1",
+  "sha256": "c517f9e313e16908a4cd39d2fd01cfba09e250d7eccfafb137c54d223c28aaf6",
+  "writer": "gpt-6-luna",
+  "reviewer": "gpt-6-luna",
+  "tree": [
+    {
+      "page": 1,
+      "top": 0.5749456579838221,
+      "left": 73.701,
+      "title": "1 Introduction",
+      "children": [],
+      "summary": "The report motivates Clover-35B-A3B-Preview as a diffusion language model intended to improve open-model performance on agentic tasks while retaining parallel generation. It describes a 35B-total, 3B-active mixture-of-experts model that combines recurrent memory for completed context with softmax attention within the active block, and says its evaluation covers agent use, general capabilities, and decoding costs. The introduction reports that prior evaluated open DLMs trail Qwen baselines on Terminal-Bench 2.1 and SWE-bench Verified; this motivates Clover but is not itself evidence of Clover’s results."
+    },
+    {
+      "page": 2,
+      "top": 0.5596123008944162,
+      "left": 73.701,
+      "title": "2 Preliminaries",
+      "children": [
+        {
+          "page": 2,
+          "top": 0.5844718431148962,
+          "left": 73.701,
+          "title": "2.1 Masked diffusion and block generation",
+          "children": []
+        },
+        {
+          "page": 3,
+          "top": 0.0909097388019812,
+          "left": 73.701,
+          "title": "2.2 Self-speculative decoding",
+          "children": []
+        },
+        {
+          "page": 3,
+          "top": 0.2127807670835858,
+          "left": 73.701,
+          "title": "2.3 Gated Delta Networks",
+          "children": [],
+          "summary": "A Gated Delta Network decays its recurrent state by a retention factor γᵢ, then writes a key-conditioned residual using update factor βᵢ; queries read from the resulting state. The state has fixed shape for a fixed head configuration, unlike a token-wise attention cache. Clover retains causal recurrent memory for completed context and adds bidirectional interactions only among tokens in the active block, not across unseen future blocks."
+        }
+      ]
+    },
+    {
+      "page": 3,
+      "top": 0.4545653232607585,
+      "left": 73.701,
+      "title": "3 Clover-35B-A3B-Preview: Architecture and Evaluation",
+      "children": [
+        {
+          "page": 3,
+          "top": 0.48250840371069853,
+          "left": 73.701,
+          "title": "3.1 Model overview",
+          "children": [],
+          "summary": "The model has 40 decoder layers of width 2,048: ten repetitions of three Block-diffusion Gated DeltaNet layers and one full-attention layer, each followed by a sparse dMoE module. BD-GDN combines compressed completed-history memory with bidirectional access inside the active block, while dMoE coordinates expert selection across that block. Clover uses 16 query/key and 32 value heads in BD-GDN, supports 131,072 prompt-plus-response tokens, and has a 248,320-token vocabulary; the authors emphasize active-block bidirectionality as a design choice."
+        },
+        {
+          "page": 4,
+          "top": 0.65526731520745,
+          "left": 73.701,
+          "title": "3.2 Block-diffusion Gated DeltaNet",
+          "children": []
+        },
+        {
+          "page": 6,
+          "top": 0.8332525626863366,
+          "left": 73.701,
+          "title": "3.3 Block-aware expert routing",
+          "children": []
+        },
+        {
+          "page": 7,
+          "top": 0.3455083205644443,
+          "left": 73.701,
+          "title": "3.4 Training recipe",
+          "children": [],
+          "summary": "Training packs corrupted and clean copies of each example, enforcing visibility so noisy queries see clean tokens before their block and noisy tokens only within that block, while clean queries remain causal. Block sizes are sampled uniformly from {4, 8, 16, 32}; denoising uses position-aligned targets, and auxiliary clean-stream training uses shifted next-token targets, with separately weighted losses sharing a backbone pass. Structured metadata preserves these rules through sparse attention, recurrent and convolutional mixers, expert routing, and distributed execution; padding is excluded from memory advancement and supervision."
+        },
+        {
+          "page": 8,
+          "top": 0.2882538098801506,
+          "left": 73.701,
+          "title": "3.5 Decoding recipe",
+          "children": [],
+          "summary": "Diffusion decoding predicts a block of B masked tokens in parallel, commits predictions above a confidence threshold, and remasks the rest for refinement. Self-speculative decoding instead verifies draft tokens sequentially with the causal GDN, accepting either exact greedy matches or, in the reported evaluations, tokens whose probability is at least δ exp(−H), where H is verification-distribution entropy; only the accepted prefix is committed. The recipe also applies presence and repetition penalties of 0.9 and 1.05, plus length-dependent stop-token and thinking-transition biases."
+        },
+        {
+          "page": 8,
+          "top": 0.6915808478542328,
+          "left": 73.701,
+          "title": "3.6 Benchmark performance",
+          "children": [],
+          "summary": "Under the report’s in-house protocol across 18 benchmarks, Clover’s results vary by task rather than uniformly leading: it scores strongly on GPQA Diamond (83.8), ZebraLogic (95.8), IFBench (72.3), AA-LCR (72.0), and several agent benchmarks, including SWE-bench Verified (73.6) and Terminal-Bench 2.1 (51.7). It trails autoregressive baselines on some knowledge, competition-math, and coding results; for example, HLE text-only is 12.8 and MATH-500 is 96.2 versus 97.2 for Qwen3.5. The authors characterize agentic task execution as a particular strength, but external interpretation is limited by the specified evaluation setups and harnesses."
+        },
+        {
+          "page": 10,
+          "top": 0.4134791956193802,
+          "left": 73.701,
+          "title": "3.7 Generation speed of self-speculative decoding",
+          "children": [],
+          "summary": "On one H200 with BF16, batch size one, block size 16, and greedy decoding, Clover’s entropy-based self-speculative method commits more tokens per verification round than Qwen3.6 with DFlash 2 on all three tested workloads. Decode throughput is workload-dependent: Clover is slower on MATH-500 (465.2 versus 604.3 tokens/s), but faster on agent replay (556.6 versus 396.7) and daily chat (356.7 versus 286.5). These measurements exclude prefill and first-token wait; agent replay measures generation speed rather than task success, and a separate end-to-end sweep reports different rates that include prefill and tail drainage."
+        }
+      ],
+      "summary": "Clover adapts a Qwen3.6-35B-A3B text backbone into a block diffusion model with about 35B total and 3B activated parameters per token, using recurrent mixing, full attention, and sparse experts. The excerpt reports mixed general-benchmark results: Clover scores 83.8 on GPQA Diamond, 84.8 on MMLU-Pro, and 96.2 on MATH-500, but trails the listed Qwen models on HLE text-only and AIME 2026. The report claims strength across seven agent benchmarks, but the excerpt does not include all those scores, so the claim cannot be assessed from these figures alone."
+    },
+    {
+      "page": 13,
+      "top": 0.0909097388019812,
+      "left": 73.701,
+      "title": "4 On-Device Deployment",
+      "children": [
+        {
+          "page": 13,
+          "top": 0.10727292164059439,
+          "left": 73.701,
+          "title": "4.1 Comparison with efficient and on-device models",
+          "children": [],
+          "summary": "In the comparison table, Clover records 73.6 on SWE-bench Verified and 51.7 on Terminal-Bench 2.1, exceeding MiniCPM-V 4.7’s 45.6 and 36.0 in the reported matched in-house comparison. Clover also scores 67.9 on BFCL-v4 and 83.8 on GPQA Diamond, but does not lead every benchmark—for example, Gemma 4 reports 77.2 on IFBench and 17.2 on HLE text-only. Comparisons with LFM2.5, Nemotron, and Gemma draw on external reports and, in some cases, different coding-agent harnesses, limiting direct score comparability."
+        },
+        {
+          "page": 13,
+          "top": 0.721477865279312,
+          "left": 73.701,
+          "title": "4.2 Quantized deployment and runtime",
+          "children": [],
+          "summary": "On the full MATH-500 using one RTX 5070 Ti (16 GB), SGLang/KTransformers, a 32K context, and eight CPU threads, Clover uses INT4 routed experts with group size 32, split 96 GPU/160 CPU per layer, while other modules remain BF16. Routing-informed placement of frequently used experts on the GPU improves top-eight verification throughput from 66.64 to 97.52 tokens/s, with reviewed accuracy rising from 96.8% to 97.6%. Top-six verification reaches 106.25 tokens/s at 96.0% accuracy. Lowering the draft coreset threshold from 0.9 to 0.6 reduced accepted draft length and throughput, showing that draft savings do not necessarily offset verification costs."
+        }
+      ],
+      "summary": "The report compares Clover with efficient and on-device models, but only Clover and MiniCPM-V are evaluated in-house under identical settings; other results come from reports with differing harnesses, so the table is not a fully matched comparison. It then evaluates INT4 hybrid GPU–CPU inference on a 16 GB RTX 5070 Ti using MATH-500, with routed experts quantized at group size 32 and self-speculative decoding. Routing-informed GPU expert placement raises throughput from 66.64 to 97.52 tokens/s at top-eight verification; top-six reaches 106.25 tokens/s but lowers reviewed accuracy to 96.0%."
+    },
+    {
+      "page": 14,
+      "top": 0.598951169392676,
+      "left": 73.701,
+      "title": "5 Clover Decision Model",
+      "children": [
+        {
+          "page": 14,
+          "top": 0.7026476142964045,
+          "left": 73.701,
+          "title": "5.1 Joint decisions in one denoising step",
+          "children": [],
+          "summary": "For shared material and up to eight questions, the model puts each question’s masked answer position into one fixed-format diffusion block and predicts all positions in a single denoising pass after context prefill. The positions can exchange intermediate features, so related evidence may inform multiple answers; independent mode instead makes a separate call for each context–question pair. The authors describe the variant as planned for a subsequent release and note that joint prediction does not guarantee that answers satisfy every constraint."
+        },
+        {
+          "page": 15,
+          "top": 0.0909097388019812,
+          "left": 73.701,
+          "title": "5.2 Decision quality",
+          "children": [],
+          "summary": "On an internal evaluation of 500 groups (2,420 questions) and 50 partially completed 4 × 4 Sudoku boards (364 missing cells), joint prediction improved both individual and complete-set accuracy over independent calls using the same checkpoint. Multiple500 scores rose from 90.37% to 93.88% per question and from 65.4% to 77.0% for fully correct groups; Sudoku rose from 78.30% to 95.60% per cell and from 22.0% to 76.0% for fully correct boards. The authors say these results support joint prediction on the evaluated tasks, but complete-set accuracy does not establish the mechanism or directly measure logical consistency; the internal sets had been used during development. On external benchmarks, Clover-Decision scored 88.31% on JevBench and 58.23 on Decision Index 0.2.1, versus 86.58% and 57.93 for the frozen Jev v1.13 reference; the Decision Index is a composite, not an accuracy percentage."
+        },
+        {
+          "page": 15,
+          "top": 0.5858805782228083,
+          "left": 73.701,
+          "title": "5.3 Efficiency of joint prediction",
+          "children": [],
+          "summary": "Joint prediction amortizes shared-context processing by predicting all answers in one block and denoising pass. With eight questions, mean group latency was 164 ms, compared with 1,243 ms for sequential independent calls and 249 ms for parallel independent calls, the latter allowing up to eight simultaneous requests; these correspond to 7.58× and 1.52× speedups. Measurements used the same GPU, checkpoint, and runtime configuration, with 16 measurements per plotted point across four fixed cases. Independent requests retain separate context and answer blocks even when batched."
+        }
+      ]
+    },
+    {
+      "page": 16,
+      "top": 0.32831723859411566,
+      "left": 73.701,
+      "title": "6 Conclusion",
+      "children": [],
+      "summary": "Clover-35B-A3B-Preview is described as a 35-billion-parameter-total, 3-billion-active mixture-of-experts diffusion language model built around a bidirectional adaptation of Gated Delta Networks, combining recurrent historical memory, selective within-block interactions, learnable block-size calibration, and bidirectional local features. The authors report a lead across evaluated agent metrics and competitive general capabilities, while identifying knowledge and mathematics as areas for improvement; their decision-model results suggest joint answers can improve complete-set correctness. Planned work includes latency reduction, matched quality–latency evaluation, quantized deployment, multimodal capabilities, and longer context."
+    },
+    {
+      "page": 16,
+      "top": 0.32831723859411566,
+      "left": 73.701,
+      "title": "References",
+      "children": []
+    }
+  ]
+}

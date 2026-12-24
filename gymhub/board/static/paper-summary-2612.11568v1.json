@@ -1,0 +1,241 @@
+{
+  "version": "2612.11568v1",
+  "sha256": "7a2937a9535b539ee048b94c768022d2ec280f0868f1416b0974167c5f37b845",
+  "writer": "gpt-6-luna",
+  "reviewer": "gpt-6-luna",
+  "tree": [
+    {
+      "page": 1,
+      "top": 0.6648661616161617,
+      "left": 70.866,
+      "title": "Introduction",
+      "children": [],
+      "summary": "The chapter introduces User Attention Prediction: given dialogue history and an assistant reply, a model predicts which parts the user will address in their next turn. The authors build a 40,375-turn benchmark and report that attention limits can reduce task completion, while moving accurately predicted focus earlier in unchanged replies can cut dialogue turns by up to 42%. They argue that immediate, response-triggered focus remains difficult for current models and is not captured well by general capability, static user profiles, or conciseness methods."
+    },
+    {
+      "page": 3,
+      "top": 0.26182702020202014,
+      "left": 70.866,
+      "title": "Related Work",
+      "children": [],
+      "summary": "Prior work evaluates multi-turn task completion, interaction timing, response conciseness, user profiles and memory, and simulated users, but generally does not ask what part of a reply matters to the user at that moment. The authors distinguish attention alignment from conciseness: even a short, relevant reply may create friction if it misses immediate focus. They position their task alongside pragmatic theories of cooperation and grounding, while noting that existing dialogue benchmarks do not test whether models anticipate a partner’s immediate focus in real interactions."
+    },
+    {
+      "page": 4,
+      "top": 0.13025000000000003,
+      "left": 70.866,
+      "title": "User Attention Prediction: Benchmark and Real-World Analysis",
+      "children": [
+        {
+          "page": 4,
+          "top": 0.567885101010101,
+          "left": 70.866,
+          "title": "Task Formulation and Evaluation Metrics",
+          "children": [],
+          "summary": "At each dialogue turn, the assistant response is divided at natural line breaks, and the next user reply is used during benchmark construction to identify the lines it explicitly addresses. Turns such as topic shifts without clear textual correspondence are excluded; at evaluation, the next reply is hidden and the model ranks candidate focus groups from the history and current response. Hit@1 measures whether the top group overlaps any gold line, while Precision@1 measures the fraction of that group that is gold; additional metrics assess ranking, recall, ordering behavior, and group size."
+        },
+        {
+          "page": 5,
+          "top": 0.2998320707070707,
+          "left": 70.866,
+          "title": "Multi-Source Real-World Benchmark Construction",
+          "children": [],
+          "summary": "The authors filter 21 public dialogue and agent-trajectory datasets for user-initiated, long-horizon workflows, retaining 9,295 sessions and 76,758 cleaned turns before filtering to 40,375 instances across 7,265 sessions. An LLM annotator retrospectively labels response lines addressed by the next user reply; agreement with human gold labels is 79.6% overall and 83.9% on nonempty turns, while independent annotation runs agree exactly on 89.75% of candidate turns. Deduplication and session-disjoint splitting produce 31,545 training, 4,547 validation, and 4,283 test instances."
+        },
+        {
+          "page": 5,
+          "top": 0.5678371212121212,
+          "left": 70.866,
+          "title": "Analysis of Real-World Human Attention",
+          "children": []
+        }
+      ],
+      "summary": "The benchmark treats content explicitly addressed in the next user reply as that turn’s verifiable focus, and asks models to rank candidate line groups using only prior history and the current assistant response. It contains 40,375 instances from 7,265 sessions, with session-disjoint train, validation, and test splits; annotations are retrospective and turns without clear textual correspondence are excluded. In the test data, 46.34% of turns end focus before the reply’s final line, and an audit found that users proactively take up new information in tail lines in only 0.8% of audited non-terminal turns."
+    },
+    {
+      "page": 6,
+      "top": 0.3510037878787879,
+      "left": 70.866,
+      "title": "Does Limited Attention Hurt Multi-Turn Collaboration?",
+      "children": [],
+      "summary": "To approximate bounded attention, the authors truncate assistant replies to prefixes visible to an LLM user simulator, while the assistant continues to receive full context; they test this intervention on τ²-Bench and CollabLLM. Truncation calibrated to observed focus positions retains roughly 81% of characters on average and lowers average performance across five settings. On τ²-Bench Telecom, tighter limits reduce success from 60.53% to 14.04% and increase mean assistant turns from 12.95 to 29.93. These are controlled simulations, not interventions in historical human interactions."
+    },
+    {
+      "page": 7,
+      "top": 0.17406944444444453,
+      "left": 70.866,
+      "title": "Evaluation Results and Analysis",
+      "children": [
+        {
+          "page": 7,
+          "top": 0.2532386363636364,
+          "left": 70.866,
+          "title": "Mainstream Model Performance and Analysis",
+          "children": [],
+          "summary": "On the 4,283-instance test set, all eight mainstream models achieve overall top-1 focus Hit@1 below 44%, despite often recovering focal lines somewhere in their full candidate lists. Errors differ by turn type: terminal predictions often favor earlier lines because of source-order inertia, while non-terminal predictions struggle to localize mid-response focus and tend to overfill the top group. In a controlled 40%-attention task, reordering unchanged replies using higher-precision focus predictions improved task success toward full-attention levels and reduced dialogue turns by up to 42%; random and low-precision reordering reduced success below the unguided baseline."
+        },
+        {
+          "page": 8,
+          "top": 0.41490025252525253,
+          "left": 70.866,
+          "title": "Targeted Supervised Fine-Tuning and Learnability Analysis",
+          "children": [],
+          "summary": "Supervised fine-tuning sharply raises aggregate focus prediction, but the gains rely substantially on positional shortcuts: full-set SFT favors final lines and mislabels nearly one-third of non-terminal turns as the last line, while non-terminal-only SFT performs poorly on multi-line terminal turns. Still, on valid-output non-terminal cases, NT-SFT raises Hit@1 from 25.63% to 54.27%, indicating some learned focus signal beyond format repair. Fine-tuning also harms agentic performance: 8B SFT variants lose tool execution and 12.9–15.5 percentage points in task success; Qwen3-30B-A3B LoRA narrows the reported success drop to 2.5 points."
+        },
+        {
+          "page": 9,
+          "top": 0.25774242424242416,
+          "left": 70.866,
+          "title": "Evaluation of Mainstream User Modeling Enhancements",
+          "children": [],
+          "summary": "On the evaluated benchmark, role replay, explicit intent prompts, and 12 profile or memory frameworks produce little non-terminal improvement; most memory methods remain within ±1.5 percentage points of the no-memory baseline, with no clear advantage over a cross-session summary. User simulators that generate a user reply and then back-localize it also perform poorly zero-shot and only modestly after in-domain fine-tuning. The authors attribute these limits to static profiles and session-wide goals not capturing immediate needs triggered by a particular assistant response."
+        }
+      ],
+      "summary": "Across eight models, top-1 focus hit rates range from 32.87% to 43.71%, despite high recall across full candidate lists; models often identify relevant lines but rank them poorly. Mid-response prediction is especially difficult, with broad top predictions lowering precision, and general capability correlates less with non-terminal than terminal accuracy. Reordering unchanged replies to place accurately predicted focus first improves success under bounded attention and cuts turns by up to 42%, whereas low-precision or heuristic ordering can hurt. Fine-tuning raises non-terminal accuracy to about 50% in some settings but introduces position shortcuts and can impair tool use and task success; profiling and memory methods yield limited gains."
+    },
+    {
+      "page": 9,
+      "top": 0.8811704545454545,
+      "left": 70.866,
+      "title": "Conclusion",
+      "children": [],
+      "summary": "The authors introduce User Attention Prediction and a 40,375-turn real-world benchmark, and report that bounded user attention can impair collaboration while accurately prioritizing predicted focus can improve efficiency without changing reply wording. Their evaluations suggest that mainstream model capability, direct fine-tuning, and static user profiles or memory do not reliably predict immediate, response-triggered focus. A key limitation is that focus is inferred retrospectively from follow-up text rather than directly observed during reading; the benchmark also excludes turns without explicit textual anchors."
+    },
+    {
+      "page": 17,
+      "top": 0.12867550505050498,
+      "left": 70.866,
+      "title": "Benchmark Construction Details, Statistics, and Prompts for Section 3",
+      "children": [
+        {
+          "page": 17,
+          "top": 0.15742424242424236,
+          "left": 70.866,
+          "title": "Source Screening Criteria and Multi-Source Composition",
+          "children": [],
+          "summary": "The source review screened 81 public dialogue and agent-trajectory repositories using criteria covering model release date, organic user-initiated sessions, realistic tasks, and open research licensing with personal data scrubbed. Screening retained 21 datasets and yielded 9,054 sessions and 76,758 cleaned turns; filtering out unanchored turns produced a 40,375-instance benchmark across 20 sources and 7,265 sessions. The source mix includes software engineering, spreadsheet work, task execution, and other scenarios, with the excerpt identifying SWE-chat v2 as the largest contributor."
+        },
+        {
+          "page": 17,
+          "top": 0.5812386363636364,
+          "left": 70.866,
+          "title": "Scoring Rules, Annotation Protocol, and Unanchored-Turn Filtering",
+          "children": [],
+          "summary": "Evaluation uses the full official test denominators—4,283 turns overall, 1,945 non-terminal, and 2,338 terminal—and scores empty or unparseable predictions as zero. The appendix defines ranking and behavior measures including NDCG@3, full-candidate recall, exact match, source-order inertia, and mean top-group line count. Labels are produced with dual-run consistency filtering and checked against human annotations; agreement varies by calibration set, and remaining test-sample discrepancies mainly concern multi-line boundaries and borderline anchors. Turns lacking explicit anchors in the assistant bout are excluded, leaving 40,375 benchmark instances."
+        },
+        {
+          "page": 19,
+          "top": 0.6589330808080808,
+          "left": 70.866,
+          "title": "Focus Position Buckets and Next-Turn Interaction Triggers",
+          "children": [],
+          "summary": "The benchmark divides focal-line positions into three non-terminal buckets and terminal turns: 46.34% of instances are non-terminal and 53.66% terminal. In a length-matched comparison (median reply length 11.5 lines), sampled non-terminal turns more often prompted clarification, requirement changes, outcome reports, or corrections, whereas terminal turns were dominated by confirmation, choice, or continuation. Intent labels were assigned without showing the focal-line annotations; a second model audited a stratified subset with 79.3% agreement across 179 paired turns."
+        },
+        {
+          "page": 21,
+          "top": 0.09842550505050501,
+          "left": 70.866,
+          "title": "Detailed Tail-Content Audit and Cross-Session Reuse",
+          "children": []
+        }
+      ],
+      "summary": "The appendix describes a benchmark assembled by screening public multi-turn dialogue and agent-trajectory repositories for recent underlying models, organic user-initiated sessions, realistic tasks, and open licensing with personal data scrubbed. From 81 reviewed repositories, 21 datasets were retained, producing 76,758 cleaned turns; removing turns without explicit textual anchors yielded 40,375 instances from 20 sources and 7,265 sessions, split without session overlap. The excerpt also reports human-label checks and an audit of non-terminal tail content, but these are retrospective textual-evidence measures rather than direct observations of reading."
+    },
+    {
+      "page": 23,
+      "top": 0.09842550505050501,
+      "left": 70.866,
+      "title": "Experimental Setup and Supplementary Results for Section 4",
+      "children": [
+        {
+          "page": 23,
+          "top": 0.11962752525252526,
+          "left": 70.866,
+          "title": "Benchmark Scale, Model Configurations, and Scoring",
+          "children": [],
+          "summary": "The controlled collaboration benchmarks cover 114 τ²-Bench Telecom tasks, 200 CollabLLM Math Level 5 tasks, 189 runnable-subset BigCodeBench coding tasks, and 100 MediumDocEdit tasks. Telecom uses Nex-N2-Pro-W8A8 for both assistant and simulated user and scores native task reward; the three CollabLLM tasks use Nex-N2-Pro as assistant and DeepSeek-V4.1-Flash as simulated user. Outcomes are measured by native reward, judged final-answer accuracy, unit-test pass rate, and BLEU, respectively; CollabLLM compares default prompts with proactive collaborative prompts."
+        },
+        {
+          "page": 23,
+          "top": 0.3817007575757576,
+          "left": 70.866,
+          "title": "Controlled Attention Truncation Protocols",
+          "children": []
+        },
+        {
+          "page": 23,
+          "top": 0.6792424242424243,
+          "left": 70.866,
+          "title": "Per-Repeat Results Under Empirical Attention Truncation",
+          "children": [],
+          "summary": "Across four repeats of empirical attention-distribution truncation, mean paired changes were negative but modest: −2.41 ± 2.62 percentage points on Telecom, −3.31 ± 2.38 for proactive Code, and −0.53 ± 1.88 for base Code. Math changes were −1.25 ± 3.66 in base mode and −0.75 ± 2.96 in proactive mode. Individual repeats included both gains and losses, so the excerpt indicates variable, generally small effects rather than a uniform decline across repeats."
+        },
+        {
+          "page": 23,
+          "top": 0.9073888888888889,
+          "left": 70.866,
+          "title": "Multi-Level Stochastic Retention on CollabLLM",
+          "children": [],
+          "summary": "Across six stochastic average-retention levels on CollabLLM, the authors evaluated 200 Math tasks, 189 Code tasks, and 100 Document Editing tasks in both base and proactive modes, totaling 4,890 constrained and 978 full-text control trajectories. At 0% target retention, Math fell by 9.0 percentage points in base mode and 11.5 in proactive mode; Code fell by 4.8 and 4.2 points. Document Editing had milder net drops of 1.10 and 1.32 BLEU × 100, though its performance fluctuated across retention levels."
+        },
+        {
+          "page": 24,
+          "top": 0.5294545454545454,
+          "left": 70.866,
+          "title": "Additional Controls: Response Turns, Span Position, and Front-Loading",
+          "children": [],
+          "summary": "On the greeting-protected Telecom grid, increasing truncation frequency and tightening retention could sharply raise interaction costs: at 100% frequency and 20% retention, success was 51.10% versus 60.53% for full text, while mean assistant turns rose from 12.95 to 26.36; at 0% retention success was 14.04% and turns averaged 29.93. Under equal 40% span budgets, the best retained position differed by task: Document Editing nearly matched full-text BLEU with the tail, while Telecom did better with front-loading than with any fixed span. The front-loading gain over plain front retention was not statistically significant at p = 0.136."
+        }
+      ],
+      "summary": "The supplementary experiments combine controlled benchmarks with one-sided truncation: assistants retain full context, while simulated users see constrained assistant replies. At zero target retention, performance losses were largest on Math (9.0 percentage points in base mode and 11.5 in proactive mode), smaller on Code (4.8 and 4.2 points), and milder on Document Editing (1.10 and 1.32 BLEU × 100). Equal-budget span tests further show that task-critical content location matters: front-loading improved Telecom success under a 40% prefix cap, but the reported comparison was not statistically significant (McNemar p = 0.136)."
+    },
+    {
+      "page": 26,
+      "top": 0.09842550505050501,
+      "left": 70.866,
+      "title": "Supplementary Experiments, Correlations, Case Studies, and Prompts for Section 5",
+      "children": [
+        {
+          "page": 26,
+          "top": 0.11962752525252526,
+          "left": 70.866,
+          "title": "Supplementary Metrics, Baselines, and Evaluation Protocol",
+          "children": [],
+          "summary": "On the 4,283-instance test set, position heuristics expose a strong terminal-turn shortcut: Always-Last reaches 54.59% overall Hit@1 but 0% on the 1,945 non-terminal turns, while Always-First scores 18.30% on non-terminal turns. The appendix defines non-terminal Hit@1 with no tail prediction and Tail-FDR, and reports auxiliary diagnostics; results depend on closed-book, single-pass JSON evaluation, with invalid outputs scored zero. Training details include one epoch of generative SFT and validation-based checkpoint selection. On 113 non-SWE test turns, mainstream models remain at 27.43%–42.48% Hit@1, while targeted SFT shows similar directional gains."
+        },
+        {
+          "page": 27,
+          "top": 0.49512500000000004,
+          "left": 70.866,
+          "title": "Capability Correlations, External User Signals, and Downstream Proxy Validation",
+          "children": [],
+          "summary": "Across five matched mainstream models, overall and terminal Hit@1 correlate strongly with the public AA Intelligence Index, but non-terminal correlations are weaker; within-family generational results are mixed. Exploratory leaderboard rank comparisons suggest stronger alignment for overall and terminal performance than for non-terminal performance, but involve only four or five overlapping models and are descriptive, not statistical tests. In a controlled 114-task Telecom proxy with assistant wording, length, and tool calls held fixed and only unit order changed, GLM-5.3 and DeepSeek-V4-Pro guidance reach 81.58% final success versus 77.19% unguided, while reducing mean turns and long loops; the excerpt’s account of Nex-N2-Pro’s trade-offs is truncated."
+        },
+        {
+          "page": 29,
+          "top": 0.805334595959596,
+          "left": 70.866,
+          "title": "SFT Behavioral Audit, Structural Controls, and Case Studies",
+          "children": [],
+          "summary": "A 1,000-instance audit finds that SFT can exploit last-line position, whereas non-terminal SFT avoids that shortcut more effectively and improves focus selection; examples also show both successful targeting and premature handoff errors. On the official non-terminal test set, Qwen3-8B NT-SFT scores 52.34% Hit@1, above frozen text/structure and structure-plus-execution controls at 36.14% and 37.99%. Downstream tests across 4,122 episodes show severe tool-wrapper collapse for full-parameter 8B SFT, while LoRA retains tool syntax but can still reduce task success; 30B LoRA’s measured decline is not statistically clear from its reported confidence interval."
+        },
+        {
+          "page": 31,
+          "top": 0.6076565656565657,
+          "left": 70.866,
+          "title": "Supplementary User Modeling and User Simulator Experiments",
+          "children": [],
+          "summary": "Context and intent prompting yield small non-terminal gains in the reported DeepSeek comparison, while cross-session memory frameworks mostly produce modest changes; CoCo-PE improves non-terminal precision, but OpenClaw substantially lowers non-terminal Hit@1. A case study illustrates that broad goals and stored history can miss an immediate reaction to a specific line in the current response. User simulators also remain limited: zero-shot end-to-end exact match is below 9%, and SWE-chat-finetuned simulators reach only 25%–29% end-to-end exact match, despite 32%–37% latest-body exact match."
+        },
+        {
+          "page": 33,
+          "top": 0.3694280303030303,
+          "left": 70.866,
+          "title": "Official Evaluation Prompt and Controlled Prompt Comparison",
+          "children": [],
+          "summary": "The official prompt asks models to identify and rank groups of response lines likely to attract user attention, using the preceding conversation, and permits an empty prediction. Reframing the task as predicting the next-turn reply line sharply raises terminal Hit@1 (87.08%–96.49%) but lowers non-terminal Hit@1 to 15.32%–27.10%; a forced single-focus prompt also performs modestly. The authors retain the main prompt because deciding whether a salient focus exists is part of the task, and report that abstentions and parsing failures are too rare to explain the low non-terminal scores."
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,321 @@
+{
+  "version": "2612.29160v1",
+  "sha256": "7ccda94bf6a129308e2caa217ff402a9259cf1d8f9ddb303997fb4a7c2df2904",
+  "writer": "gpt-6-luna",
+  "reviewer": "gpt-6-luna",
+  "tree": [
+    {
+      "page": 1,
+      "top": 0.7771843434343434,
+      "left": 70.866,
+      "title": "Introduction",
+      "children": [],
+      "summary": "ESPA is a personal assistant designed to run frontier-scale models locally, addressing the exposure of sensitive device data to cloud inference. Its design targets redundant data movement in inference, context processing, and tool use: LUMI caches experts across storage, host RAM, and GPU memory; Log-Structured Context preserves reusable prompt prefixes; and FusedSearch combines retrieval steps into one bounded call. The authors report that LUMI runs models up to 2.1× larger on a laptop and 16× larger on a phone than prior local systems, while emphasizing that outbound actions still require user approval."
+    },
+    {
+      "page": 4,
+      "top": 0.42895959595959593,
+      "left": 70.866,
+      "title": "Related Work",
+      "children": [],
+      "summary": "Prior assistant and inference systems either rely on cloud models or generally assume that model weights, including MoE expert pools, fit in memory; ESPA instead targets expert pools larger than host RAM and runs inference on-device. For context reuse, earlier approaches prune or summarize prompts, whereas Log-Structured Context keeps prompts append-only and folds overflow by extraction. Agent-search systems commonly spend a model round per page, a costly pattern under local inference. ESPA also distinguishes itself from prior security defenses by removing the remote model provider from the trust boundary, while retaining provenance controls and approval requirements for external actions."
+    },
+    {
+      "page": 5,
+      "top": 0.19508712121212124,
+      "left": 70.866,
+      "title": "ESPA Overview",
+      "children": [
+        {
+          "page": 5,
+          "top": 0.35661868686868686,
+          "left": 70.866,
+          "title": "Problem Formulation",
+          "children": [],
+          "summary": "For a request with R model rounds, prompt P_i, cached-prefix length c_i, and n_i decoded tokens, latency is modeled as the sum of prefill time for |P_i| − c_i tokens and decode time for n_i tokens across all rounds. When an MoE expert pool exceeds device memory, the authors argue that data movement dominates these terms. They identify repeated reads of evicted experts, repeated layer reads across prefill chunks, re-prefilling history after prompt rewrites, and reprocessing accumulated context for each page-read round; ESPA maps each source to a corresponding reduction mechanism."
+        },
+        {
+          "page": 5,
+          "top": 0.7199368686868688,
+          "left": 70.866,
+          "title": "LUMI: Hierarchical Expert Caching Beyond Memory",
+          "children": []
+        },
+        {
+          "page": 7,
+          "top": 0.47654166666666664,
+          "left": 70.866,
+          "title": "Log-Structured Context: Incremental Context Reuse",
+          "children": [],
+          "summary": "Log-Structured Context (LSC) preserves KV-cache reuse by requiring each new prompt to extend the previous prompt byte for byte with the prior reply and new user or tool content; it stores generated replies exactly rather than reserializing them. When history exceeds budget B, it trims infrequently from B to ρB (ρ = 0.6), at complete-round boundaries, replacing removed rounds with a summary of at most 500 words. Under the stated assumptions of ∆ ≪ B and a retained prior-turn KV cache, the prefix breaks once every (1−ρ)B/∆ turns, yielding amortized prefill of ∆/(1−ρ) tokens per turn. KV relocation can further avoid re-prefilling retained tokens for rotary-embedding attention, but is approximate, modeled rather than measured, and does not apply to recurrent or linear-attention state."
+        },
+        {
+          "page": 10,
+          "top": 0.34024999999999994,
+          "left": 70.866,
+          "title": "FusedSearch: Retrieval in One Bounded Operation",
+          "children": [],
+          "summary": "FusedSearch performs parallel search, page retrieval, and passage selection within one tool call, reducing a standard lookup over k pages from 1+k model rounds to one and limiting returned page text to 900 characters per page for the top three pages. It queries first-tier sources in parallel, uses soft and hard search deadlines of 3 s and 6 s, and reads pages within a 3.8 s budget; when at least three results are available, the stated bound is 9.8 s. Returned web passages are logged as untrusted content, and each search call is treated as an outbound action requiring authorization."
+        },
+        {
+          "page": 10,
+          "top": 0.8066792929292929,
+          "left": 70.866,
+          "title": "Security by Construction",
+          "children": [],
+          "summary": "ESPA’s security design assumes the operating system and ESPA process are uncompromised and that users review approval requests. Tool, web, and recalled-memory segments are marked and escaped as untrusted data, while credentials supplied for actions remain in a per-conversation vault for up to two hours so the model does not see them; an on-device scanner flags 31 sensitive-data categories. Network actions pause for approval and are logged with bytes sent and received, and supported paths execute the approved arguments. Page retrieval uses an isolated browser restricted to HTTPS addresses verified as public and pinned at connection time; these are design controls, not evidence of protection against a compromised host."
+        }
+      ],
+      "summary": "ESPA separates an agent layer, built on the OpenCode loop for tool scheduling and permissions, from the LUMI inference engine; they communicate through a local endpoint compatible with OpenAI and Anthropic APIs. Its request-latency model sums, over model rounds, the cost of prefilling uncached prompt tokens and decoding output tokens. The overview identifies three sources of repeated work—expert movement, invalidated prompt prefixes, and repeated tool rounds—and assigns LUMI, Log-Structured Context, and FusedSearch to reduce them. The excerpt describes the architecture and motivation, not a single overall performance result."
+    },
+    {
+      "page": 11,
+      "top": 0.7761123737373737,
+      "left": 70.866,
+      "title": "Experiments",
+      "children": [
+        {
+          "page": 12,
+          "top": 0.4065353535353535,
+          "left": 70.866,
+          "title": "Experimental Setup",
+          "children": [],
+          "summary": "The evaluation used an RTX 5090 laptop with a 24 GB GPU and 192 GB host memory as the reference, plus an RTX 5070 Ti laptop, RTX Spark, an M5 Max MacBook Pro with 128 GiB unified memory, and an iPhone 18 Pro Max with 12 GB memory. Eleven published checkpoints spanning 2B to 1.6T parameters were tested without retraining or conversion. Prefill throughput used 8,192 fresh prompt tokens, while decode throughput covered 200 steps; reported values are medians of three fresh-process runs, with LUMI in lossless mode unless noted."
+        },
+        {
+          "page": 12,
+          "top": 0.5894507575757576,
+          "left": 70.866,
+          "title": "Model Scale and Throughput",
+          "children": [],
+          "summary": "On a 24 GB GPU, LUMI ran checkpoints up to 1.6T parameters; four models above 700B decoded at 2.1–9.9 tokens/s, and the 1.6T DeepSeek-V4-Pro reached 2.07 tokens/s. The authors report that their largest models are 2.1× the prior reported laptop/workstation scale and 16× the phone scale; on an iPhone, a 748B model decoded at about 1.5 tokens/s with a 1.2 GB peak footprint. Paired runtime tests found LUMI matched or exceeded the alternatives, with the largest gain—15.1× decode—when native FP8 weights exceeded Mac unified memory; results compare whole runtimes, not isolated components."
+        },
+        {
+          "page": 13,
+          "top": 0.7808926767676767,
+          "left": 70.866,
+          "title": "Analysis of LUMI",
+          "children": [],
+          "summary": "The authors report bit-identical outputs for LUMI’s lossless movement and graph optimizations: captured per-layer graphs matched individually launched kernels across DeepSeek-V4-Pro’s 61 layers, and tested builds produced identical logits after 200 tokens. On that model, overlapping copies with SSD reads cut exposed copy wait from 291 to 87 ms, while per-layer graphs reduced non-movement time from 200 to 64 ms; with a PCIe Gen5 drive, token latency was 553 ms, largely limited by SSD reads. Several prior offloading strategies offered little benefit or regressed performance, including speculative prefetching, which slowed decode by 20%."
+        },
+        {
+          "page": 15,
+          "top": 0.5263914141414141,
+          "left": 70.866,
+          "title": "Log-Structured Context",
+          "children": [],
+          "summary": "Carrying the KV cache across turns reduced Qwen3.6 follow-up time-to-first-token from about 3 seconds to 0.05–0.08 seconds, with identical generated outputs. In a synthetic retrieval test, extractive folding reduced approximately 288K-token messages to about 1.66K prefilled tokens, and all three tested models returned the target record in both turns; two models served 98–99% of follow-up input from cache. For a 214,724-token input, folding reduced Qwen3.8 Flash-Next TTFT from 84.28 to 5.00 seconds. The authors caution that selected excerpts can change across turns, breaking cache reuse, and may omit entities absent from the latest question."
+        },
+        {
+          "page": 16,
+          "top": 0.23037878787878793,
+          "left": 70.866,
+          "title": "FusedSearch",
+          "children": [],
+          "summary": "Across 20 Chinese and English queries, FusedSearch combined a six-result search with reading three pages in one tool call, versus four sequential calls for the search-then-fetch baseline. Median text returned to the model fell from 18,779 to 3,087 characters, and median tool latency fell from 12.4 to 6.8 seconds; FusedSearch was faster on all queries and never exceeded 8.3 seconds. These measurements exclude model time, so the latency savings with a model in the loop are at least as large. A deadline can omit pages: FusedSearch read 1.85 of three pages on average versus 2.15 for the baseline, sometimes requiring a later full-page fetch."
+        }
+      ]
+    },
+    {
+      "page": 16,
+      "top": 0.6042853535353535,
+      "left": 70.866,
+      "title": "Conclusion",
+      "children": [],
+      "summary": "The authors present ESPA as a personal-assistant system intended to run large MoE models on consumer devices while keeping sensitive personal data local and limiting external actions to user-authorized operations. Its components target data movement in inference, context processing, and tool execution: LUMI served a 1.6T-parameter model on a 24 GB laptop GPU, Log-Structured Context reduced follow-up TTFT from about 3 seconds to under 0.1 seconds, and FusedSearch used one bounded call with 6.3× less returned text. The conclusion frames these experimental results as evidence that frontier-scale personal intelligence is feasible, rather than establishing that every consumer workload will achieve the same performance."
+    },
+    {
+      "page": 21,
+      "top": 0.035790404040404046,
+      "left": 70.866,
+      "title": "LUMI: Additional Design Details",
+      "children": [
+        {
+          "page": 21,
+          "top": 0.05901136363636359,
+          "left": 70.866,
+          "title": "Phase-Aware Cache Sizing",
+          "children": [],
+          "summary": "LUMI adjusts cache allocation to the memory demands of each phase: prefill needs workspace for token tiles and expert waves, while decode can return much of that workspace to resident experts. With lossy acceleration enabled on DeepSeek-V4.1-Flash, the runtime checks free memory before expanding the GPU cache for decode and releases the extra slots before the next prefill; a Windows RTX 5090 laptop run grew the FP8 cache from 588 to 729 expert slots. On iPhone, the app’s operating-system memory allowance caps both prefill batch size and expert lookahead."
+        },
+        {
+          "page": 21,
+          "top": 0.1959217171717171,
+          "left": 70.866,
+          "title": "Weight Format",
+          "children": [],
+          "summary": "LUMI converts each checkpoint once into FTW, preserving native tensor types and packed bytes rather than re-quantizing weights. Routed-expert tensors form contiguous rows, with tensor starts and shard boundaries aligned to 4 KiB for direct I/O; checksums are verified before the converted index is published. For DeepSeek-V4-Pro, an expert row is 33.47 MiB and a 384-expert layer spans 12.55 GiB. Full expert rows are the atomic units for SSD reads, host-to-device copies, and eviction."
+        },
+        {
+          "page": 21,
+          "top": 0.5289040404040404,
+          "left": 70.866,
+          "title": "Enforcing Inclusion",
+          "children": [],
+          "summary": "LUMI enforces inclusion by limiting the GPU pool to the host-pool size and preventing a host slot from being reclaimed while its expert is resident on or being filled into the GPU. Host slots used by in-flight copies are reference-counted until DMA completion, preventing SSD reads from overwriting active source data. The authors also state that inclusion avoids a deadlock possible in non-inclusive designs, where the GPU can pin more distinct experts than the host pool can back."
+        },
+        {
+          "page": 21,
+          "top": 0.6679684343434342,
+          "left": 70.866,
+          "title": "Prefill",
+          "children": [],
+          "summary": "For a 462-token DeepSeek-V4-Pro prompt, LUMI’s wave-based prefill read 507 GiB from SSD and reached the first token in 104 seconds, versus 1,469 GiB and 225 seconds for whole-layer staging; both paths achieved the same effective read bandwidth. Waves process token chunks sized to the GPU pool and load only their routed experts, so prefill time tracked bytes read. LUMI overlaps reads and computation with host-slot prefetching, early routing-based reads, and CUDA-event handoffs; the authors verified exact logit agreement for accepted optimizations under matching checkpoints, precisions, and chunk boundaries."
+        },
+        {
+          "page": 22,
+          "top": 0.13781818181818187,
+          "left": 70.866,
+          "title": "Low-Bit Kernels and Lossy Acceleration",
+          "children": [],
+          "summary": "LUMI computes directly from native packed formats, including FP4, FP8, NVFP4, and mixed GGUF quantizations down to 2.00 bits per weight. Its single-token decode kernels unpack and scale tiles within the matrix–vector product, avoiding a BF16 intermediate, and fuse selected adjacent operations. Optional lossy acceleration drops the lowest-weight routed expert per layer and rescales the remaining router weights in FP32, evaluating five rather than six experts on DeepSeek models; prefill may also use half-precision tensor-core batches. Because this changes model computation, reported measurements identify whether it was enabled."
+        },
+        {
+          "page": 22,
+          "top": 0.43468055555555557,
+          "left": 70.866,
+          "title": "Unified-Memory Backends",
+          "children": [],
+          "summary": "On unified-memory devices, LUMI uses a two-tier SSD-to-memory hierarchy. Apple-silicon Metal backends stream routed experts into fixed per-layer slots, compute on resident experts while background workers fetch misses, and retain recent experts across requests; the iPhone keeps non-expert weights and a compact expert cache in RAM and uses lookahead scheduling to reduce read stalls. On RTX Spark, LUMI instead uses one bounded CUDA allocation, unbuffered Windows I/O, and a small pinned staging buffer, overlapping SSD fills with computation. An experimental operator-level runtime supports other decoder MoE architectures with correctness, but not the speed of hand-tuned paths."
+        }
+      ],
+      "summary": "LUMI stores checkpoint tensors in FTW while preserving their native packed bytes and data types; routed experts are contiguous, 4 KiB-aligned rows and the atomic unit for SSD reads, copies, and eviction. Its inclusive host/GPU cache design prevents slots from being reclaimed while copies are in flight. For a 462-token DeepSeek-V4-Pro prompt, wave-based prefill read 507 GiB and reached first token in 104 seconds, versus 1,469 GiB and 225 seconds for whole-layer prefill, with similar effective read bandwidth. Optional lossy acceleration drops the lowest-weight routed expert per layer and changes the model computation; reported measurements therefore distinguish it from lossless operation."
+    },
+    {
+      "page": 22,
+      "top": 0.6664810606060607,
+      "left": 70.866,
+      "title": "The Agent Layer: Additional Details",
+      "children": [
+        {
+          "page": 22,
+          "top": 0.7029835858585859,
+          "left": 70.866,
+          "title": "Deployments",
+          "children": [],
+          "summary": "LUMI runs as a local service on Linux and Windows systems with discrete NVIDIA GPUs, alongside a native host agent and browser workspace; a companion manager handles checkpoint conversion, model loading, and memory budgets. On Apple-silicon Macs, ESPA is a native app backed by LUMI’s Metal runtime over unified memory. The iPhone app can run a model locally or pair with a user’s Mac. On RTX Spark, an ARM64 Windows system with 32 GiB of unified memory, LUMI streams weights from SSD into one bounded unified-memory cache."
+        },
+        {
+          "page": 23,
+          "top": 0.035790404040404046,
+          "left": 70.866,
+          "title": "Retrieval Safeguards",
+          "children": [],
+          "summary": "ESPA keeps retrieval local and scoped: search reads only the current snapshot, clearing a thread removes its recall history but preserves durable preferences, and changing embedding models creates a fresh index. If local embeddings are unavailable, it uses bounded lexical search rather than a cloud embedding API. At-rest encryption is optional and does not cover vector indices or partition metadata; scheduled tasks and mail run only while the host is active."
+        },
+        {
+          "page": 23,
+          "top": 0.17918813131313135,
+          "left": 70.866,
+          "title": "Applications",
+          "children": [],
+          "summary": "ESPA supports mail, calendars, reminders, meetings, messaging, terminals, web search, scoped files and notes, and user-provided device APIs across the listed platforms. For Windows WeChat, it verifies the target chat and each sent item, using on-device OCR when accessibility data is unavailable; a failed receipt stops the sequence and prompts user inspection. The browser workspace and native app share a conversation and tool protocol."
+        },
+        {
+          "page": 23,
+          "top": 0.585104797979798,
+          "left": 70.866,
+          "title": "Security Controls",
+          "children": [],
+          "summary": "The evaluated configuration contacts no remote model endpoint; on iPhone, inference uses the in-app runtime and local weights without chat telemetry. For supported replay paths, execution uses the exact user-approved arguments, and ESPA reports success only after a tool receipt; its transfer log records ESPA tool calls, not all system network traffic. Phone pairing requires a certificate-bearing invitation and expiring six-digit code, while the isolated browser accepts only public HTTPS destinations resolving to publicly routable addresses."
+        }
+      ],
+      "summary": "ESPA’s local agent layer spans native services and apps, with checkpoint and memory management on desktop systems and shared conversation and tool protocols across platforms. The excerpt describes retrieval safeguards that keep search within the current snapshot, separate indices when embedding models change, and use bounded local lexical search if embeddings are unavailable; optional encryption does not cover vector indices or partition metadata. Tool actions include verification before reporting success, while security controls bind approved replay actions to their exact payload and isolate browsing to public HTTPS destinations."
+    },
+    {
+      "page": 24,
+      "top": 0.15275757575757581,
+      "left": 70.866,
+      "title": "LUMI Evaluation: Additional Details and Results",
+      "children": [
+        {
+          "page": 24,
+          "top": 0.18369191919191924,
+          "left": 70.866,
+          "title": "Devices, Models and Protocol",
+          "children": []
+        },
+        {
+          "page": 25,
+          "top": 0.3634671717171717,
+          "left": 70.866,
+          "title": "Largest Model Run by Local Systems",
+          "children": []
+        },
+        {
+          "page": 25,
+          "top": 0.4464848484848485,
+          "left": 70.866,
+          "title": "Apple Devices",
+          "children": [],
+          "summary": "On the MacBook Pro, most checkpoints were tested with an 8,192-token prompt and 200 generated tokens, but the GLM-5.3 runs used 1,024 tokens because the runner lacks its sparse-attention indexer and is exact only within a 2,048-token window. Reported measurements also vary by repetition and decoding setup, including use of a multi-token prediction head; the authors note these protocol qualifications and that a separate runtime comparison used a different workload. Qwen3.6 NVFP4 is omitted because no Metal runner was available."
+        },
+        {
+          "page": 25,
+          "top": 0.8331818181818181,
+          "left": 70.866,
+          "title": "Reported Results of Other Runtimes on Other Hardware",
+          "children": [],
+          "summary": "The authors report a controlled iPhone comparison in which LUMI prefills 36% faster and decodes 26% faster than LES on the same hardware, checkpoint, and protocol. Other runtime figures use different machines or protocols and are therefore order-of-magnitude references, not a strict ranking. On 12 GB GPUs with 64 GB host memory, LUMI’s 2-bit DeepSeek-V4.1-Flash decode rate is roughly twice Strata’s reported rate, while Strata reports higher prefill than LUMI’s lossless path; LUMI exceeds that prefill with lossy acceleration."
+        },
+        {
+          "page": 26,
+          "top": 0.8472714646464646,
+          "left": 70.866,
+          "title": "Token-Time Breakdown: Further Measurements",
+          "children": [],
+          "summary": "Overlapping early copies increased route-classification time from 75 to 161 ms, but reduced combined classification-and-copy time from 365 to 248 ms; avoiding roughly 12,000 concurrent kernel dispatches further cut classification from 214 to 147 ms without changing hit rates or SSD reads. An isolated fused gather reached 39 GB/s, falling to about 22 GB/s during SSD reads, indicating host memory-bandwidth contention. Raising host cache capacity from 120 to 160 GiB reduced SSD reads per token by 16.6%, SSD wait by 47 ms, and latency from 548.9 to 507.3 ms, without changing PCIe copy volume. Later optimizations improved decode throughput and cold-prompt time to first token in reported tests, but the prefill results came from single screening runs."
+        },
+        {
+          "page": 27,
+          "top": 0.44663131313131316,
+          "left": 70.866,
+          "title": "Numerical Consistency",
+          "children": [],
+          "summary": "The authors report that lossless LUMI optimizations change weight placement and transfer timing, not computation: transfer overlap preserved hit rates and expert counts, and per-layer CUDA graphs matched eager execution bit for bit across 61 layers. Checked prefill positions matched baseline full-vocabulary logits exactly; two DeepSeek-V4-Pro builds also produced identical 129,280-entry vocabulary vectors after 200 decoded tokens, and the iPhone implementation matched reference fingerprints for 200 diagnostic steps. Lossy acceleration did change outputs: reducing MiniCPM-V from eight routed experts to six or four preserved the lossless top-1 prediction on 196 or 186 of 200 steps, respectively."
+        }
+      ],
+      "summary": "The evaluation covers five device classes and eleven checkpoints, with models ranging from 2B to 1.6T parameters. Unless noted otherwise, prefill uses 8,192 fresh tokens and decode uses 200 synchronized steps after a 50-token prompt; most results are medians of three fresh-process runs, while iPhone figures average two. The appendix reports, among other results, that increasing a host cache from 120 to 160 GiB reduced SSD reads per token by 16.6% and latency from 548.9 to 507.3 ms in one interleaved test; results depend on device, model, encoding, and workload, and the authors caution against cross-device ranking."
+    },
+    {
+      "page": 27,
+      "top": 0.6331464646464646,
+      "left": 70.866,
+      "title": "Log-Structured Context: Additional Details",
+      "children": [],
+      "summary": "The log-structured context workflow appends the new turn, recent tool results, bounded recalled passages, and enabled tool schemas, while prefilling only tokens absent from the KV cache. ESPA checks tool calls against saved permissions; network actions pause for user approval, and actions and tool receipts are recorded. Small context windows receive fewer tools or none, and memory retrieval is partitioned by user, thread, and embedding model, with bounded passage counts and a sensitive-data scanner. For an append-only log cut from capacity B to fraction ρ, the appendix derives amortized prefill C = Δ/(1−ρ) and average utilization u ≈ (1+ρ)/2; at target utilization θ = 0.8, the fixed-cut optimum is ρ = 0.6 and C = 2.5Δ. This is a model-based result for fixed cut fractions, not a measured policy comparison."
+    },
+    {
+      "page": 28,
+      "top": 0.7553434343434343,
+      "left": 70.866,
+      "title": "Log-Structured Context: Evaluation Details",
+      "children": [],
+      "summary": "Runtime reuse was evaluated on a MacBook Pro with Qwen3.6 in 4-bit and BF16; extractive folding was tested on an RTX 5090 laptop with three specified models and quantizations, using greedy decoding with thinking disabled. Output rollover retains the fitted prompt, the first twelfth and most recent third of generated tokens, then rebuilds KV state; in a 2,048-token window, tested models completed 720-token replies with two rollovers and answered a follow-up, though measured throughput included pauses. Folding can select different spans for a follow-up, increasing TTFT in reported cases, and may omit unasked-about entities or conditions. The folding tasks were synthetic, and standalone Mac runners estimate input length from serialized bytes rather than tokenizer counts."
+    },
+    {
+      "page": 29,
+      "top": 0.25585858585858584,
+      "left": 70.866,
+      "title": "FusedSearch: Additional Details",
+      "children": [],
+      "summary": "FusedSearch combines search and page reading into one tool call: it waits on a 3-second soft and 6-second hard deadline, reads pages in parallel within a 3.8-second budget, and returns query-matching passages of up to 900 characters per page rather than full page text. Repeated lookups are cached for 10 minutes, and retrieved text is labeled untrusted; local reading can fall back to a cloud reader receiving only a public URL, never a credential-bearing URL. Evaluation used 20 queries from one client on 10 December 2026. It did not assess answer correctness, subsequent web-fetch frequency, or end-to-end latency with a model in the loop; passage selection is lexical and search latency depends on network and third-party engines."
+    },
+    {
+      "page": 29,
+      "top": 0.8171338383838384,
+      "left": 70.866,
+      "title": "ESPA in Use",
+      "children": [],
+      "summary": "Recorded ESPA macOS tasks demonstrate local-model workflows, including drafting email, detecting and hiding sensitive data, generating code, and asking before running a terminal script; the user canceled that script, so nothing ran. In the paper-search task, the only network action was an approved search. Windows recordings also show meeting booking, email, and messaging actions after recipient and payload review, with completion reported only after an application receipt. These recordings illustrate system behavior rather than measure task success rates."
+    },
+    {
+      "page": 30,
+      "top": 0.40369065656565656,
+      "left": 70.866,
+      "title": "Lessons from Building LUMI",
+      "children": [],
+      "summary": "The authors report that common MoE techniques can fail at trillion-parameter scale on a laptop because routing misses are in a cold tail: tested predictors covered little of the misses, and a cross-layer prefetcher achieved about 2% hit rate versus roughly 50% needed to break even, while slowing decoding by 20%. Cache-policy changes offered little net benefit; trace replay suggested about 704 GPU slots (≈24 GB) would be needed to substantially reduce copy volume. CPU expert execution also failed to help on the reference laptop because CPU streaming and PCIe bandwidth were similar and shared memory bandwidth was contested. Whole-layer prefill read 2.9× the bytes and took 2.2× as long as the wave path; the authors identify direct NVMe-to-GPU streaming as a potential remedy unavailable on their laptop."
+    }
+  ]
+}

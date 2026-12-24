@@ -1,0 +1,248 @@
+{
+  "version": "2612.18985v1",
+  "sha256": "001f1f7316939acd31550e64705b0fba06d9eefd5ce4bab1d8af60b964bf8f81",
+  "writer": "gpt-6-luna",
+  "reviewer": "gpt-6-luna",
+  "tree": [
+    {
+      "page": 2,
+      "top": 0.426733896352255,
+      "left": 70.866,
+      "title": "Introduction",
+      "children": [],
+      "summary": "Echo-RoboWorld adapts a video model to generate robot head-camera futures conditioned on the initial image, scene description, and synchronized projected end-effector targets, while retaining the demonstrations’ original commands as supervision. The authors report higher aesthetic quality and lower FID/FVD than open baselines on eight shared WorldArena scenes, and 75.32 versus DreamDojo’s 58.79 on ERWBench. In training pilots, expanding Mixture-H from 10k to 982k distinct windows reduced held-out action loss from 0.02561 to 0.00781; replacing 20% of RoboTwin head views raised clean Elo by 52 points, while higher replacement rates reduced clean Elo below the simulator-only baseline. Generated outcomes are not labeled as successful."
+    },
+    {
+      "page": 3,
+      "top": 0.5561819240043235,
+      "left": 70.866,
+      "title": "Related Work",
+      "children": []
+    },
+    {
+      "page": 4,
+      "top": 0.7576417346684247,
+      "left": 70.866,
+      "title": "Echo-RoboWorld",
+      "children": [
+        {
+          "page": 4,
+          "top": 0.8627326610364775,
+          "left": 70.866,
+          "title": "Head-camera video adaptation",
+          "children": [],
+          "summary": "The model represents future head-camera video conditioned on the initial frame, scene description, and synchronized bimanual end-effector trajectory. Robot states are aligned to video timestamps; clips retain per-arm 3D position, 6D rotation, aperture in [0, 1], and joint angles where available, with missing channels masked rather than treated as stationary. Adaptation uses 480 × 832 footage and preserves the pretrained H3 video VAE, text encoder, and DiT; the 243-frame, 24-fps action-conditioned recipe uses 176,553 windows from 68,245 episodes and is trained separately from the 294-frame, 30-fps recipe."
+        },
+        {
+          "page": 5,
+          "top": 0.6085925714760835,
+          "left": 70.866,
+          "title": "Decoupled EEF conditioning and scene text",
+          "children": [],
+          "summary": "To separate hand motion from static scene description, the method encodes valid arm poses relative to frame 0 and projects tool tips into calibrated camera coordinates, retaining only in-image points with depth above 0.05 m. Each arm contributes a Gaussian heatmap (σ = 1.5 latent-grid cells), heatmap-weighted normalized depth, and aperture, forming six spatial channels. A zero-initialized residual projection injects changes from the initial map into video patch tokens, preserving pretrained behavior at initialization; captions describe the initial scene but omit motion and gripper timing. These maps encode commanded, not measured, motion."
+        },
+        {
+          "page": 6,
+          "top": 0.8043592393305539,
+          "left": 70.866,
+          "title": "Efficient batch generation",
+          "children": [],
+          "summary": "Batch rollout cost is reduced with video sparse attention in the student, few-step distillation of the teacher ODE, and an optional approximate decoder for export; the full video VAE still encodes the first frame. Distillation retains the teacher’s spatial end-effector residual path, and the authors recheck action response using matched interventions before selecting a student for batch generation. Parallel generation increases batch throughput, not the speed of an individual window."
+        },
+        {
+          "page": 7,
+          "top": 0.5586988799011747,
+          "left": 70.866,
+          "title": "Audited H-packs and training consumers",
+          "children": [
+            {
+              "page": 7,
+              "top": 0.7536661559111049,
+              "left": 70.866,
+              "title": "Training datasets",
+              "children": [],
+              "summary": "Mixture-H provides 982,430 training windows and 4,096 holdout windows drawn from disjoint source episodes; for OpenWAM α continuation, each pair uses nine generated frames, scene text, and source absolute end-effector targets, with equal video and action flow-matching loss weights and unsupported action dimensions masked. Separately, 88,939 RoboTwin windows pass audit, of which 16,889 pair uniquely with simulator training episodes. Fine-tuning can substitute the generated head view while retaining wrist views, controller targets, and simulator-only normalization; pairing does not verify the generated outcome."
+            }
+          ],
+          "summary": "An H-pack contains the generated head-camera video, initial frame, source actions, available spatial maps, and source-episode link. Auditing checks completeness and provenance (G0), then trajectory validity and video–action alignment (G1), excluding failures such as undecodable clips; verified execution, success, or preference evidence is a separate G2 criterion. Because source commands indicate intended motion rather than confirmed generated behavior, H-packs leave task success unknown."
+        }
+      ],
+      "summary": "Echo-RoboWorld adapts the MiniMax H3 video prior to robot head-camera footage and generates futures from an initial frame, a scene caption, and synchronized bimanual end-effector trajectories. It projects calibrated hand targets into spatial maps, stores generated clips with source commands and episode provenance in audited H-packs, and uses these pairs for world-action pretraining or policy fine-tuning. The commands express intended motion, not verified generated execution, and the audit does not establish task success."
+    },
+    {
+      "page": 8,
+      "top": 0.5636460820297188,
+      "left": 70.866,
+      "title": "Experiments",
+      "children": [
+        {
+          "page": 8,
+          "top": 0.6137238831676347,
+          "left": 70.866,
+          "title": "Evaluation setup",
+          "children": [],
+          "summary": "WorldArena compares models on eight shared scenes using image quality, aesthetics, dynamics, and agreement with observed futures; open I2V models receive the initial frame and text, while Echo-RoboWorld also receives EEF conditioning. ERWBench uses 50 clips with action conditions and time-aligned references, scoring fidelity, temporal quality, detail sharpness, and endpoint quality on a matched 5-second horizon. Its motion-first Overall excludes sharpness, and the reported Echo-RoboWorld EWMBench and WorldOracle values are local estimates, not official submissions; WorldOracle covers Interaction only."
+        },
+        {
+          "page": 9,
+          "top": 0.15412939932770314,
+          "left": 70.866,
+          "title": "Video quality",
+          "children": [],
+          "summary": "Across eight WorldArena scenes, Echo-RoboWorld leads on aesthetic quality and JEPA and records the lowest FID and FVD, but does not lead on image quality or dynamics; paired futures span 0.1–2.4 seconds. On ERWBench’s matched 5-second rsi5 protocol, it scores 75.32 Overall, above Cosmos 3 Nano at 71.55 and DreamDojo at 58.79. These are benchmark-specific comparisons, and the ERWBench Overall excludes detail sharpness."
+        },
+        {
+          "page": 9,
+          "top": 0.7400681799284943,
+          "left": 70.866,
+          "title": "Adaptation fidelity",
+          "children": []
+        },
+        {
+          "page": 9,
+          "top": 0.8541899773129507,
+          "left": 70.866,
+          "title": "Fixed-budget Mixture-H continuation",
+          "children": []
+        },
+        {
+          "page": 12,
+          "top": 0.40793571606741974,
+          "left": 70.866,
+          "title": "RoboTwin head substitution SFT",
+          "children": [],
+          "summary": "In a single-seed RoboTwin pilot, OpenWAM α was fine-tuned for 2,000 updates on 32k windows while replacing only head RGB with paired audited H observations; wrist views, EEF targets, and S-only normalization were retained. A 20% H quota gave the best tested clean Elo change (+52), whereas 40%, 60%, and 80% fell below the simulator-only baseline; randomized Elo peaked at +223 with 60% H and eased to +195 at 80%. The results suggest a dose-dependent tradeoff, but are pilot policy outcomes, not proof of task success in generated windows."
+        }
+      ],
+      "summary": "The experiments assess video quality, reconstruction fidelity, data scaling, compute allocation, and downstream policy fine-tuning. Echo-RoboWorld performs well on several video metrics and matched-horizon ERWBench scoring, while fixed-update Mixture-H continuation shows lower held-out action loss with more distinct windows; a RoboTwin pilot finds different head-image substitution rates favor clean versus randomized Elo. Several results are limited to small or overlapping datasets, single-seed experiments, and proxy losses rather than evidence of general policy success."
+    },
+    {
+      "page": 12,
+      "top": 0.7071363242228795,
+      "left": 70.866,
+      "title": "Limitations",
+      "children": [],
+      "summary": "The authors note that a single head-camera view can hide grippers or contact surfaces and that whole-frame similarity may reward static backgrounds; calibration and absolute EEF availability also vary across robots. Faster generation may reduce fine-grained action response. Mixture-H and scratch sweeps use one seed and evaluate generated observations, while the closed-loop SFT pilot also uses one seed and only a subset of tasks; lower action loss alone does not establish transfer or task success. ERWBench and the matched AgiBot study are small local diagnostics, and footage redistribution remains subject to source-dataset licenses."
+    },
+    {
+      "page": 13,
+      "top": 0.43538348240268915,
+      "left": 70.866,
+      "title": "Conclusion",
+      "children": [],
+      "summary": "Echo-RoboWorld generates a second head-camera observation from a recorded action sequence, using projected EEF targets as spatial references and retaining source episodes for traceability. In the reported fixed-budget pretraining experiment, more distinct windows reduced held-out action prediction loss across four data families; in the RoboTwin pilot, 20% head-view substitution produced the best tested clean Elo, while 60% produced the largest randomized gain. These results support choosing the fine-tuning mixture for deployment conditions, but do not establish broad policy success."
+    },
+    {
+      "page": 29,
+      "top": 0.4453539060922448,
+      "left": 70.866,
+      "title": "Evaluation protocols and training data",
+      "children": [
+        {
+          "page": 29,
+          "top": 0.5006806114813099,
+          "left": 70.866,
+          "title": "Adaptations of public benchmarks",
+          "children": [],
+          "summary": "The reported benchmark comparisons are local adaptations, not official submissions, and their input or scoring differences limit direct rankings. WorldArena uses different resolutions and conditioning for open image-to-video models versus Echo-RoboWorld; EWMBench uses 12 clips with sparse DINO SceneC, and WorldOracle reports Interaction on 20 clips while omitting other official measures. Dense-future scores use selected cases and therefore should not be interpreted as population estimates."
+        },
+        {
+          "page": 29,
+          "top": 0.8874342253738612,
+          "left": 70.866,
+          "title": "ERWBench protocol",
+          "children": [],
+          "summary": "ERWBench evaluates 50 robot clips spanning tasks, scenes, and interactions, using time-aligned future video only as a scoring reference; action-conditioned models receive EEF inputs, whereas open image-to-video references do not. It is a local diagnostic with training-overlapping examples, not a held-out benchmark. The motion-first Overall combines fidelity, temporal quality, and endpoint quality with weights 0.30, 0.50, and 0.20, excluding detail sharpness; Echo-RoboWorld scores 75.32 on this mixed board, but differing inputs constrain interpretation."
+        },
+        {
+          "page": 30,
+          "top": 0.36571523595719146,
+          "left": 70.866,
+          "title": "Matched head-camera fidelity",
+          "children": [],
+          "summary": "The matched comparison uses the same initial frame, scene caption, and seed to generate 243-frame videos at 24 fps and 480 × 832, with 40 denoising steps and guidance scale 1. Echo-RoboWorld adds spatial EEF residuals to an untuned FL2VA reference; scores average over the 242 future frames and then source episodes. Because all 12 episodes overlap training, the comparison neither isolates the effect of EEF conditioning nor demonstrates generalization."
+        },
+        {
+          "page": 30,
+          "top": 0.5105536352730167,
+          "left": 70.866,
+          "title": "Matched action interventions",
+          "children": [],
+          "summary": "The intervention protocol holds the source window, initial frame, scene description, sampler, and noise fixed while comparing true, stationary, reversed, and absent trajectories; checkpoint checks also include language-only motion control. Reversal tests the generator’s response, not the feasibility of executing reversed motion. The true-versus-stationary future-frame PSNR difference is used as a local measure of action response, separate from appearance or task success; cases lacking calibration or with out-of-view tool tips are excluded as appropriate."
+        },
+        {
+          "page": 30,
+          "top": 0.6714867738065543,
+          "left": 70.866,
+          "title": "Held-out action loss",
+          "children": []
+        },
+        {
+          "page": 31,
+          "top": 0.12194110869591032,
+          "left": 70.866,
+          "title": "Adaptation and data preparation",
+          "children": []
+        }
+      ],
+      "summary": "The appendix describes local benchmark adaptations rather than official evaluations: WorldArena inputs differ between open image-to-video models and Echo-RoboWorld, while EWMBench uses 12 clips and WorldOracle evaluates only selected metrics on 20 clips. ERWBench is a 50-clip local diagnostic with training overlap, and dense-future distributional scores describe selected cases, not population estimates. Training details include action-conditioning configurations and a Mixture-H episode-level split of 982,430 training and 4,096 holdout windows; some dataset counts are unavailable."
+    },
+    {
+      "page": 31,
+      "top": 0.6445818337312474,
+      "left": 70.866,
+      "title": "Extended results, settings, and related work",
+      "children": [
+        {
+          "page": 31,
+          "top": 0.6980365605958022,
+          "left": 70.866,
+          "title": "Dense paired-future scores",
+          "children": [],
+          "summary": "Figure 12 reports dense paired-future scores for Echo-RoboWorld on AgiBot (n=12) and expanded WorldArena (n=16), evaluating frames from 0.1 to 2.4 seconds at 10 fps. It presents PSNR in dB, SSIM and LPIPS, and FID and FVD; FVD is divided by 10 for display. Because the subsets use different inputs and scenes, the authors caution that these scores characterize each setting rather than rank the datasets."
+        },
+        {
+          "page": 32,
+          "top": 0.34677451923647984,
+          "left": 70.866,
+          "title": "Data and compute scaling",
+          "children": [],
+          "summary": "At a fixed 32,768 updates, held-out action loss decreases as the number of distinct training windows grows from 10,000 to 982,430, both overall and in each reported data family. In scratch training on 300,000 windows, the smallest tested model has the lowest action and video loss at the matched proxy-compute budgets; video loss is more sensitive than action loss to model size at matched updates. The separately fitted scaling slopes use one seed and are in-range descriptions, not extrapolations or loss-floor estimates."
+        },
+        {
+          "page": 32,
+          "top": 0.8871562793239022,
+          "left": 70.866,
+          "title": "D243 action-response diagnostic",
+          "children": [],
+          "summary": "In the D243 action-response diagnostic, few-step students do not reach the 0.5 dB threshold for the true-versus-stationary action contrast. The excerpt points to selected comparisons in Figure 16 and a student sweep in Table 6, with the matched intervention protocol described in Section A.4; it provides no further numerical results here."
+        },
+        {
+          "page": 33,
+          "top": 0.8045730439843685,
+          "left": 70.866,
+          "title": "EWMBench scorer reference control",
+          "children": [],
+          "summary": "A reference-only pixel-scorer check on EWMBench, using six cases with three trials each, reports PSNR of 19.0934 dB and SSIM of 0.7806. This check does not run Echo-RoboWorld, so these scores characterize the scorer reference control rather than the model’s performance."
+        },
+        {
+          "page": 34,
+          "top": 0.6830880518832627,
+          "left": 70.866,
+          "title": "Out-of-domain human-egocentric video",
+          "children": [],
+          "summary": "Figure 17 presents qualitative image-and-text generation examples from EgoVerse, Ego4D, and Action100M, testing transfer beyond the robot domain without action conditioning. Generation uses only the initial view and a generic scene prompt, with examples shown at the start, middle, and end; these data are excluded from training and benchmarks. The excerpt provides illustrative examples, not quantitative evidence of out-of-domain performance."
+        },
+        {
+          "page": 36,
+          "top": 0.08917673330245043,
+          "left": 70.866,
+          "title": "Extended discussion of related work",
+          "children": [],
+          "summary": "The discussion situates Echo-RoboWorld among video-generation backbones, action-conditioned world models, robot-data sources, downstream policy uses, and evaluation methods. It emphasizes that a strong video prior and the interface steering it are distinct, and that preserving source actions avoids inferring them from pixels but does not establish that generated outcomes succeed. The authors also caution that local video metrics and action-response probes do not establish policy or task success, which requires separate closed-loop evaluation; partial alignment with public benchmarks does not imply equivalence."
+        }
+      ],
+      "summary": "In fixed-update continuation experiments, held-out action loss decreases as the number of distinct training windows increases within each family. In matched-compute training from scratch on a 300,000-window subset, the smallest tested model has the lowest loss at every budget, but it lies at the tested capacity boundary; video loss is more sensitive to model size than action loss at matched updates. Scaling fits use one seed and a shared 4,096-window holdout, describe only the observed range, and should not be extrapolated. Few-step students fail the 0.5 dB action-response threshold, with reported paired intervals crossing zero; the EWMBench pixel-scorer check is reference-only and does not evaluate Echo-RoboWorld."
+    }
+  ]
+}

@@ -1,0 +1,214 @@
+{
+  "version": "2612.35234v1",
+  "sha256": "7621ee28db7d3aff50e1f2e789af6780485403a3da8b1deda674564be47c3c30",
+  "writer": "gpt-6-luna",
+  "reviewer": "gpt-6-luna",
+  "tree": [
+    {
+      "title": "1. Introduction",
+      "page": 1,
+      "left": 307.44,
+      "top": 0.8180138888888888,
+      "children": []
+    },
+    {
+      "title": "2. Related Work",
+      "page": 3,
+      "left": 55.44,
+      "top": 0.13331818181818192,
+      "children": [],
+      "summary": "Prior native RUAs generate EEF commands directly, while asynchronous VLA methods commonly predict action chunks and some RUA systems prepare queries or forecast commands during execution. The authors distinguish AsyncRUA by retaining a single-command interface: it forecasts the next command, begins executing that forecast while checking it against a new observation, and can use the forecast as a speculative-decoding draft. They also use the forecast to change targets before the EEF stops, addressing motion continuity and smoothness rather than inference delay alone."
+    },
+    {
+      "title": "3. Method",
+      "page": 3,
+      "left": 307.44,
+      "top": 0.6268750000000001,
+      "children": [
+        {
+          "title": "3.1. Problem Formulation",
+          "page": 3,
+          "left": 307.44,
+          "top": 0.8642083333333334,
+          "children": [],
+          "summary": "The baseline considered is a native RUA in which a VLM maps the interaction history, camera images, and measured EEF pose and gripper state to one command per turn. A command specifies EEF translation, rotation, and a gripper action; the robot executes it before the next observation and VLM update, producing alternating wait periods. AsyncRUA uses the current command’s target state and available history to anticipate the next command during execution. This formulation defines the setup but reports no results."
+        },
+        {
+          "title": "3.2. Speculative Forecasting",
+          "page": 4,
+          "left": 55.44,
+          "top": 0.8642083333333334,
+          "children": [],
+          "summary": "After generating command update Y at turn t−1, the VLM estimates the next turn’s starting state by applying that command to the measured state, and forecasts from this estimate, the latest available images, and interaction history. The forecast encodes one provisional EEF command; the robot can execute it while the VLM generates an updated command from the next observation. If the forecast is unfinished when that observation arrives, the robot waits for the remaining forecast tokens before updating."
+        },
+        {
+          "title": "3.3. Command Correction",
+          "page": 4,
+          "left": 307.44000000000005,
+          "top": 0.8491136363636365,
+          "children": []
+        },
+        {
+          "title": "3.4. Motion Blending",
+          "page": 5,
+          "left": 307.44,
+          "top": 0.7057121212121212,
+          "children": [],
+          "summary": "Motion Blending uses the forecast next command as the second segment when the current and forecast motions are sufficiently aligned. The method requires both segment lengths to be at least 2 cm and the 3D turn angle to be no more than 60°; neither command may change gripper state or rotate the EEF by more than 0.10 rad per component. After additional pose, velocity, and braking-room checks, the controller switches the position target early, nominally 1 cm before the current target, while retaining the current orientation target. The new observation is taken at or after this transition."
+        },
+        {
+          "title": "3.5. Timing Analysis",
+          "page": 6,
+          "left": 55.44,
+          "top": 0.42333585858585854,
+          "children": [],
+          "summary": "The timing analysis separates waiting for unfinished forecast tokens, Rₜ, from idle time waiting for the updated command, Wₜ; forecast execution and braking count as execution, not idle time. Episode duration is the sum of both waiting terms across turns plus the control period multiplied by the total execution steps. The authors state that faster correction can reduce Wₜ and leave more time to complete the next forecast, potentially reducing Rₜ₊₁, while Motion Blending can reduce execution steps by avoiding unnecessary deceleration and acceleration. The excerpt provides this accounting framework, not measured savings."
+        }
+      ]
+    },
+    {
+      "title": "4. Experiments",
+      "page": 6,
+      "left": 307.44,
+      "top": 0.09725126262626266,
+      "children": [
+        {
+          "title": "4.1. Experimental Setup",
+          "page": 6,
+          "left": 307.44,
+          "top": 0.2440164141414141,
+          "children": [],
+          "summary": "Both schedules were evaluated on LIBERO, LIBERO-Plus, and LIBERO-PRO, with paired runs starting from the same initial state. They used frozen SPAR-9B-RL-LIBERO-Fast with greedy decoding, vLLM inference on one NVIDIA H100 per engine, and MuJoCo with robosuite; a 20 Hz controller read end-effector pose and gripper width. Trials allowed up to 100 turns and used suite-specific budgets counting idle and execution steps. Episode time includes initial waiting but excludes rendering and communication delays."
+        },
+        {
+          "title": "4.2. Task Success and Episode Time",
+          "page": 6,
+          "left": 307.44,
+          "top": 0.820074494949495,
+          "children": [],
+          "summary": "Across LIBERO, LIBERO-Plus, and LIBERO-PRO, AsyncRUA’s overall success rates were 99.30%, 90.50%, and 79.40%, respectively, versus 99.45%, 90.15%, and 77.85% for synchronous control. Mean episode time over all trials fell from 11.47 to 7.92 seconds on LIBERO, 12.91 to 9.51 seconds on LIBERO-Plus, and 14.86 to 11.59 seconds on LIBERO-PRO. The authors report comparable success with faster completion; on LIBERO, AsyncRUA also raised success within a 17-second limit from 84.30% to 98.45%."
+        },
+        {
+          "title": "4.3. Analysis",
+          "page": 7,
+          "left": 307.44,
+          "top": 0.4868358585858586,
+          "children": []
+        }
+      ],
+      "summary": "Experiments compared synchronous control with AsyncRUA using the frozen SPAR model and matched initial states across LIBERO, LIBERO-Plus, and LIBERO-PRO. AsyncRUA achieved comparable overall success rates while reducing mean episode time by 1.28×–1.45× and mean turn time by 1.36×–1.49×. On LIBERO, it also reduced idle time per transition from 170.54 ms to 7.99 ms. The reported results are from simulation under suite-specific step budgets; episode time excludes rendering and communication delays."
+    },
+    {
+      "title": "5. Conclusion",
+      "page": 8,
+      "left": 307.44,
+      "top": 0.5939065656565656,
+      "children": [],
+      "summary": "AsyncRUA combines speculative forecasting, execution of the forecast while the VLM updates its command, correction at handoff, and motion blending between nearly aligned targets. In experiments on LIBERO, LIBERO-Plus, and LIBERO-PRO, the authors report shorter mean episodes with comparable success rates, fewer pauses, and smoother transitions. They caution that a misaligned forecast may cause unintended contact before braking or redirection, especially at high speeds. The approach also depends on the base VLM producing forecasts quickly enough to keep pace with robot motion."
+    },
+    {
+      "title": "A. Implementation Details",
+      "page": 13,
+      "left": 55.44,
+      "top": 0.09725126262626266,
+      "children": [
+        {
+          "title": "A.1. Motion Blending at Control Boundaries",
+          "page": 14,
+          "left": 55.44,
+          "top": 0.7509962121212121,
+          "children": [],
+          "summary": "Motion Blending redirects the end-effector position target from the current target B toward the next target C at eligible 20 Hz control boundaries, once the updated command and next forecast pass command tests. The switch requires orientation error below 0.02 rad and distance, approach-speed, turn-angle, and braking-room conditions; sharper turns impose a tighter switching limit. After switching, the controller takes the next observation near B according to a distance test. If that test remains unmet at an eligible check six or more control steps later, it restores the original target and disables blending for the turn."
+        },
+        {
+          "title": "A.2. Idle Time and Step Budgets",
+          "page": 15,
+          "left": 55.44,
+          "top": 0.3746856060606061,
+          "children": []
+        }
+      ],
+      "summary": "The implementation retains SPAR’s prompt and full observation–response history, representing actions as decimal-valued JSON fields; forecasts use estimated robot state and current images in a temporary request that is not added to history. Both schedules use suffix decoding, while the suffix cache is disabled so forecast tokens are supplied explicitly for verification. The controller compares updated fields against forecasts using tolerances of 1 cm per translation component and 0.05 rad per rotation component; gripper commands are compared by sign. Offline forecast evaluations do not affect execution or episode time."
+    },
+    {
+      "title": "B. Token Verification and Motion Control",
+      "page": 16,
+      "left": 55.440000000000005,
+      "top": 0.16350883838383856,
+      "children": [
+        {
+          "title": "B.1. Progress at Handoff",
+          "page": 17,
+          "left": 55.44,
+          "top": 0.21200757575757587,
+          "children": []
+        }
+      ],
+      "summary": "Token mismatches trigger braking only when a revised command field exceeds its tolerance; a mismatch in the example changed position by just 0.1 cm and did not stop the robot, while a later 1.7 cm change in vertical displacement exceeded the 1 cm tolerance. Across 12,356 brake signals on LIBERO, 64.23% led to braking and redirection before stopping, while 21.08% were followed by handoff without braking; median delays from signal to braking start and end were 23.21 ms and 80.15 ms. The draft supplied 84.8% of tokens received after braking began, and the authors report that motion toward the updated target commonly continued during correction."
+    },
+    {
+      "title": "C. Paired Timing on LIBERO",
+      "page": 17,
+      "left": 55.44,
+      "top": 0.6410618686868687,
+      "children": [
+        {
+          "title": "C.1. Task Completion Time",
+          "page": 17,
+          "left": 55.44,
+          "top": 0.6655227272727273,
+          "children": [],
+          "summary": "On LIBERO, the robot reached 80% success in 10.86 s under asynchronous execution and 15.46 s under synchronous execution. Of the 283 additional trials completed by 17 s under the asynchronous schedule, 279 came from the 1,977 trials solved under both schedules. These figures compare completion-time curves and do not by themselves establish that every individual trial is faster asynchronously."
+        },
+        {
+          "title": "C.2. Time to Reach the Same Target",
+          "page": 17,
+          "left": 55.44,
+          "top": 0.7509962121212121,
+          "children": []
+        },
+        {
+          "title": "C.3. Timing and Speed at the First Transition",
+          "page": 18,
+          "left": 55.44,
+          "top": 0.09725126262626266,
+          "children": [],
+          "summary": "With Motion Blending, the controller switched early in 1,675 of 1,695 trials that passed the command tests; in the other 20, the end-effector settled at the first target. In matched asynchronous runs with no idle time, early switching saved one to four execution steps before the next observation when it occurred. Under the authors’ bounded speed-change comparison, the blending upper bound was below the no-blending lower bound in 1,457 of 1,496 pairs; this measures net speed change, not jerk or the speed spectrum."
+        }
+      ]
+    },
+    {
+      "title": "D. Additional Experimental Results",
+      "page": 18,
+      "left": 55.44,
+      "top": 0.5149949494949495,
+      "children": [
+        {
+          "title": "D.1. Task Variation, Paired Comparisons and Ablations",
+          "page": 18,
+          "left": 55.44,
+          "top": 0.5394558080808081,
+          "children": [],
+          "summary": "Across LIBERO, LIBERO-Plus, and LIBERO-PRO, asynchronous execution achieved reported episode speedups of 1.45×, 1.36×, and 1.28× over synchronous execution, with mean episode time falling on each LIBERO suite. In paired LIBERO comparisons, 95% bootstrap intervals for the success-rate gap included zero, while speedup intervals remained above one. The ablation attributes little episode-time change to early braking alone and a larger reduction to adding Motion Blending: mean time was 9.01 s without blending versus 7.92 s with AsyncRUA on 2,000 trials, with 99.30% success in both."
+        },
+        {
+          "title": "D.2. Waiting and Execution Across Benchmarks",
+          "page": 20,
+          "left": 55.44,
+          "top": 0.2962664141414142,
+          "children": [],
+          "summary": "Table 9 decomposes mean episode time into idle and execution time, averaging all trials and counting the initial wait for a 1 as idle. Asynchronous execution reduces both components on LIBERO; on LIBERO-Plus and LIBERO-PRO, execution time rises, but the larger reduction in idle time still shortens episodes on average. On LIBERO, AsyncRUA switches early on about three quarters of turns passing command tests; nearly a quarter of those switches precede the next observation, while the rest coincide with it."
+        },
+        {
+          "title": "D.3. Sensitivity to Forecast Latency",
+          "page": 20,
+          "left": 55.44,
+          "top": 0.5034431818181818,
+          "children": [],
+          "summary": "The analysis varies forecast latency, denoted N_t in Eq. (8), while holding recorded observation times fixed. This tests whether a forecast arrives in time for Motion Blending’s target switch, which can occur before the next observation. The authors report that doubling forecast time would make the forecast arrive after the next observation in 96.4% of the early transitions identified in Appendix D.2; the excerpt does not report other latency conditions or outcomes."
+        }
+      ],
+      "summary": "Across LIBERO, LIBERO-Plus, and LIBERO-PRO, the reported asynchronous episode speedups over synchronous execution were 1.45×, 1.36×, and 1.28×, respectively; success-rate differences in the paired LIBERO comparisons had 95% bootstrap intervals that included zero. An ablation on 2,000 LIBERO trials found that enabling early braking alone changed mean episode time little, whereas adding Motion Blending reduced it to 7.92 s from 9.01 s without blending, with success at 99.30% in both settings. The authors also report that idle time fell across benchmarks, though execution time rose on LIBERO-Plus and LIBERO-PRO; their forecast-latency sensitivity analysis warns that doubling forecast time would miss recorded early switches in 96.4% of cases."
+    }
+  ]
+}

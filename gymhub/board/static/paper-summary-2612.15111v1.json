@@ -1,0 +1,201 @@
+{
+  "version": "2612.15111v1",
+  "sha256": "f059d2b1afb06d912fd29c735e061463b98a9e697410dffb93da432e9916d4a2",
+  "writer": "gpt-6-luna",
+  "reviewer": "gpt-6-luna",
+  "tree": [
+    {
+      "page": 2,
+      "top": 0.09090909090909091,
+      "left": 72,
+      "title": "Introduction",
+      "children": [],
+      "summary": "AGX Cave is presented as a Gymnasium-compatible framework that connects AGX Dynamics multibody, contact, and material simulation with OpenPLX models and reusable learning-task components. Its stated motivation is to make complex interactions—especially terrain deformation and material handling—available to learning workflows without requiring policy researchers to build the underlying physics models. The authors describe example applications spanning excavation, forestry, rover navigation, manipulation, and locomotion, and report experiments on digging, rock extraction, truck loading, rough-terrain locomotion, and imitation learning; the excerpt does not provide quantitative results."
+    },
+    {
+      "page": 2,
+      "top": 0.6177449494949495,
+      "left": 72,
+      "title": "Related Work",
+      "children": [],
+      "summary": "The authors position AGX Cave as addressing a reuse gap: frameworks such as Isaac Lab and ManiSkill support scalable learning workflows, while several prior studies model particular machinery or terrain interactions but do not provide a common framework for reusing those models across tasks. Prior work includes simulation-trained excavation, rock extraction, forestry handling and mobility, lunar rover navigation, and legged locomotion on yielding ground, with some demonstrations transferred to hardware. The cited studies also identify limitations, including unmodelled rock–soil interactions and models that do not track terrain changes left by footsteps."
+    },
+    {
+      "page": 4,
+      "top": 0.09090909090909091,
+      "left": 72,
+      "title": "The AGX Cave Framework",
+      "children": [
+        {
+          "page": 4,
+          "top": 0.49298106060606056,
+          "left": 72,
+          "title": "Physics Models and Assets",
+          "children": [
+            {
+              "page": 4,
+              "top": 0.7152916666666667,
+              "left": 72,
+              "title": "Robot Assets",
+              "children": [],
+              "summary": "Robot assets pair an OpenPLX physics model with interfaces for initialization, reset, state access, and control. They connect controllers to model signals, expose joint and other outputs, and provide kinematic chains while handling differences between joint and actuator coordinates, including closed-loop hydraulic linkages. The listed assets include excavators, forwarders, rovers, manipulators, humanoids, and cranes; wheel loaders and bulldozers are described as planned. Once configured, an asset can be reused across learning tasks without reimplementing its physics."
+            },
+            {
+              "page": 5,
+              "top": 0.16314141414141412,
+              "left": 72,
+              "title": "Materials and Contact Interactions",
+              "children": [],
+              "summary": "Collision geometries are assigned physical materials, while scene-level contact materials define how pairs of materials interact through friction, restitution, and compliance. OpenPLX models can supply their own physical materials, and AGX Cave can create materials for directly configured objects and terrain. Separating pairwise contact settings from the underlying assets lets the same model interact under different conditions without modifying that model."
+            },
+            {
+              "page": 5,
+              "top": 0.2712222222222222,
+              "left": 72,
+              "title": "Terrain",
+              "children": [],
+              "summary": "AGX Cave supports fixed terrain and deformable terrain, including heightfields with procedurally set slope and roughness or topography from external data. Its multiscale tool–soil model represents resting soil with voxels and locally mobilized soil with particles, capturing material flow, tool reaction forces, and deposition without resolving the whole terrain at particle scale. For wheels, a dedicated model uses Bekker–Wong or Bekker–Wong–Reece pressure–sinkage relations and Janosi–Hanamoto shear relations to estimate stresses, traction and resistance limits from soil properties; when deformation is enabled, it also predicts wheel ruts and lateral ridges. The excerpt says a separate paper detailing this wheel model is in preparation."
+            },
+            {
+              "page": 6,
+              "top": 0.2992386363636363,
+              "left": 72,
+              "title": "Sensors",
+              "children": []
+            }
+          ]
+        },
+        {
+          "page": 7,
+          "top": 0.4915429292929293,
+          "left": 72,
+          "title": "Actuation",
+          "children": [
+            {
+              "page": 8,
+              "top": 0.09090909090909091,
+              "left": 72,
+              "title": "Action representations",
+              "children": [],
+              "summary": "AGX Cave supports joint-space actions for position, velocity, or effort targets, including scaling, offsets, clipping, and binary selection between two joint positions. Cartesian task-space actions specify absolute or relative end-effector positions, poses, linear velocities, or twists; inverse kinematics converts these to joint targets, using differential methods such as damped least squares or the pseudoinverse for incremental control, or KDL full-pose solving for more distant targets. Machine-specific options include vehicle speed and steering, plus crane boom-tip reach, height, and slew commands."
+            },
+            {
+              "page": 8,
+              "top": 0.42501388888888886,
+              "left": 72,
+              "title": "Control",
+              "children": [],
+              "summary": "Joint-level controllers translate joint targets into actuator commands, optionally using kinematic mappings when joint and actuator coordinates differ, as in crane or excavator linkages. Implicit controllers incorporate position or velocity actuation as constraints in the physics solve, with configurable stiffness, damping, effort and velocity limits, and command delays; explicit controllers compute efforts outside that solve, including PD control with optional feedforward. Mimic controllers let one controller’s output drive additional joints or actuators, optionally with sign reversal, without adding policy action dimensions."
+            }
+          ],
+          "summary": "AGX Cave separates policy action representations, joint-target generation, and actuator control: action terms process policy outputs once per environment step, while actuator control and state-dependent target updates run at each physics step. Joint- and task-space commands are converted to joint targets, and vehicle commands use machine-specific logic; commands reach the simulated model through OpenPLX inputs. The framework supports implicit constraint-based actuators and explicit effort controllers, but integration of AGX Dynamics’ accelerometer, gyroscope, magnetometer, IMU, and encoder models is described as planned, not completed."
+        },
+        {
+          "page": 8,
+          "top": 0.7429797979797981,
+          "left": 72,
+          "title": "Learning and Evaluation Workflows",
+          "children": [],
+          "summary": "AGX Cave’s Gymnasium-compatible interface connects shared environments and task definitions to learning, demonstration, and evaluation workflows. Stable-Baselines3 supports PPO and SAC training, parallel environment processes, optional observation and reward normalization, and saving configurations and normalization statistics with checkpoints. LeRobot supports demonstrations from teleoperation, policies, or real-world recordings; action conversion between task-space and joint-space formats; and synchronous or asynchronous policy execution. Hydra enables parameter sweeps, with simulation properties and tasks varied in SB3 training and datasets or policy parameters varied in LeRobot training."
+        }
+      ],
+      "summary": "AGX Cave separates robot and object assets, scene composition, and learning-task configuration, then combines them in manager-based environments that implement the Gymnasium API. A scene specifies entities and contact conditions; task managers assemble observations, actions, rewards, and episode logic, while the environment coordinates simulation stepping and resets. The excerpt also describes extensible control representations and integration with LeRobot for demonstration collection and policy training, including conversion between some task-space and joint-space action formats. It does not report comparative performance for these interfaces."
+    },
+    {
+      "page": 10,
+      "top": 0.09090909090909091,
+      "left": 72,
+      "title": "Learning Environments",
+      "children": [
+        {
+          "page": 10,
+          "top": 0.1953118686868687,
+          "left": 72,
+          "title": "Humanoid Locomotion",
+          "children": [],
+          "summary": "A simulated Unitree H1 task trains a policy to track commanded forward and lateral velocities and turning rate using position targets for 19 joints. After 200 million PPO environment steps on flat solid ground, two variants received 8.1 million additional steps on rough rigid terrain or deformable sand. On 20 new sand terrains per difficulty, the sand-trained policy completed 20/20 trials at difficulty 2.5 and 14/20 at difficulty 5, while the solid-trained policy fell in all trials. In paired sunk-foot tests, only the sand-trained policy recovered in 26% of eligible pairs; the authors suggest deformable-ground training shaped its recovery strategy."
+        },
+        {
+          "page": 11,
+          "top": 0.6521010101010101,
+          "left": 72,
+          "title": "Forestry",
+          "children": [],
+          "summary": "The forestry environments use a Komatsu 895 forwarder with articulated steering, eight wheels, and a hydraulically actuated crane and grapple; its simulation model was system-identified and calibrated against field-operation data. Navigation scenes include flat deformable terrain and rigid terrain with substantial elevation changes, while log-grasping scenes place configurable rigid logs on deformable ground and offer joint-velocity or boom-tip crane control. The authors characterize the scenes and interfaces as available but the learning configurations as preliminary: task-specific observations and rewards still need development before policy training."
+        },
+        {
+          "page": 12,
+          "top": 0.09090909090909091,
+          "left": 72,
+          "title": "Space Robotics",
+          "children": [],
+          "summary": "The Nomad lunar rover model has rocker–bogie suspension, six driven wheels, and four steerable corner wheels; its controller maps target speed and curvature to wheel commands using Ackermann geometry. The navigation task uses procedural cratered terrain under lunar gravity, with rigid and deformable variants, and trains a PPO policy on deformable terrain for three million environment steps. In evaluation on one fixed deformable terrain, the rover reached all 20 sampled goals, with arrival defined as the middle axle centre coming within 0.10 m of the target horizontally. This reported test does not establish performance across all generated terrains."
+        },
+        {
+          "page": 12,
+          "top": 0.6568396464646464,
+          "left": 72,
+          "title": "Industrial Manipulation",
+          "children": [],
+          "summary": "The WARA simulated workcell reproduces a physical robot arm’s response to replayed control commands: the six joint-position traces closely overlap in a real-to-simulation comparison. Using 104 simulated pick-and-place demonstrations, two ACT policies achieved 98/100 and 99/100 successful simulation trials despite using different observation and action representations; the authors note that transfer of these policies to the physical robot remains unknown."
+        },
+        {
+          "page": 13,
+          "top": 0.5383623737373737,
+          "left": 72,
+          "title": "Bulk Material Loading",
+          "children": [],
+          "summary": "The Bulk Material Loading environment models a tracked crane manipulating bulk material on deformable terrain with a wire-suspended clamshell bucket. Its ropes are flexible elements with adaptive resolution, and actions control slewing, boom, tracks, hoisting, and grab opening or closing; the reported configuration is preliminary, using grab position as its observation and a placeholder reward."
+        },
+        {
+          "page": 13,
+          "top": 0.6522752525252525,
+          "left": 72,
+          "title": "Excavation",
+          "children": [
+            {
+              "page": 14,
+              "top": 0.159510101010101,
+              "left": 72,
+              "title": "Rock Capturing",
+              "children": [],
+              "summary": "In Rock Capturing, a PPO policy must cut through deformable sand, scoop a 121 kg rock, and hold it with its centre of mass at least 1.3 m above ground for 6.7 s. After 5.2 million training steps, it succeeded in all 50 deterministic evaluation episodes; in one-factor-at-a-time stress tests, performance remained high across many rock sizes, shapes, friction values, and soils, but fell to 41/50 on the most resistant soil. It lifted a 2000 kg rock above the threshold in 36 episodes but held it there in none."
+            },
+            {
+              "page": 15,
+              "top": 0.4785871212121212,
+              "left": 72,
+              "title": "Bucket Filling",
+              "children": [],
+              "summary": "A PPO Bucket Filling policy trained for 19 million environment steps completed 99/100 easy and 91/100 hard deterministic evaluation episodes; hard-setting failures were mostly due to excessive bucket speed. The bucket repeatedly descends, drags toward the machine, then curls and lifts, while altering the terrain. In fixed-scene, one-factor-at-a-time tests, soil strength, terrain shape, pitch, and starting distance changed the digging path and collected mass; those tests used one episode per setting, so they do not establish statistical robustness for each condition."
+            },
+            {
+              "page": 17,
+              "top": 0.09090909090909091,
+              "left": 72,
+              "title": "Repeated Truck Loading",
+              "children": [],
+              "summary": "Repeated Truck Loading uses a high-level PPO policy that selects among pretrained dig, dump, and return skills once per second, separating cycle scheduling from the individual motions. In 100 fixed-scene episodes lasting 60 s, the policy delivered 1496–1948 kg of soil to the truck (median 1801 kg) and consistently used the dig-dump-return sequence. One-factor-at-a-time tests showed that truck direction, pile height, and soil type could substantially reduce delivery; at 150° the dump missed the bed, and the third load’s arrival near the time limit made cycle duration consequential."
+            }
+          ],
+          "summary": "The excavation environments reuse a CAD-derived OpenPLX model of a Komatsu PC138US, with joint limits and effort limits based on manufacturer specifications and actuator delays calibrated against physical free-space motions. They provide reusable controls, observations, and reward terms for tasks ranging from bucket-tip reaching and dumping to soil-interaction problems; the excerpt describes Rock Capturing, Bucket Filling, and Repeated Truck Loading as examples, but does not provide a complete set of results for the section."
+        }
+      ]
+    },
+    {
+      "page": 19,
+      "top": 0.09090909090909091,
+      "left": 72,
+      "title": "Conclusion",
+      "children": [],
+      "summary": "The authors report that AGX Cave supports reinforcement and imitation learning for tasks involving machine dynamics, contact, and deformable terrain, and use their examples to show how soil properties and terrain changes affect learned behavior. They caution that the benefit of detailed soil modelling for sim-to-real transfer remains uncertain: simpler models can generate more training experience, and successful transfer with simpler terrain models has been reported elsewhere. They present AGX Cave as a framework for comparing terrain-model fidelity while holding the learning task fixed."
+    },
+    {
+      "page": 19,
+      "top": 0.41728535353535356,
+      "left": 72,
+      "title": "Acknowledgements",
+      "children": []
+    }
+  ]
+}

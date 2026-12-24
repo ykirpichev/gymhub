@@ -1,0 +1,103 @@
+{
+  "version": "2612.33656v1",
+  "sha256": "d346c712d629b02829871610aca51e551d70058504bd908f4f9afe555ff5ac53",
+  "writer": "gpt-6-luna",
+  "reviewer": "gpt-6-luna",
+  "tree": [
+    {
+      "page": 14,
+      "top": 0.09090909090909091,
+      "left": 108,
+      "title": "LLM-as-a-judge",
+      "children": [
+        {
+          "page": 14,
+          "top": 0.124425505050505,
+          "left": 108,
+          "title": "System and user prompts for the judge LLM",
+          "children": [],
+          "summary": "The judge receives a query and code snippet and must return only “yes” or “no.” Its instruction defines relevance as helping answer the query at least partially, while specifying that uninformative queries should receive “no”; examples illustrate both cases. This excerpt documents the judging prompt, but provides no evidence about its accuracy or agreement with human labels."
+        },
+        {
+          "page": 14,
+          "top": 0.8319280303030302,
+          "left": 108,
+          "title": "Additional audit results",
+          "children": []
+        }
+      ]
+    },
+    {
+      "page": 15,
+      "top": 0.3158017676767677,
+      "left": 108,
+      "title": "Dataset",
+      "children": [
+        {
+          "page": 15,
+          "top": 0.3367234848484848,
+          "left": 108,
+          "title": "Data sample from the MegaCode dataset",
+          "children": [],
+          "summary": "The example record shows how MegaCode represents a code sample alongside its textual comment and source metadata. It includes the repository and revision, file path, SHA-1 blob identifier, enclosing scope, identifier, byte and line-column boundaries, and language; the original snippet preserves comments while the snippet field removes them. The excerpt provides an illustration of the dataset format, not a result about dataset quality or coverage."
+        },
+        {
+          "page": 15,
+          "top": 0.6948712121212121,
+          "left": 108,
+          "title": "(text, code) pairs statistics for various programming languages",
+          "children": [],
+          "summary": "MegaCode reports 192.9 million extracted text–code pairs spanning 14 programming languages, substantially more than the comparison corpora: CodeSearchNet has 2 million and CoRNStack 21.2 million. Python contributes 44.9 million MegaCode pairs, versus 457,000 in CodeSearchNet; Java contributes 40.3 million. The authors argue this scale supports broader semantic and syntactic coverage for embedding-model training, while noting that semantic filtering is still needed to control noise."
+        },
+        {
+          "page": 16,
+          "top": 0.09090909090909091,
+          "left": 108,
+          "title": "Random examples of (comment, function) pairs",
+          "children": [],
+          "summary": "The randomly sampled reranker-filtered positive pairs include direct descriptions of function intent, generated database-access boilerplate, API references, and comments in multiple natural languages. The authors use these examples to motivate an augmentation that removes function signatures with probability 0.5, aiming to reduce dependence on lexical cues such as function names and encourage attention to function bodies. The examples are illustrative and do not quantify the effect of that augmentation."
+        }
+      ],
+      "summary": "MegaCode is described as a dataset of text–code pairs, with a representative record identifying the comment, code span, repository revision, file location, byte offsets, and language; the record distinguishes code with comments from a comment-removed snippet. The excerpt reports 192.9 million pairs across 14 languages, compared with 2 million in CodeSearchNet and 21.2 million in CoRNStack. It also notes that semantic filtering is used to control noise and that training augmentation removes function signatures with probability 0.5."
+    },
+    {
+      "page": 16,
+      "top": 0.7354558080808081,
+      "left": 108,
+      "title": "Evaluation Benchmarks",
+      "children": [
+        {
+          "page": 17,
+          "top": 0.8521262626262627,
+          "left": 108,
+          "title": "Triplet examples",
+          "children": []
+        }
+      ],
+      "summary": "The evaluation covers six benchmarks with varied query types, languages, and candidate-pool sizes, including natural-language search, docstring queries, developer queries, and repository-level questions. To standardize comparison, the authors use every snippet in each benchmark’s pool as a candidate for every query and re-annotate the top 10 retrieved results with one LLM judge under a fixed prompt. This changes original protocols, such as 1,000-candidate limits, and does not establish that the resulting labels are human-validated."
+    },
+    {
+      "page": 18,
+      "top": 0.26566414141414135,
+      "left": 108,
+      "title": "Additional Retrieval Metrics",
+      "children": [],
+      "summary": "Under the unified LLM-judged evaluation protocol using Claude-Opus-4.6, Table 12 reports nDCG@10 and shows MegaCode models outperforming prior baselines on average at each reported model scale. The fine-tuned MegaCode variants have higher average scores than their corresponding pre-trained variants: 70.4 versus 65.4 at 0.5B, 73.2 versus 68.3 at 1.5B, 73.8 versus 69.1 at 3B, and 75.0 versus 69.9 at 7B parameters. These comparisons are specific to the listed benchmarks and evaluation protocol."
+    },
+    {
+      "page": 18,
+      "top": 0.7532285353535354,
+      "left": 108,
+      "title": "Ablation Study",
+      "children": []
+    },
+    {
+      "page": 20,
+      "top": 0.3386414141414141,
+      "left": 108,
+      "title": "Original-label Evaluation",
+      "children": [],
+      "summary": "This evaluation reports nDCG@10 using original benchmark annotations across five benchmarks; for CSN-Query it uses the original human-annotated relevance grades from 0 to 3, rather than the binarized labels used in the paper’s label audit. The authors distinguish these results from those under their unified evaluation protocol because the relevance standards differ, and limit claims to the corresponding evaluation view. The excerpt provides only the beginning of the results table, so it does not support a complete comparison of model performance under original labels."
+    }
+  ]
+}

@@ -1,0 +1,251 @@
+{
+  "version": "2612.20174v1",
+  "sha256": "e946556282d53e22f531cc756d01bea3975a18e05500c05a1364e72965468e3f",
+  "writer": "gpt-6-luna",
+  "reviewer": "gpt-6-luna",
+  "tree": [
+    {
+      "page": 1,
+      "top": 0.5317424242424242,
+      "left": 70,
+      "title": "Introduction",
+      "children": []
+    },
+    {
+      "page": 2,
+      "top": 0.4318434343434343,
+      "left": 70,
+      "title": "Related Work",
+      "children": [
+        {
+          "page": 2,
+          "top": 0.4609469696969697,
+          "left": 70,
+          "title": "Multi-Turn Editing Methods",
+          "children": [],
+          "summary": "Multi-turn training methods commonly expose an editing model to its own imperfect outputs and use teacher predictions or reference trajectories to encourage stability. MTVEdit adapts distribution-matching distillation to video editing: on local forward edits, it restricts distillation to the estimated edit region and applies preservation losses to coarse appearance and fine detail outside it, using the input soundtrack as the audio target. Related inference-time methods preserve selected features or reuse earlier clips, whereas MTVEdit trains the model to limit drift across sequential edits."
+        },
+        {
+          "page": 3,
+          "top": 0.08080808080808081,
+          "left": 70,
+          "title": "Multi-Turn Image Editing Benchmarks",
+          "children": [],
+          "summary": "Multi-turn image-editing benchmarks assess chains of edits using measures that can include instruction following, consistency, and drift outside an edit region. LME-Bench’s SR@k counts sessions that meet instruction-following and consistency criteria at every turn through k; MTVEdit-Bench’s all-turn success rate uses a similar chain-level aggregation with its own per-turn criteria. The excerpt emphasizes separating requested-change success from preservation and overall visual quality, a distinction that also applies when video or audio quality degrades."
+        },
+        {
+          "page": 3,
+          "top": 0.26083333333333336,
+          "left": 70,
+          "title": "Video Editing Benchmarks",
+          "children": [],
+          "summary": "Video-editing benchmarks cover different aspects of the task: VBench and AVGen-Bench assess visual and audio quality, while VEFX-Bench and related suites evaluate edits or effects, and AVENUE and AVE-Compass include audio-visual editing and preservation. Existing sequential-editing work includes trajectory reconstruction and persistent-code revisions; concurrent ChatVE-Bench checks outputs against the evolving conversation goal. MTVEdit-Bench focuses on whether each request succeeds on the actual clip supplied at that turn and how audio and video quality change across turns."
+        }
+      ],
+      "summary": "Prior approaches address multi-turn editing drift through training on model-generated trajectories, distillation from single-turn teachers, inference-time preservation, or planning that reuses earlier outputs. MTVEdit adapts distribution-matching distillation to video, using an estimated edit region to constrain distillation while preserving coarse appearance, fine detail, and the input soundtrack elsewhere. Existing benchmarks often assess individual edits, quality, or multi-turn goals; MTVEdit-Bench instead evaluates each request on the clip actually supplied at that turn and separately tracks audio-visual quality."
+    },
+    {
+      "page": 3,
+      "top": 0.47460858585858584,
+      "left": 70,
+      "title": "Why Is Multi-Turn Video Editing Hard?",
+      "children": [
+        {
+          "page": 3,
+          "top": 0.5037121212121212,
+          "left": 70,
+          "title": "What Counts as Degradation?",
+          "children": [],
+          "summary": "The excerpt defines multi-turn degradation as progressive loss of editability or perceptual quality when a model repeatedly edits its own outputs. These outcomes need not coincide: an edit can pass while intelligible dialogue becomes less clear, lowering audio quality, whereas removing dialogue during an unrelated lettering edit counts as an edit failure. Instruction difficulty and prerequisite-edit failures can also affect observed success rates."
+        },
+        {
+          "page": 3,
+          "top": 0.6457323232323232,
+          "left": 70,
+          "title": "Temporal and Audio-Visual Constraints",
+          "children": [],
+          "summary": "Each editing turn must preserve prior changes that remain relevant, while video adds cross-frame coherence and consistency between the soundtrack and scene. A subject’s recoloring can appear plausible frame by frame yet flicker during playback, and lighting changes may need to retain dialogue and ambience. Because every turn starts from the preceding output, flicker, motion errors, and audio-visual misalignment can persist and accumulate."
+        },
+        {
+          "page": 3,
+          "top": 0.7871717171717172,
+          "left": 70,
+          "title": "Where Does Degradation Come From?",
+          "children": []
+        },
+        {
+          "page": 4,
+          "top": 0.20489898989898986,
+          "left": 70,
+          "title": "Exposure Bias and the Supervision Gap",
+          "children": []
+        }
+      ],
+      "summary": "Multi-turn degradation includes both declining editability and declining perceptual quality; these can diverge, since an edit may succeed while audio becomes less clear, whereas replacing dialogue can fail an unrelated visual edit. Video also requires temporal coherence and soundtrack consistency within each turn, so flicker, motion errors, and audio-visual misalignment can persist and compound. The authors’ controls separately examine repeated VAE reconstruction, DiT editing with direct latent handover, and lossy MP4 transcoding; they report drift even with latent handover. Training on clean or fixed reference trajectories creates an exposure-bias and supervision gap because generated inputs differ from annotated targets, so the paper evaluates edit success separately from quality."
+    },
+    {
+      "page": 4,
+      "top": 0.4202525252525252,
+      "left": 70,
+      "title": "MTVEdit-Bench",
+      "children": [
+        {
+          "page": 4,
+          "top": 0.7989267676767676,
+          "left": 70,
+          "title": "Source Videos",
+          "children": [],
+          "summary": "MTVEdit-Bench source clips were generated with Seedance 2.5 and manually screened to remove clear quality problems, including physically implausible motion. The retained clips contain one to three shots, last 5, 10, or 15 seconds (121, 241, or 361 original frames), and use landscape or portrait framing. Released MP4s contain 1080p HEVC video at 24 fps and 32 kHz stereo AAC audio; metadata include clip descriptions and speech annotations."
+        },
+        {
+          "page": 5,
+          "top": 0.10463383838383838,
+          "left": 70,
+          "title": "Multi-Turn Edit Chain Construction",
+          "children": [],
+          "summary": "Each benchmark chain pairs a source clip with five or ten instructions, each specifying an observable change, operation type, and optional still-image reference; the model’s output becomes the next turn’s input. Forward chains introduce new goals, while local or global loop chains alternate one target between two states. The authors audited all 350 draft chains and 2,375 turns for visibility, audibility, timing, and feasibility, applied automated consistency checks, and sent revisions for human approval before release."
+        },
+        {
+          "page": 5,
+          "top": 0.8125631313131313,
+          "left": 70,
+          "title": "Dataset Statistics",
+          "children": [],
+          "summary": "MTVEdit-Bench contains 350 distinct source videos and 2,375 edit turns: 191 landscape and 159 portrait clips, with 115 five-second, 139 ten-second, and 96 fifteen-second sources. Of the chains, 52 (14.9%) include references, used in 100 turns (4.2%); the remaining 298 are text-only. Seven chain types have 50 chains each, and turns are 48.5% local visual, 32.2% global visual, and 19.3% audio edits."
+        },
+        {
+          "page": 7,
+          "top": 0.08080808080808081,
+          "left": 70,
+          "title": "Evaluation Protocol",
+          "children": [],
+          "summary": "The protocol scores editing success separately from reference-free audio-visual quality, since intended edits can make direct source comparisons misleading. A vision-language judge gives per-turn binary verdicts for local visual edits using the input and output videos, instruction, and any reference; average, final-turn, and all-turn success (ATSR) distinguish overall performance from chains that pass every turn. Visual quality uses DOVER++ technical scoring and sampled-frame ratings, while audio production quality uses Audiobox Aesthetics; these metrics have different scales and do not replace the edit-success judgment."
+        },
+        {
+          "page": 8,
+          "top": 0.35944444444444446,
+          "left": 70,
+          "title": "MTVEdit-Bench-H3",
+          "children": [],
+          "summary": "MTVEdit-Bench-H3 is a rapid-evaluation set of 200 multi-turn local visual editing chains, each starting from a MiniMax-H3 clip of 124 frames at 1344 × 768 pixels. Its 1,425 text-only instructions were chosen for edits MiniMax-H3 can typically perform in one turn, limiting the influence of instruction difficulty. The set includes 147 forward chains and 53 loops, with 115 five-turn and 85 ten-turn chains; evaluation reports per-turn success, TQ, VQR, PQ, and ATSR@5 and ATSR@10."
+        }
+      ],
+      "summary": "MTVEdit-Bench evaluates editing success and audio-visual quality over 350 five- or ten-turn chains, totaling 2,375 turns across local, global, audio-only, and mixed edits; selected turns include still-image references. Its source clips were generated with Seedance 2.5, manually screened, and released as 1080p HEVC video with 32 kHz stereo AAC audio. Models feed each generated output into the next turn, enabling assessment of multi-turn behavior; the benchmark also includes a separate 200-chain MiniMax-H3 companion set for rapid local-edit evaluation."
+    },
+    {
+      "page": 8,
+      "top": 0.5249368686868687,
+      "left": 70,
+      "title": "Method",
+      "children": [
+        {
+          "page": 8,
+          "top": 0.554040404040404,
+          "left": 70,
+          "title": "MTVEdit Overview",
+          "children": [],
+          "summary": "MTVEdit addresses the tradeoff between making requested edits and limiting quality drift across turns. Its student conditions on its previous output, while the frozen teacher and trainable critic use the original clip and a compound instruction describing the accumulated edits. Masked PDMD confines their correction to the estimated edit region; outside it, frequency-split preservation protects coarse appearance and fine detail, and an audio loss preserves the soundtrack during visual edits."
+        },
+        {
+          "page": 9,
+          "top": 0.6992550505050504,
+          "left": 70,
+          "title": "Training Chain Construction",
+          "children": [],
+          "summary": "Each training trace contains three ordered local visual edits and two Keep turns inserted at random positions, producing a five-turn rollout. Forward edits add changes while retaining earlier ones; Keep turns train the model to leave an already-satisfied state unchanged. Each Undo reverses the preceding non-Undo edit of the same scope and uses that edit’s input video latent as a reference, constraining the restored region’s coarse appearance to support cycle consistency."
+        },
+        {
+          "page": 10,
+          "top": 0.15006313131313134,
+          "left": 70,
+          "title": "On-Policy Masked Distillation",
+          "children": [],
+          "summary": "The student is trained on its own sequential outputs, exposing it to accumulated rollout errors; gradients are stopped when latents pass between turns. For Forward and Undo turns, teacher and critic denoise the same re-noised student samples, and their clean-video prediction gap supplies a projected, normalized correction applied only within a mask estimated from latent differences. Coarse and detail preservation losses operate according to turn type, while a latent MSE preserves the current soundtrack. Global edits are supported by the code but excluded from training."
+        }
+      ],
+      "summary": "MTVEdit trains a student on its own multi-turn video and audio rollouts, using distribution-matching distillation because those rollouts generally lack paired ground truth. Masked projected DMD (PDMD) applies the teacher–critic correction only within an estimated spatiotemporal edit region; outside it, coarse appearance is anchored to a running reference and fine detail to the current input, with a separate loss preserving audio. Five-turn training traces combine three ordered Forward or Undo edits with two randomly inserted Keep turns; saved pre-edit latents guide Undo restoration."
+    },
+    {
+      "page": 11,
+      "top": 0.7247095959595959,
+      "left": 70,
+      "title": "Experiments",
+      "children": [
+        {
+          "page": 11,
+          "top": 0.7550378787878788,
+          "left": 70,
+          "title": "Experimental Setup",
+          "children": [],
+          "summary": "Training uses 1,071 traces from 736 source clips, each specifying three local visual edits on a 124-frame, 480p clip, with two Keep turns added for five-turn on-policy rollouts. MTVEdit and frozen H3–Pika use the same six-step sampler; MiniMax-H3 is evaluated with 20 Euler steps per edit. The local MTVEdit-Bench evaluation contains 20 five-second chains, while MTVEdit-Bench-H3 contains 200 chains; inference uses direct video and audio latent handover and no inference-time masking."
+        },
+        {
+          "page": 12,
+          "top": 0.41931818181818187,
+          "left": 70,
+          "title": "Qualitative Evaluation",
+          "children": [],
+          "summary": "In the reported ten-turn local-loop example, all three models pass every turn under the local visual editing criterion, but the final frames differ in visual quality. The target sign alternates between SUN and MOON; at turn 10, MiniMax-H3 shows uneven sign discoloration and H3–Pika shows purple-green banding. MTVEdit’s frame more closely retains the source’s uniform sign color and floor reflections. This is a single qualitative example, not evidence of aggregate performance."
+        },
+        {
+          "page": 12,
+          "top": 0.7912878787878789,
+          "left": 70,
+          "title": "Quantitative Evaluation",
+          "children": [],
+          "summary": "Across 1,565 local visual editing turns in 220 chains, MTVEdit leads H3–Pika in final-turn technical, frame, and audio quality in all four benchmark-and-length groups, while trailing it in average editing success in three groups. On the 85 ten-turn MTVEdit-Bench-H3 chains, average success is 84.9% for MTVEdit versus 86.6% for H3–Pika, while final-turn quality changes are −0.30 versus −3.35 TQ and −0.60 versus −2.53 PQ. The authors also report less drift under repeated Keep edits, but note that the quality advantage must be considered alongside edit success."
+        },
+        {
+          "page": 14,
+          "top": 0.6230050505050505,
+          "left": 70,
+          "title": "Stability under Repeated Keep Edits",
+          "children": [],
+          "summary": "In ten consecutive Keep edits, each model received its own output latents as the next input, and drift was measured against the shared turn-0 reference; all three models showed declining visual similarity and increasing audio spectral distance. MTVEdit, despite training on five-turn rollouts, remained closest to the reference through turn 10 on both datasets. For example, on MTVEdit-Bench its turn-10 mean ΔMS-SSIM was −0.099 and log-Mel L1 was 0.578, versus −0.508 and 1.558 for H3–Pika; the authors caution that perfect copying would maximize Keep fidelity, so these findings should be read alongside edit-success results."
+        }
+      ],
+      "summary": "The experiments compare MTVEdit, initialized from H3–Pika and fine-tuned with rank-32 LoRA, against frozen H3–Pika and the original MiniMax-H3 reference. Training uses 1,071 traces from 736 clips; evaluation covers 220 chains and 1,565 local visual editing turns, with matched seeds and a shared six-step sampler for MTVEdit and H3–Pika. Reported results show MTVEdit generally improves final-turn audio-visual quality over H3–Pika but can have lower average edit success; it also shows less drift under repeated Keep edits. The small 20-chain MTVEdit-Bench subset limits the strength of comparisons there."
+    },
+    {
+      "page": 15,
+      "top": 0.716489898989899,
+      "left": 70,
+      "title": "Mitigating Degradation in Practice",
+      "children": [
+        {
+          "page": 15,
+          "top": 0.819709595959596,
+          "left": 70,
+          "title": "VAE Decoder Fine-Tuning",
+          "children": [],
+          "summary": "The authors fine-tuned MiniMax-H3 video and audio decoders and their input projections separately, keeping encoders and latent interfaces fixed; training included source latents and online multi-round decode–re-encode rollouts. Across ten in-memory VAE round trips, video fidelity improved on all three reported metrics at every round on both benchmarks. Audio fidelity was initially worse on some measures, but the fine-tuned decoder led on all four audio metrics from round 5 onward. At round 10, PSNR and SI-SDR gains were 8.07 dB and 3.77 dB on MTVEdit-Bench, and 6.35 dB and 2.87 dB on MTVEdit-Bench-H3."
+        },
+        {
+          "page": 17,
+          "top": 0.08080808080808081,
+          "left": 70,
+          "title": "Lossy MP4 Transcoding Across Turns",
+          "children": [],
+          "summary": "The authors evaluated ten video-only H.264 export–readback cycles at 24 fps on 350 MTVEdit-Bench clips and 200 MTVEdit-Bench-H3 clips, comparing CRF 23 or 18 and standard or high-precision RGB conversion. At CRF 23, switching to high-precision conversion raised round-10 PSNR by 10.08 dB and 8.78 dB, respectively. By comparison, lowering CRF from 23 to 18 with standard conversion improved PSNR by only 0.20 dB and 0.30 dB; the authors report that CRF 18 with high-precision conversion had the highest PSNR at every round."
+        },
+        {
+          "page": 17,
+          "top": 0.6997222222222224,
+          "left": 70,
+          "title": "Mask-Guided Inference for Local Edits",
+          "children": [],
+          "summary": "For local edits, the proposed inpainting-style inference step blends the predicted clean video latent with the turn’s fixed input latent using a spatiotemporal mask before each sampler update. Mask value 1 permits edits, 0 preserves the input, and intermediate values feather boundaries; consequently, the final clean latent matches the input wherever the mask is zero. The excerpt lists possible mask sources, including clean-latent differences and SAM 3 tracks, and notes temporal stabilization and edge feathering as ways to reduce boundary flicker, but reports no quantitative evaluation."
+        }
+      ],
+      "summary": "The chapter tests three ways to limit degradation across turns: fine-tuning VAE decoders, reducing losses in MP4 export/readback, and restoring unedited latents during local-edit inference. Over ten VAE round trips, decoder fine-tuning improved all three video metrics at every round on both benchmarks, while audio metrics initially worsened but favored the fine-tuned decoder from round 5 onward. After ten MP4 cycles, high-precision RGB readback improved PSNR more than lowering H.264 CRF alone; the excerpt describes mask-guided latent restoration but gives no results for its effectiveness."
+    },
+    {
+      "page": 18,
+      "top": 0.12363636363636359,
+      "left": 70,
+      "title": "Conclusion",
+      "children": [],
+      "summary": "The authors report that MTVEdit, trained with On-Policy Masked Distillation on multi-turn outputs, retained audio-visual quality better than H3–Pika across the tested chain lengths, with larger gains on ten-turn chains; the advantage persisted when both models completed every requested edit. MTVEdit also reduced cumulative drift over ten Keep edits, while decoder fine-tuning and high-precision MP4 readback addressed reconstruction and transcoding losses. The authors identify a quality-preservation versus editing-success trade-off and limit their main experiments to local visual edits with soundtrack preservation, English instructions, and five- or ten-turn chains; real footage, longer chains, global edits, and requested audio changes remain untested."
+    }
+  ]
+}

@@ -1,0 +1,370 @@
+{
+  "version": "2612.29238v1",
+  "sha256": "0d1a7821cc4181c1dcaea6bf8f42422766cdad0f12d5142a28da5692b87ec095",
+  "writer": "gpt-6-luna",
+  "reviewer": "gpt-6-luna",
+  "tree": [
+    {
+      "page": 3,
+      "top": 0.09842550505050501,
+      "left": 70.866,
+      "title": "Introduction",
+      "children": [],
+      "summary": "The introduction motivates evaluating world generators by whether their outputs preserve a coherent world across viewpoints and time and respond causally to interventions, rather than by judging rendered clips alone. WorldAtlas applies shared next-state queries across video, 3D, 4D, and interactive systems, using over 10,000 curated assets to measure generative quality, spatiotemporal consistency, physical plausibility, controllability, and a separate long-horizon memory axis. The authors report that no evaluated system leads on every dimension and that action fidelity and scene recovery tend to deteriorate over 30–60-second rollouts, despite largely stable local smoothness."
+    },
+    {
+      "page": 5,
+      "top": 0.4908219696969697,
+      "left": 70.866,
+      "title": "Background and Related Works",
+      "children": [
+        {
+          "page": 5,
+          "top": 0.5348396464646464,
+          "left": 70.866,
+          "title": "World Generation Benchmarks",
+          "children": [],
+          "summary": "Existing benchmarks divide between short-clip perceptual evaluation, controlled physics tests, and interactive tests of action following or memory; according to the excerpt, these lines have not combined broad representation coverage with broad capability coverage. WorldAtlas proposes evaluating any generator as a 4D world observable through video, using a shared next-state protocol across video, 3D/4D, and interactive systems. Its suite uses over 10,000 curated assets and reports four capability dimensions alongside an orthogonal memory measure of whether states persist."
+        },
+        {
+          "page": 5,
+          "top": 0.879459595959596,
+          "left": 70.866,
+          "title": "World Generation Models",
+          "children": [],
+          "summary": "The excerpt groups world-generation models by how they represent and update state. Video models encode appearance and dynamics implicitly within bounded contexts; structured 3D methods support revisits and viewpoint control but are often static and accumulate reconstruction error; 4D methods add dynamics but are commonly bounded or action-agnostic; interactive video models accept actions yet can remain fragile over long horizons. As learned and explicit approaches converge, the authors argue that model class alone does not predict persistence or responsiveness, so capability should be evaluated on the generated world itself."
+        }
+      ]
+    },
+    {
+      "page": 6,
+      "top": 0.453084595959596,
+      "left": 70.866,
+      "title": "WorldAtlas Arena",
+      "children": [
+        {
+          "page": 6,
+          "top": 0.4959280303030303,
+          "left": 70.866,
+          "title": "Design Overview",
+          "children": [],
+          "summary": "WorldAtlas uses a unified next-state protocol: each system advances a specified world state through its native interface and returns video, allowing comparison in a shared observation space without assuming a common internal representation. Its 5,000 curated specifications cover static, dynamic, and interaction-conditioned tasks across indoor/outdoor and photorealistic/stylized settings. Outputs are scored on generative quality, spatiotemporal consistency, physical plausibility, and controllability, with long-horizon memory reported separately; candidate metrics are audited for discrimination, nuisance robustness, redundancy, and agreement with human judgments."
+        },
+        {
+          "page": 7,
+          "top": 0.46818055555555554,
+          "left": 70.866,
+          "title": "World Specification",
+          "children": [],
+          "summary": "A world specification combines a current observation (image and optional text), a textual next-state target, and layout/control inputs: a camera trajectory and, when applicable, state-changing controls. The target can describe a new viewpoint, later time, or intervention outcome, so “next” means a state transition rather than the next frame. The protocol distinguishes static spatial continuation, autonomous temporal evolution, and intervention-conditioned generation, adapting specifications to each model’s interface while requiring outputs to preserve supported scene properties and realize the specified changes. Static tasks demand one persistent scene across views; dynamic tasks use fixed-camera rollouts to separate state evolution from camera motion."
+        },
+        {
+          "page": 8,
+          "top": 0.9154835858585858,
+          "left": 70.866,
+          "title": "Dataset Curation",
+          "children": [
+            {
+              "page": 9,
+              "top": 0.6918636363636363,
+              "left": 70.866,
+              "title": "Curation of the Current Observation C",
+              "children": [],
+              "summary": "Current observations pair an image with a description and are drawn from filtered image or video candidates; captions and category labels are manually verified. The curation covers ten indoor/outdoor scene categories and five motion categories, with static tasks testing persistence across viewpoints and dynamic tasks testing plausible state evolution and identity continuity. Stylized versions are generated from photorealistic sources in seven styles and retain their source’s next-state prompt and controls, enabling conditional within-source comparisons subject to preservation checks."
+            },
+            {
+              "page": 10,
+              "top": 0.30786616161616165,
+              "left": 70.866,
+              "title": "Curation of Next-State Prompts N",
+              "children": [],
+              "summary": "Next-state prompts are proposed autoregressively by a multimodal language model using the current observation, accepted prompt history, and specified camera or event controls. The proposal describes a concise scene continuation or transition and lists salient entities; reviewers check compatibility with the observation, prior scene structure and identities, style, controls, and, for video-derived cases, the reference clip. Accepted prompts and verified entity lists are stored for subsequent steps and evaluation; rejected proposals are discarded."
+            },
+            {
+              "page": 10,
+              "top": 0.5780391414141415,
+              "left": 70.866,
+              "title": "Curation of Layouts L",
+              "children": [],
+              "summary": "Each layout combines a camera trajectory with a natural-language description and optional state-changing controls. The benchmark uses eight movements—push/pull, left/right pan, left/right translation, and left/right orbit—to distinguish rotation without parallax from translation or orbit requiring depth-consistent parallax and disocclusion; descriptions also support text-based camera interfaces. Static viewpoint-change tasks receive a movement at random, while image-dynamic tasks hold the camera pose fixed and specify initiating events separately."
+            }
+          ],
+          "summary": "The dataset contains 5,000 core image-conditioned specifications—3,372 static and 1,628 dynamic—plus 960 memory inputs split between 30- and 60-second evaluations. It also includes 4,961 evaluator-side reference videos, which are not generation tasks and are never given to evaluated models. The suite spans ten indoor/outdoor scene categories and photorealistic and stylized content; captions, labels, and proposed next-state prompts are manually reviewed for compatibility with scene structure, prior sequence context, controls, and, for video-derived items, recorded evolution."
+        },
+        {
+          "page": 10,
+          "top": 0.8112348484848485,
+          "left": 70.866,
+          "title": "Evaluation",
+          "children": [
+            {
+              "page": 11,
+              "top": 0.18892424242424247,
+              "left": 70.866,
+              "title": "Physical Plausibility",
+              "children": [],
+              "summary": "Physical plausibility is approximated from video using six metrics rather than verified against underlying dynamics: motion-distribution distance, motion magnitude, motion localization, three physical-frame-rate measures, and related coherence measures reported elsewhere. FVMD compares generated and reference kinematic distributions using PIPs++ tracks and at least 1,025 unpaired clips per set; lower is closer. Optical-flow magnitude indicates visible motion but includes camera motion, while motion accuracy measures foreground salience, not prescribed direction or speed. Physical FPS metrics compare inferred dynamics with metadata playback rate and quantify both overall mismatch and within-video variation; these remain estimator-based proxies."
+            },
+            {
+              "page": 13,
+              "top": 0.2110025252525253,
+              "left": 70.866,
+              "title": "Spatiotemporal Consistency",
+              "children": [],
+              "summary": "Spatiotemporal consistency evaluates whether generated videos support coherent geometry and temporal correspondences, using geometry metrics for static scenes and temporal metrics for fixed-camera dynamic scenes. Measures include feature alignment, depth and color reprojection, sparse epipolar geometry, dense reprojection, optical flow, motion smoothness, and trajectory coherence; correspondence support is reported alongside residuals because low error on few matches can exaggerate consistency. Scores are derived from the generated video rather than ground-truth geometry, and several depend on learned reconstruction or interpolation systems, so they indicate self-consistency or agreement with a prior rather than verified physical truth."
+            },
+            {
+              "page": 16,
+              "top": 0.24741287878787882,
+              "left": 70.866,
+              "title": "Controllability",
+              "children": [],
+              "summary": "Controllability assesses agreement with next-state instructions and camera, object, or interactive action controls. Prompt alignment compares CLIP image and text embeddings at selected frames but offers limited evidence about timing; camera control uses recovered-pose direction agreement with a confidence gate, so near-static outputs on moving commands approach a neutral score of 50, and scores above 90 require deliberate motion and close directional alignment. Keystroke metrics include duration-weighted exact and partial action agreement plus normalized translation and rotation adherence; these use fixed pose-decoder thresholds, exclude missing intervals with coverage reported, and prediction-derived target amplitudes mean low trajectory error does not establish independently specified motion amplitude."
+            },
+            {
+              "page": 19,
+              "top": 0.5453800505050505,
+              "left": 70.866,
+              "title": "Generative Quality",
+              "children": [],
+              "summary": "Generative quality separates frame fidelity, perceptual appeal, reference-distribution agreement, visual stability, and long-rollout quality or drift. Short-horizon frame and stability metrics generally sample 12 frames uniformly across the clip, while style and perceptual quality use four anchors and HPSv3 samples up to 20 frames; the long-sequence suite evaluates mean quality, chronological drawdown, continuity, smoothness, and motion. Most scores are normalized to higher-is-better, but frame-level measures cannot establish temporal consistency, and JEDi is reference-dependent and not directly comparable across reference-corpus versions."
+            },
+            {
+              "page": 23,
+              "top": 0.5526540404040404,
+              "left": 70.866,
+              "title": "Memory",
+              "children": [],
+              "summary": "Memory evaluation generates 30- or 60-second videos along a prescribed closed camera path and uses estimated poses to pair return views with earlier views from similar viewpoints. Separate measures assess whether a departure and revisit occurred, scene geometry, visual fidelity, geometric closure, rendering recovery, and the decay of revisit fidelity over time; the return gate is reported separately because image similarity alone cannot verify a revisit. Pose-estimator errors, fallback pose pairs, missing data, and reference requirements limit interpretation, and the reported half-life is an exploratory fit rather than a causal memory lifetime."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "page": 26,
+      "top": 0.8966186868686868,
+      "left": 70.866,
+      "title": "Leaderboard and Analysis",
+      "children": [
+        {
+          "page": 27,
+          "top": 0.1228282828282828,
+          "left": 70.866,
+          "title": "Metric Validation",
+          "children": [],
+          "summary": "The authors screened candidate metrics using prior benchmark validation and preliminary analyses of WorldAtlas outputs, considering model discrimination, robustness to nuisance variation, and redundancy. They then report blinded preference studies with 200 annotators, including 30 senior experts, and state that metric-induced preferences agree with expert judgments. Scores and rankings were also stable under changes in video resolution and aspect ratio; this supports comparison across native output formats but does not by itself establish that every metric measures its intended capability independently."
+        },
+        {
+          "page": 27,
+          "top": 0.30210479797979806,
+          "left": 70.866,
+          "title": "Evaluated Models",
+          "children": [],
+          "summary": "The evaluation includes 44 model and variant entries, comprising 10 video foundation models, 6 camera- or geometry-conditioned models, 3 explicit 3D scene generators, and 25 interactive video world models. Across four suites there are 113 model–suite runs: 41 static-generation entries evaluated on 3,372 instances each, 33 dynamic-generation entries on 1,628 instances each, and 19 and 20 long-sequence entries on 480 instances each at 30 and 60 seconds, respectively. Control interfaces and suite availability vary, so model sets are not identical across suites and scores are comparable within a suite only."
+        },
+        {
+          "page": 29,
+          "top": 0.20401893939393936,
+          "left": 70.866,
+          "title": "Results",
+          "children": [
+            {
+              "page": 29,
+              "top": 0.23100252525252518,
+              "left": 70.866,
+              "title": "Static World Generation",
+              "children": [],
+              "summary": "In static world generation, the overall ranking for 41 models is strongly associated with generative quality and spatiotemporal consistency (Spearman ρ = 0.92 and 0.88), but nearly unrelated to camera control (ρ = −0.03), which contributes only one of 20 atomic metrics. FlashWorld is the only model reported to combine camera control above 85 with consistency above 88, while other models often excel in one capability but not the other. The authors argue that camera responsiveness does not establish persistent-scene re-observation; model-level averages also cannot show that control and preservation succeed together within the same trajectories."
+            },
+            {
+              "page": 29,
+              "top": 0.8385025252525253,
+              "left": 70.866,
+              "title": "Dynamic World Generation",
+              "children": [],
+              "summary": "Dynamic-generation results show a trade-off between temporal consistency and physical plausibility across 30 eligible models (Spearman ρ = −0.43). Wan 2.2 TI2V-5B leads overall at 70.98, while Infinite-World has substantially higher consistency (84.21 versus 65.15) but lower physical plausibility (50.58 versus 60.55); the aggregate weights these dimensions unequally. The authors also identify stable but miscalibrated motion timing as a failure mode: smooth, predictable motion can depart from plausible dynamics. These are model-level associations, and small score gaps lack per-instance uncertainty estimates."
+            },
+            {
+              "page": 32,
+              "top": 0.5436540404040404,
+              "left": 70.866,
+              "title": "Long Sequence World Generation (30s)",
+              "children": [],
+              "summary": "At 30 seconds, 19 models were evaluated on 480 instances each, with scores spanning generative quality, controllability, and memory. Return completion is uncommon: only Alaya-EVOKE-Turbo and Echo-WM exceed a 50% return-gate pass rate, and action accuracy relates only weakly to return completion (Spearman ρ = 0.27). Appearance-based memory measures do not verify a completed loop: revisit fidelity can use fallback pose pairs, and AlayaWorld has the highest revisit fidelity despite a 27.92% pass rate and the lowest dynamic degree. The authors therefore recommend interpreting memory scores conditionally on verified departure and return."
+            },
+            {
+              "page": 34,
+              "top": 0.588939393939394,
+              "left": 70.866,
+              "title": "Long Sequence World Generation (60s)",
+              "children": [],
+              "summary": "At 60 seconds, Matrix-Game 3.0 ranks first overall (72.31 across 17 metrics), but its strong partial action accuracy (83.26) and return-gate pass rate (74.58%) do not imply uniformly strong scene persistence: geometric closure is only 23.70. Across models, return-gate pass rate is negatively rank-correlated with closure, rendering recovery, and revisit fidelity, possibly because those pairwise scores can reward rollouts that never complete an excursion. Comparing 19 models shared with the 30-second results, interaction and recovery generally worsen while smoothness stays nearly unchanged; these descriptive trends lack per-instance uncertainty estimates."
+            }
+          ],
+          "summary": "Across the reported suites, aggregate scores can obscure substantial differences between capabilities. In static generation, overall rank closely tracks generative quality and spatiotemporal consistency but is essentially uncorrelated with camera control, which receives little weight in the aggregate. In dynamic generation, consistency and physical plausibility tend to trade off; in long sequences, action accuracy does not reliably imply a completed camera loop. The authors caution that small score differences lack uncertainty estimates and should be read descriptively."
+        }
+      ]
+    },
+    {
+      "page": 36,
+      "top": 0.573844696969697,
+      "left": 70.866,
+      "title": "Conclusion",
+      "children": [],
+      "summary": "WorldAtlas evaluates video, 3D, 4D, and interactive systems through a shared next-state protocol over 10,000 curated assets, separating generative quality, consistency, physical plausibility, and controllability. Across 44 models or variants and 113 leaderboard runs, the authors report that visual fidelity is a poor proxy for world coherence: systems can look convincing yet lose scene identity, generate implausible dynamics, drift from actions, or fail revisitation. The excerpt’s conclusion is truncated, so further claims are not recoverable."
+    },
+    {
+      "page": 47,
+      "top": 0.11914646464646468,
+      "left": 70.866,
+      "title": "Appendix",
+      "children": [
+        {
+          "page": 47,
+          "top": 0.16335984848484844,
+          "left": 70.866,
+          "title": "Author Contributions",
+          "children": [],
+          "summary": "The contribution statement assigns Juanxi Tian project leadership, evaluation-protocol design, benchmark construction, and report writing, with Jiadong Hou co-developing WorldAtlas and coordinating benchmark and leaderboard updates. Contributors reviewed evaluation design and data quality, analyzed results, or tested pipelines; advisors supported benchmark design or the report, while named project supervisors guided the project and report. These are the authors’ stated roles, not an evaluation of individual contributions."
+        },
+        {
+          "page": 48,
+          "top": 0.09842550505050501,
+          "left": 70.866,
+          "title": "Additional Details on World Specification",
+          "children": [],
+          "summary": "WorldAtlas maps a shared specification—current observation, layout and control, and next-state prompt—into each system’s native interface, then evaluates generated output as video along the prescribed trajectory. This aims to compare required world behavior rather than internal representation, but substitutions such as text in place of camera poses may convey less precise timing or magnitude. The benchmark records these substitutions, so proxy-conditioned results reflect interface limitations as well as generation capability; outputs retain native resolution and frame rate."
+        },
+        {
+          "page": 49,
+          "top": 0.5251919191919192,
+          "left": 70.866,
+          "title": "Additional Details on Dataset Curation",
+          "children": [
+            {
+              "page": 51,
+              "top": 0.724314393939394,
+              "left": 70.866,
+              "title": "Source Collection and Filtering",
+              "children": []
+            },
+            {
+              "page": 52,
+              "top": 0.46063257575757577,
+              "left": 70.866,
+              "title": "Stylized Image and Video Generation",
+              "children": [],
+              "summary": "To test robustness to appearance changes while holding content and task semantics fixed, WorldAtlas creates stylized counterparts in seven styles, including anime, ukiyo-e, and Minecraft. Images are retained only if entities, layout, geometry, states, and relevant relations remain intact; stylized videos must also preserve temporal correspondence, camera motion, trajectories, and event evolution. Reviewers re-verify descriptions, and each accepted instance is linked to its photorealistic source for paired comparison; retained counts can differ between modalities."
+            },
+            {
+              "page": 52,
+              "top": 0.868195707070707,
+              "left": 70.866,
+              "title": "Next-State Prompt Curation",
+              "children": [],
+              "summary": "Next-state prompts are generated autoregressively from the current instruction, image, verified history, and camera or event controls, with the model also proposing salient entities. Reviewers accept candidates only when they fit the observation, prior scene structure and identities, visual style, controls, and—where applicable—the reference video; accepted prompts and verified entity lists become history and evaluator references. Intra-scene layouts reuse the initial prompt, and curated prompts are transferred from photorealistic instances to stylized counterparts."
+            },
+            {
+              "page": 53,
+              "top": 0.34725252525252526,
+              "left": 70.866,
+              "title": "Dataset Cases",
+              "children": [],
+              "summary": "The figures illustrate dataset coverage rather than report quantitative results: static and stylized worlds span ten indoor and outdoor scene categories, while dynamic examples cover articulated, deformable, fluid, multi-motion, and rigid-body motion. The report also shows reference videos for these regimes and example curated prompts. One static sequence extends a living room toward a hallway and kitchen under successive camera moves; a dynamic prompt describes boats, flags, and birds with a fixed camera."
+            }
+          ],
+          "summary": "The curation appendix reports source pools and retained benchmark composition, distinguishing published dataset sizes from WorldAtlas instance counts. Table 8 lists 5,960 image or input entries and 4,961 evaluator-side reference videos, with static, dynamic, and memory subsets; the memory set contains 480 instances at each of 30 and 60 seconds. Counts are not uniformly balanced across categories, and reference videos are evaluator-side material rather than inputs supplied to evaluated systems."
+        }
+      ]
+    },
+    {
+      "page": 57,
+      "top": 0.7141123737373737,
+      "left": 70.866,
+      "title": "Additional Details on Evaluation",
+      "children": [
+        {
+          "page": 57,
+          "top": 0.8401944444444444,
+          "left": 70.866,
+          "title": "Empirical Bounds",
+          "children": [],
+          "summary": "Normalization bounds define the range contributing to a reported score, not necessarily a metric’s mathematical range or a validity threshold: for example, MEt3R has analytical range [0, 2], while the style-distance anchor 0.007 is empirical, and 60 seconds is a reporting reference for memory half-life. Anchors are fixed across compared models rather than recalculated from the current leaderboard; saturation at 100 therefore does not certify perfect output. Bounds are protocol-dependent, so changes to estimators or preprocessing require versioned recalibration, with clipping rates and raw-score distributions useful for diagnosing saturation or compression."
+        },
+        {
+          "page": 58,
+          "top": 0.9129684343434343,
+          "left": 70.866,
+          "title": "Score Normalization and Mapping",
+          "children": [],
+          "summary": "Scores are mapped to a higher-is-better scale using fixed anchors and clipping, with lower-is-better errors reversed; several metrics retain metric-specific nonlinear transforms, and motion magnitude and accuracy use calibrated z-score mappings. Scores are reduced and normalized at metric-specific stages, so averaging before versus after a nonlinear mapping can change results. Overall scores average available atomic metrics directly, meaning dimensions are weighted by their metric counts; missing values are skipped rather than set to zero, and coverage must be considered when interpreting rankings."
+        },
+        {
+          "page": 60,
+          "top": 0.9103863636363636,
+          "left": 70.866,
+          "title": "Validation with Human Preference and Format Robustness",
+          "children": [
+            {
+              "page": 61,
+              "top": 0.25440530303030306,
+              "left": 70.866,
+              "title": "Human Preference Study",
+              "children": [],
+              "summary": "In a blinded two-alternative forced-choice study, 200 annotators rated paired outputs for one target capability, with model identities hidden and 15 ratings per pair. The 500 pairs covered generative quality, consistency, physical plausibility, controllability, and memory; memory judgments required recovery after a prescribed closed-loop excursion, not merely a static video. Automated-score agreement ranged from 0.643 for generative quality to 0.827 for controllability, with a mean of 0.745 against a mean majority-vote ceiling of 0.847; distribution-level metrics were excluded from pairwise comparisons."
+            },
+            {
+              "page": 62,
+              "top": 0.5437007575757575,
+              "left": 70.866,
+              "title": "Robustness to Output Resolution and Aspect Ratio",
+              "children": [],
+              "summary": "The evaluation standardizes inputs and many evaluator resolutions, and cites prior controlled crop-and-resize tests for several inherited metrics as evidence of format stability. In published leaderboards, native pixel count showed no statistically significant positive score correlation across suites (all two-sided p ≥ 0.16); compact-resolution models also ranked ahead of some higher-resolution systems. Aspect-ratio correlations were mixed and observational, potentially confounded by model paradigm, so the authors do not treat them as proof of widescreen bias and provide a center-crop/resize audit procedure."
+            }
+          ],
+          "summary": "The authors validate WorldAtlas with a blinded 2AFC study of 200 domain annotators and a cross-format analysis. Human preference agreement across five capabilities ranges from 0.643 to 0.827, averaging 0.745 versus a majority-vote ceiling of 0.847, across 500 pairs and 7,500 ratings. Native pixel count has no statistically significant positive correlation with leaderboard scores, but observed aspect-ratio correlations are descriptive only: they may reflect model-paradigm clustering, and cannot isolate format effects from architecture or training data."
+        },
+        {
+          "page": 63,
+          "top": 0.5566868686868687,
+          "left": 70.866,
+          "title": "Model Configuration Details",
+          "children": [],
+          "summary": "Table 13 gives one representative output configuration for each of 44 benchmark models, reporting parameter count, generation mode, inference steps, control interface, suite, resolution, clip length, and frame rate. These are published output profiles for the listed suite, not necessarily each model’s full range; short-clip lengths do not describe the 30- or 60-second rollouts. The report cautions that results reflect each model’s interface and the benchmark adapters, rather than architecture alone."
+        },
+        {
+          "page": 64,
+          "top": 0.785330808080808,
+          "left": 70.866,
+          "title": "Long-Sequence Diagnostics",
+          "children": [],
+          "summary": "For 19 models evaluated at both 30 and 60 seconds, the reported metric changes compare model-level means from separate duration-specific input sets, not scene-matched rollouts; Matrix-Game 3.0 is excluded because it was evaluated only at 60 seconds. Half-life increased for 17 models, with a median change of +6.66 points, but among those models rendering recovery fell for 16, geometric closure for 13, and revisit fidelity for 12. The authors caution that half-life is a fitted, normalized decay score, not independent proof of persistent memory, and should be interpreted alongside recovery scores, return-gate results, and fit criteria."
+        },
+        {
+          "page": 66,
+          "top": 0.12854419191919195,
+          "left": 70.866,
+          "title": "Qualitative Failure Cases",
+          "children": [],
+          "summary": "Figure 14 presents eight anonymized examples of long-sequence rollout failures, including cumulative color and exposure drift, collision-related blur and scene replacement, wall clipping, ghosting and duplicated structures, object morphing, and sluggish camera motion over 60 seconds. The examples illustrate that coarse layout recovery can coexist with physical violations and trajectory drift, while revisited views may lose original geometry, landmarks, or scene identity. These are representative qualitative cases from the 30- and 60-second suites, not estimates of failure prevalence."
+        },
+        {
+          "page": 67,
+          "top": 0.21911363636363637,
+          "left": 70.866,
+          "title": "Expanded Dimension- and Atomic-Level Findings",
+          "children": []
+        },
+        {
+          "page": 68,
+          "top": 0.8110214646464646,
+          "left": 70.866,
+          "title": "Atomic Metric Tables",
+          "children": []
+        }
+      ],
+      "summary": "The evaluation appendix describes fixed-anchor mappings that put diverse native metrics on a higher-is-better 0–1 scale, while emphasizing that a common scale does not make their meanings interchangeable. It reports a blinded preference study with 200 domain annotators and observational cross-format diagnostics, but cautions that format correlations can be confounded by model architecture and training data. For long-sequence memory, the fitted half-life score can rise even as recovery measures worsen, so it should be read with recovery scores, the return gate, and fit criteria."
+    }
+  ]
+}

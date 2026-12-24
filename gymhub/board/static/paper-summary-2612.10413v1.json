@@ -1,0 +1,266 @@
+{
+  "version": "2612.10413v1",
+  "sha256": "80ba3e421749229f48e57e07b43006a03e1869d0dd7b376bcdfd0441adc4f373",
+  "writer": "gpt-6-luna",
+  "reviewer": "gpt-6-luna",
+  "tree": [
+    {
+      "page": 1,
+      "top": 0.6479987373737373,
+      "left": 58.5,
+      "title": "Introduction",
+      "children": [],
+      "summary": "The section motivates state-consistent decomposition: fitting each articulation state independently can produce inconsistent superquadric parts and hinder correspondence, while prior video-based optimization is costly for new sequences. SUPERART is presented as a feed-forward method that jointly predicts shared canonical geometry, groups of primitives that move together, and group-wise screw motions from multi-state point clouds, followed by multi-state test-time optimization. The authors report competitive reconstruction accuracy with lower cross-state error variation, and improved motion-group segmentation and recovery relative to evaluated baselines on PartNet-Mobility."
+    },
+    {
+      "page": 2,
+      "top": 0.46674747474747474,
+      "left": 58.5,
+      "title": "Related Work",
+      "children": [
+        {
+          "page": 2,
+          "top": 0.4939002525252525,
+          "left": 58.5,
+          "title": "Superquadric Decomposition",
+          "children": []
+        },
+        {
+          "page": 2,
+          "top": 0.8022500000000001,
+          "left": 58.5,
+          "title": "Superquadric-based Articulation Modeling",
+          "children": [],
+          "summary": "Prior superquadric-based articulation methods include motion tracking and kinematic skeleton recovery, as well as newer systems combining ellipsoids or superquadrics with implicit representations or 3D Gaussians. The cited video-based approaches recover geometry and motion by per-instance optimization. In contrast, SUPERART is described as jointly predicting articulated motion from multi-state point clouds in a feed-forward manner."
+        },
+        {
+          "page": 2,
+          "top": 0.23979040404040403,
+          "left": 317.25,
+          "title": "Screw-based Articulation Modeling",
+          "children": []
+        }
+      ]
+    },
+    {
+      "page": 2,
+      "top": 0.5509772727272727,
+      "left": 317.25,
+      "title": "Preliminaries",
+      "children": [
+        {
+          "page": 2,
+          "top": 0.6382550505050505,
+          "left": 317.25,
+          "title": "Superquadrics",
+          "children": []
+        },
+        {
+          "page": 3,
+          "top": 0.40892676767676767,
+          "left": 58.5,
+          "title": "Screw Theory",
+          "children": [],
+          "summary": "Screw theory encodes a 3D rigid motion with a normalized six-dimensional axis S=(ω,v), whose angular and linear components combine rotation and translation, and a one-dimensional joint parameter θ. The associated matrix [S] is mapped to a rigid transformation ΔT(θ) in SE(3) using the exponential map. Revolute motion has θ as its joint angle, while for prismatic motion θ is the translation distance; the formulation therefore covers both joint types."
+        }
+      ]
+    },
+    {
+      "page": 3,
+      "top": 0.7530366161616161,
+      "left": 58.5,
+      "title": "Method",
+      "children": [
+        {
+          "page": 3,
+          "top": 0.8488762626262626,
+          "left": 58.5,
+          "title": "Problem Statement",
+          "children": [],
+          "summary": "Given K point clouds of an object at different articulation states, with no assumed temporal order or point correspondences, SUPERART predicts up to P shared superquadrics and their motions. Each superquadric has canonical geometry and pose in a selected reference state, plus an existence probability and a reference-relative SE(3) transform that is identity at the reference. Superquadrics assigned to the same motion group share a rigid motion, and the resulting posed set represents each observed state."
+        },
+        {
+          "page": 3,
+          "top": 0.42448611111111106,
+          "left": 317.25,
+          "title": "SuperArt",
+          "children": []
+        },
+        {
+          "page": 5,
+          "top": 0.09090909090909091,
+          "left": 58.5,
+          "title": "Training",
+          "children": [],
+          "summary": "Training combines reconstruction, motion, and grouping losses, averaged or supervised across the observed articulation states. Reconstruction includes occupancy IoU for the whole object and annotated motion-group regions, plus SDF, existence, sparsity, and overlap terms; superquadric-to-region assignments use point assignments and ground-truth labels rather than the predicted group matrix. Motion supervision compares rotations and center displacements with matched ground-truth motions and regularizes annotated parent-child pairs to share screw axes. Pairwise binary cross-entropy trains superquadrics with matching ground-truth labels to share a predicted group."
+        }
+      ],
+      "summary": "SUPERART takes K unordered point clouds, without cross-state point correspondences, and predicts up to P shared superquadrics, their existence probabilities, and rigid motions grouped by shared motion. A PVCNN and Transformer encode each state; alternating within-state and cross-state attention aligns superquadric and motion tokens. Group-level screw axes and state-specific joint parameters generate motions, while training combines reconstruction, motion, and grouping losses. Multi-state test-time optimization further refines geometry and motion with assignments fixed."
+    },
+    {
+      "page": 5,
+      "top": 0.48012373737373737,
+      "left": 317.25,
+      "title": "Experiments",
+      "children": [
+        {
+          "page": 5,
+          "top": 0.5741818181818182,
+          "left": 317.25,
+          "title": "Experimental Setup",
+          "children": [],
+          "summary": "The dataset comprises approximately 1.9K objects across 36 categories from PartNet-Mobility and Articraft, with occupancy annotations generated for training. Articulation configurations are sampled on the fly during training, rejecting states with excessive interpenetration; evaluation uses the same 12 fixed states per object across methods. The model uses 16 superquadric and 16 motion-group slots, 128-dimensional tokens, and four alignment blocks. After pretraining the encoder and superquadric head, the full model is jointly trained for 364,000 Adam updates."
+        },
+        {
+          "page": 6,
+          "top": 0.5824911616161617,
+          "left": 58.5,
+          "title": "Reconstruction Quality",
+          "children": [],
+          "summary": "On PartNet-Mobility, SUPERART achieves competitive whole-object reconstruction and the lowest static- and moving-part L1 Chamfer errors among the learning-based methods reported. Its cross-state error variation is also lower than that of the per-state methods, which the authors attribute to using motion cues to preserve part separation and consistent superquadric identities across articulation states. The reported trade-off is a modestly higher mean number of active superquadrics than SuperFlex; the comparison does not establish superiority over every method on every metric."
+        },
+        {
+          "page": 6,
+          "top": 0.6016919191919192,
+          "left": 317.25,
+          "title": "Articulated Motion Recovery",
+          "children": [],
+          "summary": "On PartNet-Mobility, SUPERART reports motion-group mIoU of 0.720 and moving-point EPE of 5.278% of the ground-truth reference extent, the best values in the presented comparison. Its joint-axis direction and position success rates are 0.815 and 0.833, respectively; success requires direction error below 0.25 radians or position error below 15% of reference extent. The authors report that it captures shared motion for parts such as a handle and blade, while noting that Particulate’s EPE is unavailable because it takes a single state as input."
+        },
+        {
+          "page": 7,
+          "top": 0.8323661616161616,
+          "left": 317.25,
+          "title": "Ablations",
+          "children": []
+        },
+        {
+          "page": 8,
+          "top": 0.8177765151515152,
+          "left": 58.5,
+          "title": "Downstream Applications",
+          "children": []
+        }
+      ],
+      "summary": "The evaluation uses approximately 1.9K objects from 36 PartNet-Mobility and Articraft categories; training samples 2–4 articulation states, while evaluation uses 12 fixed states per object. On PartNet-Mobility, SUPERART reports lower moving-part reconstruction error and greater cross-state consistency than the listed learning-based per-state baselines, with a modest increase in primitive count over SuperFlex. It also obtains the best reported motion-group mIoU and moving-point EPE among the compared methods; these are authors’ benchmark results, not guarantees beyond the evaluated data."
+    },
+    {
+      "page": 8,
+      "top": 0.8423497474747474,
+      "left": 317.25,
+      "title": "Conclusion",
+      "children": []
+    },
+    {
+      "page": 11,
+      "top": 0.1571237373737374,
+      "left": 58.5,
+      "title": "Representation Details",
+      "children": [
+        {
+          "page": 11,
+          "top": 0.1815808080808081,
+          "left": 58.5,
+          "title": "Superquadric Tapering and Bending",
+          "children": [],
+          "summary": "Canonical superquadrics are deformed using tapering followed by bending in y-, x-, then z-axis order. Tapering scales x and y according to z while preserving z; constraining each taper parameter’s absolute value to less than one keeps the scale factors positive over the canonical surface. Bending moves and tilts cross-sections to curve the central axis into a circular arc. For z-axis bending, curvature magnitude sets bend sharpness and a direction parameter sets its orientation; zero curvature leaves the input unchanged, with other axes handled by coordinate permutation."
+        },
+        {
+          "page": 11,
+          "top": 0.3124128787878788,
+          "left": 317.25,
+          "title": "Screw Representation Details",
+          "children": [],
+          "summary": "For rotational motion, the screw axis is specified by unit direction ω and a point q on the axis; pitch h gives translation along the axis per radian. The linear component is v = −ω × q + hω, combining axis location and translation along the axis. A revolute joint has h = 0 and uses θ as the rotation angle; a prismatic joint has ω = 0 and uses a unit v as the translation direction, with θ as translation distance. The formulation also represents helical motion, and the authors apply it to depth-one kinematic trees."
+        }
+      ]
+    },
+    {
+      "page": 11,
+      "top": 0.6613472222222223,
+      "left": 317.25,
+      "title": "Architecture and Implementation Details",
+      "children": [
+        {
+          "page": 11,
+          "top": 0.6884621212121211,
+          "left": 317.25,
+          "title": "Architecture Details",
+          "children": [],
+          "summary": "The shared superquadric encoder maps each state’s point cloud to 16 tokens of dimension 128 using a PVCNN point encoder and a three-layer Transformer query decoder with self-attention, cross-attention, and a 512-dimensional feed-forward network. Cross-state alignment uses four blocks, each applying frame attention over geometry and motion tokens within a state, followed by slot-wise attention across states; sinusoidal positional encodings mark state order. A two-layer motion-group decoder refines 16 learnable group tokens and uses scaled dot products with reference geometry and motion tokens to produce soft assignments over groups."
+        },
+        {
+          "page": 12,
+          "top": 0.5998952020202021,
+          "left": 58.5,
+          "title": "Loss Details",
+          "children": [],
+          "summary": "The IoU loss forms soft object and motion-group unions from existence-weighted superquadric occupancies, using a sigmoid of signed radial distance with temperature τ_occ; whole-object supervision includes every primitive. The overlap penalty separately discourages intersections across groups and within each group, averaged over sampled volume queries. Parent-child regularization converts relative transforms to 6D screw coordinates and penalizes deviation from a rank-one fit, reflecting the claim that shared-axis relative motion is expected; it is zero for K < 3 because the reference-state row is zero."
+        },
+        {
+          "page": 12,
+          "top": 0.5913194444444444,
+          "left": 317.25,
+          "title": "Implementation Details",
+          "children": [],
+          "summary": "The dataset contains 1,917 objects from 36 categories, split into 1,590 training, 137 validation, and 190 test objects; axis-position metrics are evaluated only on the 161 test objects with revolute joints. Occupancy grids have spacing 1/2048 of the reference object’s longest bounding-box side, and component occupancies are combined by logical OR. Training initializes from SuperFlex weights, uses about 50,000 pretraining updates, then joint training with batch size 20 and distinct learning rates for pretrained and newly added modules; test-time optimization uses Adam for 360 iterations."
+        }
+      ],
+      "summary": "The architecture encodes each of K input states into 16 superquadric tokens of dimension 128 using a shared PVCNN-based encoder and a three-layer Transformer query decoder. Four cross-state alignment blocks produce aligned geometry tokens and motion tokens; a two-layer decoder refines 16 learnable motion-group tokens and predicts a P × G soft assignment matrix. The excerpt also specifies occupancy and overlap losses and a rank-one parent-child motion regularizer, while noting that this regularizer is zero for K < 3. Training uses 1,917 objects from 36 categories, with sampled K in {2, 3, 4}; TTO uses Adam for 360 iterations."
+    },
+    {
+      "page": 13,
+      "top": 0.6702184343434343,
+      "left": 58.5,
+      "title": "Additional Results",
+      "children": [
+        {
+          "page": 13,
+          "top": 0.6946212121212121,
+          "left": 58.5,
+          "title": "Number of Evaluation States",
+          "children": [],
+          "summary": "Across evaluations with 2–100 input articulation states, mean L1-w varies little, which the authors interpret as stable reconstruction beyond the 2–4 states used in training. Mean EPE mov tends to fall as more states are observed. The reported trend does not establish that every object benefits equally from additional input states."
+        },
+        {
+          "page": 13,
+          "top": 0.578564393939394,
+          "left": 317.25,
+          "title": "Latency Analysis",
+          "children": [],
+          "summary": "With 12 input states, SUPERART’s mean per-object runtime, including feed-forward prediction and test-time optimization (TTO), is 2.262 seconds on PartNet-Mobility and 2.317 seconds on Articraft. At 100 input states, mean runtime across the 190 test objects is 7.941 seconds per object. These are reported aggregate timings; the excerpt does not specify hardware or a latency comparison at each state count."
+        },
+        {
+          "page": 13,
+          "top": 0.7383194444444445,
+          "left": 317.25,
+          "title": "Qualitative Ablation Analysis",
+          "children": []
+        },
+        {
+          "page": 14,
+          "top": 0.5003497474747475,
+          "left": 58.5,
+          "title": "Experiments on Articraft",
+          "children": [],
+          "summary": "On the Articraft test set, the authors report that reconstruction and motion-recovery results broadly follow the trends on PartNet-Mobility, and that SUPERART has lower L1 reconstruction errors on Articraft. For L1-s and L1-m, superquadrics are assigned to ground-truth regions by nearest-surface majority voting before Chamfer distances are computed. The excerpt provides no additional numerical values beyond the referenced tables."
+        },
+        {
+          "page": 14,
+          "top": 0.6500631313131313,
+          "left": 58.5,
+          "title": "D-Prism Comparison",
+          "children": [],
+          "summary": "D-Prism reconstructs geometry, motion, and appearance from calibrated monocular video and object masks, whereas SUPERART takes multi-state point clouds; the authors therefore consider direct quantitative comparison difficult. They compare qualitatively on a box, pliers, and folding chair absent from SUPERART’s training set, using 12 sampled timestamps and mesh-derived point clouds for SUPERART. D-Prism optimization and refinement took 1.6–3.0 hours per object on an NVIDIA RTX 4090; this comparison does not establish equivalent input conditions or objectives."
+        },
+        {
+          "page": 14,
+          "top": 0.37103030303030304,
+          "left": 317.25,
+          "title": "Limitations",
+          "children": []
+        }
+      ]
+    }
+  ]
+}
