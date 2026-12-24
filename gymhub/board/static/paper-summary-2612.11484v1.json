@@ -1,0 +1,548 @@
+{
+  "version": "2612.11484v1",
+  "sha256": "ec96430d49e661458e9883b6287f57541d7a7ec2656026756a588f3d2ab67a7f",
+  "writer": "gpt-6-luna",
+  "reviewer": "gpt-6-luna",
+  "tree": [
+    {
+      "title": "1. Introduction",
+      "page": 3,
+      "left": 62.362,
+      "top": 0.11402796089750446,
+      "children": [],
+      "summary": "The introduction frames MiniMax-M4 as a model–system–hardware co-design effort to improve capability while controlling training and inference compute, especially where limited HBM restricts long-horizon request concurrency as KV caches grow. The authors describe MSA2 and MFlashKV as enabling SSD KV-cache offload without compromising latency, alongside a sparse architecture and execution stack designed for heterogeneous accelerators. Training extends context from 24K to 192K and then 1M tokens, followed by SFT and a scale-out/scale-in post-training plan using 28 domain RL experts and multi-teacher on-policy distillation; the authors report stable training and continued capability gains, particularly during RL."
+    },
+    {
+      "title": "2. Architecture",
+      "page": 4,
+      "left": 62.362,
+      "top": 0.771579422489874,
+      "children": [
+        {
+          "title": "2.1. MiniMax Sparse Attention 2 (MSA2)",
+          "page": 4,
+          "left": 62.362,
+          "top": 0.8029623822589649,
+          "children": [],
+          "summary": "MSA2 uses an Index Branch to choose causal context blocks and a Main Branch to compute exact softmax attention over their tokens. Its 128 query heads share one 256-dimensional KV vector per token, with values restricted to the 192 non-rotary dimensions; the authors report a fourfold smaller per-token KV footprint than MSA and over an order-of-magnitude higher kernel arithmetic intensity. Selecting 128 blocks of 16 tokens preserves a 2,048-token attention budget while providing eightfold finer selection than MSA’s 128-token blocks. A 16-head indexer pools keys in groups of four, and a two-layer lookahead is intended to overlap indexing and KV prefetch with other work."
+        },
+        {
+          "title": "2.2. Multimodal Architecture",
+          "page": 7,
+          "left": 62.362,
+          "top": 0.7003135801589281,
+          "children": [],
+          "summary": "M4 is trained as a native text-image-video model: variable-resolution visual inputs are encoded and compressed, then their continuous embeddings are interleaved with text for a shared language-model backbone. Its approximately 631M-parameter ViT performs bidirectional attention within visual segments, with videos divided into segments of at most four compressed frames (up to eight sampled input frames); 3D RoPE represents temporal and spatial coordinates. Temporal pairing and 2 × 2 spatial merging reduce visual token counts by eightfold for full video frames and fourfold for images relative to one token per input-frame patch. Cross-segment attention is prevented in the encoder."
+        },
+        {
+          "title": "2.3. Muon Optimizer",
+          "page": 9,
+          "left": 62.362,
+          "top": 0.16915036406181325,
+          "children": []
+        },
+        {
+          "title": "2.4. Additional Architectural Details",
+          "page": 9,
+          "left": 62.362,
+          "top": 0.7165983679578093,
+          "children": [
+            {
+              "title": "2.4.1. Modality-Separated MoE Load Balancing",
+              "page": 9,
+              "left": 62.362,
+              "top": 0.7431053938162944,
+              "children": [],
+              "summary": "For text tokens, M4 selects the top-k experts using affinity scores adjusted by per-expert routing biases, but computes routing weights from the original, bias-free scores. A bounded signed imbalance counter regulates bias updates: persistent imbalance increases the update step up to a cap, while reversal triggers a corrective update and resets the counter. For visual tokens, each expert selects its highest-affinity tokens within each contiguous visual block, with capacity bounded by block size and the nominal routing load. Only text tokens contribute to load statistics and the auxiliary balancing loss, preventing visual traffic from changing the text-routing state."
+            },
+            {
+              "title": "2.4.2. Quantization Aware Training",
+              "page": 10,
+              "left": 62.36200000000001,
+              "top": 0.6702597726543849,
+              "children": [],
+              "summary": "Quantization-aware training starts at the 1M-token mid-training stage and continues through SFT and RL, using the same scheme for training, rollouts, and deployment. Routed-expert linears use block-scaled FP4; specified attention and shared-expert linears use FP8, while sparse-attention QKV uses FP8 E4M3 without block scaling. Indexer queries and keys use block-scaled FP4, so quantization error affects sparse selection during training. Backward linear GEMMs use BF16 with dequantized forward operands, and the value-gradient path reconstructs attention probabilities to reproduce forward scaling and FP8 rounding."
+            },
+            {
+              "title": "2.4.3. Draft Model",
+              "page": 11,
+              "left": 62.361999999999995,
+              "top": 0.48137048783095177,
+              "children": [],
+              "summary": "M4 initially uses a jointly trained, from-scratch multi-token prediction module to accelerate main-model convergence, then replaces it with a five-layer dense DSpark draft model. DSpark is trained alongside the main model from the 1M-token long-context stage through post-training, but its loss gradients are stopped at the main model; the authors say this keeps draft-model optimization independent and prevents it from perturbing main-model representations."
+            },
+            {
+              "title": "2.4.4. Positional Encoding",
+              "page": 11,
+              "left": 62.362,
+              "top": 0.6571404815355926,
+              "children": [],
+              "summary": "The language-model backbone assigns unified one-dimensional positions to text and visual tokens, applying rotary positional embeddings (RoPE) to only a subset of channels in each attention head. For long-context extension, the authors rescale rotary frequencies with YaRN, omit its attention-temperature scaling because MSA2’s selected-token count does not increase with sequence length, and use the same rescaled frequencies in the Main and Index branches."
+            }
+          ],
+          "summary": "The additional design details separate text and visual MoE load balancing: text routing uses per-expert bias-adjusted top-k selection with weights from bias-free scores, while visual experts independently select a bounded number of tokens within each contiguous visual block. Only text tokens update expert-load biases and the auxiliary balancing loss. QAT begins at the 1M-token stage and continues through SFT and RL; routed experts use block-scaled FP4, with FP8 used for specified linears and sparse-attention QKV. A five-layer DSpark draft model is trained from the 1M-token stage onward without sending its loss gradients into the main model; unified backbone positions use YaRN rescaling without attention-temperature scaling."
+        }
+      ],
+      "summary": "M4 combines MSA2 in all attention layers with a multimodal vision pathway, MoE routing, and training-specific optimizer and precision choices. MSA2 uses shared-KV multi-query attention, fine-grained block selection, a compressed indexer, and two-layer lookahead; the stated design reduces KV footprint and moves indexing and cache-transfer work off the decoding critical path. The vision pathway encodes images and video with a ViT and compresses visual tokens before they enter the shared language backbone. The excerpt also describes adapted Muon optimization, modality-aware load balancing, quantization-aware training, and a separate draft model."
+    },
+    {
+      "title": "3. General Infrastructures",
+      "page": 11,
+      "left": 62.362,
+      "top": 0.8074297117200585,
+      "children": [
+        {
+          "title": "3.1. System Design for MSA2",
+          "page": 11,
+          "left": 62.362,
+          "top": 0.8388114836855172,
+          "children": [],
+          "summary": "MSA2 is designed around GPU data reuse and matrix-unit utilization, not sparsity alone. Its Q/KV head ratio of 128 improves reuse and MMA tile utilization; Q-outer traversal reduces repeated query and output-gradient reads, while a shared KV representation reduces global atomic-gradient traffic to dₖ/(dₖ+dᵥ) of the separate-KV baseline. The design uses 16-token selection blocks, balancing TopK overhead and selection granularity. In attention-kernel-only comparisons against MSA, the authors report throughput gains of 3.98× BF16 forward, 1.54× BF16 backward, 4.48× FP8 prefill, and 8.00× FP8 decode; these timings exclude indexer computation and TopK."
+        },
+        {
+          "title": "3.2. Training Infrastructure",
+          "page": 14,
+          "left": 62.362,
+          "top": 0.6552162396512609,
+          "children": [
+            {
+              "title": "3.2.1. Real-Time Redundant Experts",
+              "page": 15,
+              "left": 62.362,
+              "top": 0.7089797954602146,
+              "children": [],
+              "summary": "UltraEP replicates hot experts and reroutes tokens according to exact post-gating load at each micro-batch and layer. To keep replication from blocking interleaved combined-1F1B scheduling, the authors send replica weights during the paired attention forward and wait for them only before the expert GEMM, using per-peer release/acquire synchronization. Replica gradients are transferred through DMA copy engines and reduced asynchronously while attention backward runs; reduction waits until expert weight gradients are complete, and replicas clear buffers without a cross-rank wait."
+            },
+            {
+              "title": "3.2.2. Adaptive Load Balancing for Vision Encoder",
+              "page": 16,
+              "left": 62.362,
+              "top": 0.3398745679364287,
+              "children": [],
+              "summary": "The vision encoder uses three independently toggleable balancing tiers: assign whole samples to data-parallel ranks using estimated ViT cost, move individual images from overloaded ranks using min-heap longest-processing-time-first placement, then activate token-level ViT context parallelism only for severe tails. The image cost model is quadratic in patch count to reflect attention compute. Virtual context-parallel groups check load and tail severity each iteration; when activated, they shard transformer blocks along tokens and scale replicated weight gradients by the active parallel degree."
+            },
+            {
+              "title": "3.2.3. Load-Balanced Long-Context Training with MSA2",
+              "page": 17,
+              "left": 62.362,
+              "top": 0.2754991744764755,
+              "children": [],
+              "summary": "MagiSparse is the authors’ context-parallel framework for MSA2’s indexer, sparse-attention, and KL-loss pattern. It aims to balance computation without token padding and overlap communication using topology-aware collectives: index-key exchange runs alongside Main-branch projections, while main KV exchange runs alongside index scoring and block selection. With core-attention recomputation, KL-backward prefetch moves attention recomputation and KL-gradient work ahead of the MoE dependency, overlapping exchanges with MLP forward and MoE dispatch-backward; the excerpt gives no quantitative performance result."
+            },
+            {
+              "title": "3.2.4. Training Stability",
+              "page": 18,
+              "left": 62.362,
+              "top": 0.6057287769185998,
+              "children": [],
+              "summary": "The authors model training time lost per failure as detection, diagnosis, restart, and checkpoint-reload costs. Their proposed three-layer telemetry stack combines hardware, middleware, and application data with an LLM diagnostic agent and MGraph, which analyzes all-rank execution dependencies to distinguish root causes from stalled peers. Recovery costs are reduced through prebuilt and cached startup assets, warm-up, and asynchronous checkpointing; the latter briefly stalls training to copy state into pinned shared-memory buffers before background persistence."
+            }
+          ],
+          "summary": "The training schedule decouples vision-encoder execution from the LLM schedule: the replicated ViT processes global-batch inputs before LLM forward–backward, then recomputes activations for backward, overlapping its work with LLM parameter synchronization. The LLM uses interleaved combined-1F1B scheduling with expert and context parallelism; selective recomputation is favored over activation offload to avoid competition with MoE communication. The excerpt also describes adaptive vision load balancing and MSA2 communication overlap, but provides no overall measured throughput or stability results."
+        },
+        {
+          "title": "3.3. Inference Framework",
+          "page": 19,
+          "left": 62.362,
+          "top": 0.7920132083763912,
+          "children": [
+            {
+              "title": "3.3.1. Kernel and Deployment Optimization on Domestic Supernodes",
+              "page": 20,
+              "left": 62.362,
+              "top": 0.19891434748007453,
+              "children": [],
+              "summary": "On Zhenwu M890 and Ascend 950DT supernodes, the authors exploit the tendency for early indexer-selected KV blocks to contain the main-attention softmax maximum. Their speculative online-softmax kernel avoids per-block maximum reductions and rescaling, reverting to full updates when its assumption fails; they report roughly 10% MSA2 kernel acceleration. Separately placing the two-layer lookahead indexer on its own devices reduces end-to-end latency about 10% with less than 2% throughput loss. Fusing TP GEMM operations with normalization, quantization, KV writes, or reduce-scatter cuts end-to-end latency approximately 8%."
+            },
+            {
+              "title": "3.3.2. Scaling Long-Context Serving with MFlashKV",
+              "page": 21,
+              "left": 62.362,
+              "top": 0.24719618952594755,
+              "children": []
+            },
+            {
+              "title": "3.3.3. Attention-FFN Disaggregation for Decoding",
+              "page": 22,
+              "left": 62.362,
+              "top": 0.215009086697787,
+              "children": [],
+              "summary": "Attention–FFN disaggregation (AFD) separates attention and expert computation into GPU pools, letting small attention micro-batches aggregate into larger FFN batches without increasing attention-side batch size or expert-parallel width. The authors’ model indicates that expert weight traffic dominates at low token loads, while useful aggregation is ultimately limited by dispatch/combine communication before FFN compute saturation. They select EP16 groups as a compromise: EP32 shortens the modeled FFN–combine stage but does not raise the useful per-expert token limit, and can expose attention as the throughput bottleneck. The crossover curves are analytical estimates, not measurements."
+            },
+            {
+              "title": "3.3.4. Power-Aware Kernel and Pipeline Optimization",
+              "page": 23,
+              "left": 62.36200000000001,
+              "top": 0.6145125847794842,
+              "children": [],
+              "summary": "The authors argue that sustained prefill reaches a power limit before the compute roofline, and that power-hungry projections can leave a shared frequency state that slows subsequent attention and MoE kernels. In their measurements, energy-oriented changes to the attention output projection reduce multi-layer prefill latency nearly 6%, with over half the gain attributed to faster downstream kernels. They report that throttling preserves throughput better than explicit resource limits, which raised constrained-kernel latency about 60–150%. Kernel choices are therefore evaluated at stage or end-to-end scope, accounting for downstream frequency effects."
+            },
+            {
+              "title": "3.3.5. Fast MegaEngine for Small-Batch Decoding",
+              "page": 25,
+              "left": 62.36200000000001,
+              "top": 0.2632897409400277,
+              "children": [],
+              "summary": "Fast MegaEngine targets small-batch decoding by using eight-way tensor parallelism, persistent kernels, and GPU specialization to reduce weight-traffic, launch, and synchronization overheads. Each layer uses attention-side and MoE-side persistent kernels whose workgroups coordinate data movement and tensor-parallel reductions through peer-mapped GPU memory, without host synchronization or collective-library calls. One GPU runs the indexer ahead of the main branch; from layer 2 onward, its lookahead selection overlaps substantially with main-branch attention and enables prefetching of selected KV blocks. The excerpt reports the design but no latency result."
+            }
+          ],
+          "summary": "The inference framework combines hardware-aware kernels and execution scheduling with storage and pipeline techniques for different deployment regimes. On domestic supernodes, the authors describe sparse-attention, indexer-scheduling, and tensor-parallel memory-traffic optimizations; MFlashKV uses SSD-backed KV storage for long contexts, while attention–FFN disaggregation targets concurrent decoding on non-supernode devices. Power-aware tuning addresses frequency throttling under sustained utilization, and Fast MegaEngine targets low-latency small-batch decoding. The excerpt gives detailed results for some optimizations but not a complete framework-wide evaluation."
+        }
+      ],
+      "summary": "The excerpt describes infrastructure choices aimed at reducing sparse-attention, communication, and serving costs. For MSA2, sharing one underlying key–value tensor lets the backward kernel combine key and value gradient contributions on chip before a single atomic accumulation, reducing logical atomic traffic to a fraction dₖ/(dₖ+dᵥ) of the separate-tensor baseline. Other reported measures include asynchronous expert-weight synchronization, overlapped gradient reduction, and fused inference kernels; one fusion is reported to cut end-to-end latency by approximately 8%."
+    },
+    {
+      "title": "4. Pre-Training",
+      "page": 26,
+      "left": 62.362,
+      "top": 0.5667818836190001,
+      "children": [
+        {
+          "title": "4.1. Data Construction",
+          "page": 26,
+          "left": 62.362,
+          "top": 0.5981636555844587,
+          "children": [],
+          "summary": "The pre-training corpus combines web documents, books, scholarly works, PDFs, code, video, and domain-specific visual data. Text pipelines use image filtering, deduplication, relevance assessment, and quality scoring, while purpose-built visual datasets cover tasks such as captioning, grounding, OCR, video understanding, GUI interaction, and visual coding. The authors say joint training on text, code, and interleaved visual-text sequences establishes a native multimodal foundation for later training."
+        },
+        {
+          "title": "4.2. Training Setups",
+          "page": 26,
+          "left": 62.362,
+          "top": 0.7920132083763912,
+          "children": [],
+          "summary": "M4 is described as a 68-layer model with hidden size 7,168; the first four layers are dense, and attention uses MSA2. Its MoE layers have 384 routed experts with top-4 routing plus one shared expert, while attention and indexer branches use distinct head configurations. Training uses a WSD schedule with peak learning rate 2 × 10⁻⁴ and weight decay 0.1; visual encoder weights are transferred from a pretrained VLM, the projector is initialized from scratch, and both are jointly trained with the LLM at a ViT learning rate one-tenth as large. Pre-training context length is 24K tokens."
+        }
+      ],
+      "summary": "The pre-training corpus combines web, books, scholarly and code data with PDFs, video, and domain-specific visual data; text pipelines also apply image filtering, deduplication, relevance checks, and quality scoring. Task-specific visual datasets are jointly trained with text and code to establish a multimodal foundation. M4 has 68 layers, hidden size 7,168, 128 query heads and one KV head per attention layer, and 384 routed experts with top-4 routing plus a shared expert. Training uses a WSD schedule with peak learning rate 2 × 10⁻⁴, weight decay 0.1, and 24K-token context."
+    },
+    {
+      "title": "5. Mid-Training",
+      "page": 27,
+      "left": 62.362,
+      "top": 0.36267445865849457,
+      "children": [
+        {
+          "title": "5.1. Data Construction",
+          "page": 27,
+          "left": 62.362,
+          "top": 0.3940574184275855,
+          "children": [],
+          "summary": "The mid-training trajectory pipeline filters sensitive, toxic, or low-quality samples, removes exact and near duplicates, and checks for benchmark contamination. It also repairs data by rewriting poor segments or masking flawed turns from the loss, then rebalances across domains, harnesses, and query types. Coverage includes long-context retrieval and reasoning, foundational capabilities, executable environments, and six agentic verticals; expert-curated long-horizon tasks and training across external harnesses are intended to improve depth and deployment robustness."
+        },
+        {
+          "title": "5.2. Training Recipe",
+          "page": 28,
+          "left": 62.362,
+          "top": 0.3751784674957537,
+          "children": []
+        }
+      ],
+      "summary": "Mid-training adds filtered, refined, and rebalanced agentic trajectories to natural data, targeting long-context understanding, broad capability coverage, frontier-level task depth, and generalization across deployment harnesses. The data spans six agentic verticals and includes expert-designed tasks requiring hundreds of interaction turns. Training proceeds through context extensions from 24K to 192K and then 1M tokens using YaRN, followed by trajectory-focused supervised fine-tuning; natural data remains substantial during the extension stages to support long-range dependencies and limit forgetting."
+    },
+    {
+      "title": "6. Post-Training",
+      "page": 29,
+      "left": 62.362,
+      "top": 0.11402796089750446,
+      "children": [
+        {
+          "title": "6.1. MSynth: Scalable, Standardized, and Comprehensive RL Task Synthesis",
+          "page": 30,
+          "left": 62.362,
+          "top": 0.3146871919134329,
+          "children": [
+            {
+              "title": "6.1.1. System Overview",
+              "page": 30,
+              "left": 62.362,
+              "top": 0.3411954055755503,
+              "children": [],
+              "summary": "MSynth standardizes each task as a solution-agnostic user Query, an isolated and reproducible execution World, and a hidden Verifier that checks the final state or deliverable. It combines broad scenario mining with targeted task generation from model capability gaps, de-identified online failures, and opt-in workspace snapshots. Every candidate is refined through Mill’s context-isolated Author–Solver–Reviewer loop to catch both valid solutions wrongly rejected and shortcuts wrongly accepted; the authors present this automated pipeline as a way to scale verified RL tasks alongside training compute."
+            },
+            {
+              "title": "6.1.2. Multi-Domain Coverage",
+              "page": 31,
+              "left": 62.362,
+              "top": 0.5233890413236884,
+              "children": [],
+              "summary": "The authors use a shared MSynth pipeline across target domains, with a standardized Harbor interface and Mill refinement loop, while adapting execution environments and verification to each domain. Coding tasks use repository changes graded by deterministic tests; Cowork combines executable state checks with rubrics; Computer Use spans websites and desktop operating systems; and Cybersecurity uses provisioned technical environments with expert-grounded executable verifiers."
+            },
+            {
+              "title": "6.1.3. Case Study: Automated Coding Task Synthesis via MSynth",
+              "page": 31,
+              "left": 62.362,
+              "top": 0.7796279799023625,
+              "children": []
+            }
+          ],
+          "summary": "MSynth is an automated system for producing RL tasks across agentic domains in Harbor format: a solution-agnostic Query, reproducible World, and verifier hidden from the policy during rollout. A broad pipeline is complemented by targeted sources—weak capability categories, de-identified online failures, and opt-in workspace snapshots—and all candidates pass through Mill. Mill uses context-isolated Author, Solver, and Reviewer agents plus bounded, rule-based review iterations to reduce false negatives and false positives before tasks enter the RL pool; unresolved tasks are rejected unless a usable fallback remains."
+        },
+        {
+          "title": "6.2. Domain-Specialized Reinforcement Learning",
+          "page": 34,
+          "left": 62.362,
+          "top": 0.25031298625711196,
+          "children": [
+            {
+              "title": "6.2.1. Expert Portfolio Overview",
+              "page": 34,
+              "left": 62.362,
+              "top": 0.2768200121155971,
+              "children": [],
+              "summary": "The authors divide RL across 28 expert tracks spanning more than seven domains, including coding, terminal use and agents, computer use, design, science, cybersecurity, finance, and other professional specialties. They partition experts further by task family, environment, harness, and reward design to focus optimization and reduce cross-domain interference. Each track starts from the shared SFT checkpoint, and the resulting specialists are later consolidated into one model."
+            },
+            {
+              "title": "6.2.2. Base Training Recipe",
+              "page": 34,
+              "left": 62.362,
+              "top": 0.573293423131288,
+              "children": [],
+              "summary": "The base recipe uses CISPO with clipped importance weights and token-count normalization, which the authors say gives tokens equal weight across trajectories of different lengths and limits dominance by tokens with large policy mismatch. Training runs in FP4; Muon updates two-dimensional backbone matrices, while AdamW updates embeddings, normalization layers, and the LM head. They describe choosing AdamW’s epsilon to damp small residual gradients, and report that high-precision master-weight initialization or stochastic rounding can improve FP4 update sensitivity, with use varying by domain."
+            },
+            {
+              "title": "6.2.3. Reasoning-Effort Control",
+              "page": 36,
+              "left": 62.361999999999995,
+              "top": 0.3644644787323759,
+              "children": [],
+              "summary": "The authors train across multiple requested reasoning-effort levels and penalize both reasoning tokens and interaction turns, using group-relative lower-quantile baselines to retain learning signal among long trajectories. They cap the efficiency deduction below the positive–negative reward margin; for binary rewards, a cap below 1 preserves successful-over-unsuccessful ordering. In their comparison from a shared checkpoint, joint penalties reduce turns and total tokens by about 20% versus length penalties alone, while improving reward and pass rates at each effort level on two coding harnesses."
+            },
+            {
+              "title": "6.2.4. Training Across Harnesses and Domains",
+              "page": 37,
+              "left": 62.362,
+              "top": 0.777038567983941,
+              "children": [],
+              "summary": "The authors jointly train on rollouts from multiple agent harnesses, aiming to reduce dependence on any one tool schema, prompting convention, control loop, or context-compaction policy. Outcome rewards use domain-specific verifiable criteria, while rule-based penalties can target invalid calls, repeated actions, or broad filesystem searches. Context management also varies by workload: coding uses trajectory filtering and horizon mixing, while computer-use rollouts prioritize recent screenshots; eligible ultra-long tasks can be resumed from saved intermediate states."
+            },
+            {
+              "title": "6.2.5. Scaling RL Across Domains",
+              "page": 38,
+              "left": 62.362,
+              "top": 0.7885222535010511,
+              "children": [],
+              "summary": "The authors report applying their RL recipe to specialized experts across coding, cowork, computer use, design, cybersecurity, and other domains, with improving scores on DeepSWE v1.1, ProgramBench, AutomationBench, and OSWorld V2.1. Training stages change task mixtures or optimization strategies; length and turn penalties are introduced after early performance-focused training. The excerpt describes benchmark trends but gives no numerical effect sizes or evidence attributing gains to a specific change."
+            }
+          ],
+          "summary": "The RL stage trains a portfolio of domain-specialized experts rather than one policy over heterogeneous tasks; the authors report 28 tracks across more than seven domains, later consolidated into a unified model. The excerpt also describes CISPO as the base objective, FP4 training, and a split optimizer setup: Muon updates backbone matrices while AdamW updates other parameters. The account presents these as the authors’ training design, not as comparative proof that it is universally superior."
+        },
+        {
+          "title": "6.3. Multi-Teacher On-Policy Distillation",
+          "page": 39,
+          "left": 62.362,
+          "top": 0.6622622907980853,
+          "children": [
+            {
+              "title": "6.3.1. Base MOPD Recipe",
+              "page": 40,
+              "left": 62.362,
+              "top": 0.25504757153547375,
+              "children": [],
+              "summary": "In the base MOPD recipe, the student generates trajectories and the domain-matched expert scores those sampled tokens under their original contexts, including tool responses and environment observations. The token-level advantage is the expert-minus-student log-probability gap, clipped at fixed lower and upper bounds but otherwise not normalized or centered; CISPO optimizes this signal in place of a task advantage. Experts need neither generate trajectories nor provide full-vocabulary logits, which the authors identify as key to scalable scoring of student-visited states."
+            },
+            {
+              "title": "6.3.2. Expert Routing and Mixture Balancing",
+              "page": 40,
+              "left": 62.362,
+              "top": 0.8081079475941038,
+              "children": [],
+              "summary": "Each example is routed to its domain’s expert, while domain sampling weights set rollout frequency and reasoning-effort proportions are configured separately. Sampling frequency alone does not determine optimization influence: failures, scoring errors, truncation, and filtering change how many trajectories survive, and token-level aggregation gives longer retained trajectories more weight. The authors set domain entry weights using expert in-domain improvement, out-of-domain performance, token efficiency, and the student’s gradient budget needed to acquire the capability."
+            },
+            {
+              "title": "6.3.3. Optimization and Training Stability in MOPD",
+              "page": 41,
+              "left": 62.362,
+              "top": 0.5825309719797124,
+              "children": [],
+              "summary": "The authors report that Muon momentum β = 0.95 can overshoot in MOPD, where asynchronous student rollouts create a shifting training distribution, and reduce it to 0.80. They attribute the improvement to less persistent normalized updates, which both limit drift along weakly biased directions and reduce accumulated displacement from noise; the predicted 100-step noise displacement ratio of 0.466× closely matches 0.464× measured across 64 router layers. The mean expert–student gap plateaus near −0.048 at β = 0.80 versus −0.060 at 0.95, while β = 0.50 yields no further plateau improvement."
+            },
+            {
+              "title": "6.3.4. Efficient MOPD through Staged Horizon Expansion",
+              "page": 42,
+              "left": 62.362,
+              "top": 0.5586537433631472,
+              "children": [],
+              "summary": "Staged horizon expansion begins MOPD with truncated student rollouts and matching expert scoring, targeting early trajectory segments where the authors say the expert is better calibrated and the log-probability gap is concentrated. This also limits biased supervision from context drift on long tails and reduces rollout, prefill, and optimization costs; horizons are extended when later behaviors such as verification remain to be learned. On DeepSWE v1.1, ProgramBench, and AutomationBench, the prefix stage reportedly closes at least roughly 80% of the expert gap using 10–15% of full-length training GPU-hours; expansion approaches or slightly exceeds expert performance within 40% of that budget."
+            },
+            {
+              "title": "6.3.5. Adaptive MOPD Workflow",
+              "page": 43,
+              "left": 62.362,
+              "top": 0.5809583199705424,
+              "children": [],
+              "summary": "MOPD is run as an adaptive sequence of stages rather than with one fixed configuration. At each stage, the workflow selects the student initialization, active experts, data, horizon, and domain sampling weights according to the remaining capabilities to consolidate; benchmark scores, expert–student gaps, trajectory retention, and effective token shares guide subsequent changes. Because experts contribute through forward token scoring, the authors say experts can be added or replaced between stages without restarting consolidation."
+            }
+          ],
+          "summary": "Multi-teacher on-policy distillation consolidates domain-specialized experts by having the student generate trajectories and the relevant expert score the same sampled actions in the same interaction contexts. The resulting token-level expert–student log-probability gap supplies dense supervision without requiring expert-generated rollouts; the authors report that the consolidated model matches expert performance and exceeds individual experts in some domains. Scaling the method requires routing and balancing heterogeneous domains, managing costly long-horizon trajectories, and stabilizing optimization under simultaneous expert supervision."
+        },
+        {
+          "title": "6.4. Forge: Robust and High-Efficiency Post-Training Infrastructure",
+          "page": 43,
+          "left": 62.362,
+          "top": 0.824201499008184,
+          "children": [
+            {
+              "title": "6.4.1. RL Architecture and Scheduling",
+              "page": 44,
+              "left": 62.362,
+              "top": 0.7708263549869936,
+              "children": [],
+              "summary": "Forge colocates rollout and training on a shared accelerator pool and dynamically switches nodes between roles; rollout uses separate encode, prefill, and decode resources, with dedicated Fast MegaEngine instances for long-tail requests. For OPD, a separate expert pool scores completed trajectories and can time-multiplex frozen experts. The authors report that predictive rollout scheduling raises completed-trajectory throughput by 51% over a fixed prefill/decode split and 13% over reactive switching; expert weights are preloaded to distributed storage so a 3T-parameter model can be switched in under 10 seconds."
+            },
+            {
+              "title": "6.4.2. Bidirectional Rollout–Training Co-Optimization",
+              "page": 49,
+              "left": 62.362,
+              "top": 0.48131822447113043,
+              "children": []
+            },
+            {
+              "title": "6.4.3. Tiered Online Fault Tolerance",
+              "page": 53,
+              "left": 62.362,
+              "top": 0.18282079606599433,
+              "children": []
+            },
+            {
+              "title": "6.4.4. AFlow: Zero-Intrusion Agent Execution Framework",
+              "page": 53,
+              "left": 62.361999999999995,
+              "top": 0.5596051740726223,
+              "children": [],
+              "summary": "AFlow lets black-box agent harnesses participate in RL without modifying either the harness or training engine. An OpenAI- and Anthropic-compatible inference gateway binds requests to training tokens, behavior log-probabilities, and trajectory metadata, injects sampling and budget parameters, and classifies calls to control policy-gradient masking and termination. Its declarative task layer, modular Agent and Service abstractions, and distributed runtime support existing task formats, replaceable harnesses, and thousands of persistent sessions, including multi-worker workflows."
+            }
+          ]
+        },
+        {
+          "title": "6.5. Standard Benchmark Evaluation",
+          "page": 54,
+          "left": 62.36200000000001,
+          "top": 0.534369098100702,
+          "children": [
+            {
+              "title": "6.5.1. Evaluation Setup",
+              "page": 54,
+              "left": 62.36200000000001,
+              "top": 0.5608761239591871,
+              "children": [],
+              "summary": "The evaluation setup spans coding, research and systems engineering, computer use, circuit design, finance and business, plus Code Arena, DesignArena, and Agent Arena; YC-Bench reports net worth in USD and arena ratings are based on human votes. The excerpt’s accompanying table reports M4 scores alongside open-weight and proprietary comparisons, with unavailable results marked by dashes. Main-table M4 results use maximum reasoning effort, temperature 1.0, and top-p 0.95; task results draw on internal evaluations, third-party evaluations, and published sources, with protocol differences documented in an appendix."
+            },
+            {
+              "title": "6.5.2. Evaluation Results",
+              "page": 56,
+              "left": 62.362,
+              "top": 0.47899131715544785,
+              "children": [],
+              "summary": "Across the reported comparison, the authors say M4 leads the open-weight models on 27 of 30 benchmarks. It leads in 10 of 11 coding benchmarks, five of six research and systems evaluations, all three listed general-agent evaluations, both circuit benchmarks, and all seven finance and business benchmarks; these are comparisons only among the models and results shown. On Code++, OSWorld, and Frontier Finance, raising reasoning effort from low to max increases scores by 18.3, 10.6, and 7.4 points, while output tokens rise by about 1.5×, 1.9×, and 5.7×, respectively."
+            }
+          ],
+          "summary": "The evaluation covers agentic coding, research and systems engineering, computer use, circuit engineering, and finance, using benchmark suites and three human-vote arenas; reported results combine internal, third-party, and published sources, whose protocol differences are documented separately. The report says M4 has the highest score among the compared open-weight models on 27 of 30 benchmarks, but rankings are limited to the listed systems and available results. Scores are reported at maximum reasoning effort with temperature 1.0 and top-p 0.95; the evaluation also shows that higher effort raises both token use and scores on three tasks."
+        },
+        {
+          "title": "6.6. Performance on Real-World Tasks",
+          "page": 57,
+          "left": 62.361999999999995,
+          "top": 0.48395039732031503,
+          "children": [
+            {
+              "title": "6.6.1. Constructing Composite Design Tasks with Real-World References",
+              "page": 57,
+              "left": 62.361999999999995,
+              "top": 0.5104574231788,
+              "children": [
+                {
+                  "title": "6.6.1.1. 3D",
+                  "page": 58,
+                  "left": 62.362,
+                  "top": 0.11402796089750446,
+                  "children": []
+                },
+                {
+                  "title": "6.6.1.2. Game",
+                  "page": 58,
+                  "left": 62.362,
+                  "top": 0.6513594412571714,
+                  "children": [],
+                  "summary": "Grey Tide is a first-person shooter set in a container port; its closed-container meshes and collision boxes use published exterior lengths of 6.058 m for 20-foot units and 12.192 m for 40-foot units. A scripted playthrough disabled all three relays and reached extraction. For a separate Mont Blanc ski simulator, terrain derived from IGN lidar and Copernicus elevation data is rendered on a 10 m grid, with local gradient determining downhill acceleration; comparison against a 4 m IGN-derived grid at 2,002 Vallée Blanche route points gave a 0.30 m median and 14.1 m maximum absolute elevation difference."
+                },
+                {
+                  "title": "6.6.1.3. Code2Video",
+                  "page": 59,
+                  "left": 62.362,
+                  "top": 0.6632885531363955,
+                  "children": [],
+                  "summary": "For a 75-second Marina Bay flight, MiniMax-M4 used OpenStreetMap building footprints and shoreline data and rendered the same camera path in browser renderers and Blender Cycles across seven visual styles. The authors highlight a continuous roofline across a Canvas-to-CSS 3D transition at 29.83 seconds. In a separate three-axle railway bogie animation, one simulation provides wheelset positions and spring deflections; at one-eighth playback speed, plotted spring responses follow the axles as they cross a rail joint."
+                }
+              ],
+              "summary": "The authors design composite tool-use tasks around measurable properties in real-world references and dependencies between production stages. Examples include a 5 m masonry arch, a 200-hook Jacquard loom driven by 80 cards, a container-port game, and a ski simulator whose elevations differ from a 4 m IGN-derived source grid by a median absolute 0.30 m and a maximum 14.1 m at 2,002 points. For Code2Video, a Marina Bay reconstruction maintains a shared camera path across seven styles; a bogie animation and its overlaid spring plots derive from one simulation."
+            },
+            {
+              "title": "6.6.2. Automated Cryptanalysis",
+              "page": 60,
+              "left": 62.362,
+              "top": 0.6509698416657759,
+              "children": [],
+              "summary": "The authors report cryptanalytic results from an internal cybersecurity checkpoint, not the publicly released model, across unstandardized schemes, public challenges, and reduced-round targets. Examples include a COLM nonce-respecting forgery in two encryption queries, recovery of an SBC VOLE secret key from one signature in 0.06 seconds across six parameter sets, and breaking all nine LOCKER parameter sets after reducing a 42 PB linear system to 58 MB. They state that the findings do not affect standardized or production cryptography, and report notifying target authors and releasing verification artifacts."
+            },
+            {
+              "title": "6.6.3. Real-World Repository Auditing and Risk Convergence",
+              "page": 61,
+              "left": 62.362,
+              "top": 0.5108505861810926,
+              "children": [],
+              "summary": "The repository-auditing benchmark covers 10 production open-source repositories across six language ecosystems. To avoid treating genuine novel findings as false positives, the authors ran 24 audit passes across three models and manually triaged reports, establishing 556 verified vulnerabilities: 198 historical CVEs plus 358 previously undocumented flaws. Under a minimal unguided prompt in the Claude Code harness, M4 located and patched over 48.2% in one run (Pass@1; F2 52.4%) and over 70.9% across three independent runs (Pass@3); F2 weights recall twice as heavily as precision."
+            },
+            {
+              "title": "6.6.4. Real-World Finance",
+              "page": 62,
+              "left": 62.362,
+              "top": 0.11402796089750446,
+              "children": [],
+              "summary": "Finance-Last-Exam tests end-to-end financial deliverables on realistic data rooms, with formula recalculation and practitioner-written rubrics used for verification. The authors report M4 producing linked LBO, diligence, actuarial, and asset-management workbooks and reports, with zero formula errors in several assignments; in a Canadian auto portfolio task, it reconciled earned premium to CAD 430.7M within 0.05% after deduplicating 49,559 installment rows and filtering decoys. These are reported case studies, not evidence here of general human-level performance; the claimed completion-time comparisons are estimates against practitioner work."
+            },
+            {
+              "title": "6.6.5. Real-World Chip Design and EDA",
+              "page": 63,
+              "left": 62.362,
+              "top": 0.5008124576844956,
+              "children": [],
+              "summary": "The authors describe end-to-end analog and digital chip-design workflows using commercial EDA tools. M4 converted 200 open-source analog topologies into native Aether schematics and verified them with circuit simulations. For a MiniMax Sparse Attention accelerator, it authored RTL and testbenches, achieved bit-exact agreement with a reference model, and completed physical implementation on the ASAP7 7 nm PDK; FPGA tests reportedly closed timing at 100 MHz and passed 49.2 million vectors, while a 32K-context attention layer ran in 136 μs. A heterogeneous FPGA/GPU demonstration generated a 960 × 544, 5.17-second video with synchronized stereo audio."
+            }
+          ]
+        }
+      ],
+      "summary": "The authors frame M4 post-training as a system for scaling reinforcement learning on a 2.74T-parameter model, organized around task data, algorithms, and infrastructure. Its named components include MSynth for automated RL task synthesis, a two-stage approach combining domain-specialized RL with multi-teacher on-policy distillation, and Forge for training infrastructure. The excerpt also describes mechanisms for efficiency-aware trajectory rewards, expert-model scoring, and rollout/training coordination, but its discontinuous material does not support a complete account of the post-training results."
+    },
+    {
+      "title": "7. Conclusion, Limitations, and Future Directions",
+      "page": 64,
+      "left": 62.362,
+      "top": 0.4309339699960803,
+      "children": []
+    },
+    {
+      "title": "A. Contributors",
+      "page": 75,
+      "left": 62.362,
+      "top": 0.14540973286296308,
+      "children": []
+    },
+    {
+      "title": "B. Evaluation Details",
+      "page": 76,
+      "left": 62.362,
+      "top": 0.23414816662509363,
+      "children": [],
+      "summary": "This appendix documents the sources and evaluation setups for the reported benchmark scores, distinguishing internal runs from vendor, leaderboard, and third-party results. Procedures vary across benchmarks in harness, agent or CLI, number of runs, test set, and scoring method; some comparisons therefore are not directly comparable, and the appendix notes cases with no official result. Several reported scores are based on human votes or private test sets."
+    },
+    {
+      "title": "C. Newton–Schulz Iterations",
+      "page": 78,
+      "left": 62.36200000000001,
+      "top": 0.2342182470393995,
+      "children": [],
+      "summary": "The appendix describes a 10-step Newton–Schulz iteration for approximating the matrix sign of a scaled matrix whose singular values are below 1. At each step, the update combines the current matrix with its Gram-matrix products, using step-specific coefficients listed in Table 3. The matrix is transposed when needed so the Gram matrix is formed along the smaller dimension, then transposed back afterward."
+    }
+  ]
+}

@@ -1,0 +1,148 @@
+{
+  "version": "2612.23279v1",
+  "sha256": "054b7613d0a1952d0b3b964dd01cc86261f651f4f2a9890d7407ee3357512540",
+  "writer": "gpt-6-luna",
+  "reviewer": "gpt-6-luna",
+  "tree": [
+    {
+      "page": 3,
+      "top": 0.6243452232476927,
+      "left": 68.031,
+      "title": "Introduction",
+      "children": [],
+      "summary": "The report addresses the gap between strong benchmark scores and performance on unfamiliar generators, languages, speakers, and channels: released detectors that achieve about 1% median EER on ASVspoof 2019 LA reach 10–44% pooled EER across nine unseen public test sets. The authors introduce AASIST4, trained on a diverse 42-corpus mixture, and use controlled experiments and a shared evaluation Arena to investigate generalisation. They report 4.05% pooled EER across 15 test benchmarks, while identifying adversarial filtering, unit-selection synthesis, commercial generators, and threshold transfer as continuing challenges."
+    },
+    {
+      "page": 5,
+      "top": 0.08417489220682035,
+      "left": 68.031,
+      "title": "Data Used in This Study",
+      "children": [],
+      "summary": "AASIST4’s training mixture prioritises diversity over reliance on a single benchmark: 42 sources provide 20,848 hours of spoofed and 5,374 hours of bona fide speech across 41 languages. Four large synthetic corpora supply 71% of the spoofed audio; other sources add challenge data, varied generator families, languages, commercial speech, and recording conditions. Training samples are drawn in proportion to source utterance counts, with the natural class ratio of roughly four spoofed hours per bona fide hour and no class weighting. The excerpt also describes clean and augmented training paths, including codec and waveform transformations."
+    },
+    {
+      "page": 10,
+      "top": 0.08417489220682035,
+      "left": 68.031,
+      "title": "AASIST4",
+      "children": [],
+      "summary": "AASIST4 combines a fine-tuned W2V-BERT 2.0 encoder with a scaled AASIST graph back-end that models relationships between spectral and temporal features. It learns a softmax-weighted combination of all 25 encoder hidden states; the trained weights remain near-uniform, so the representation is effectively an average. The back-end uses a ConvNeXt-based encoder and eight parallel branches, each with three heterogeneous graph-attention layers, merged by element-wise maximum. The model has 581.4 million parameters, mostly in the front-end; its back-end has 0.78 million."
+    },
+    {
+      "page": 15,
+      "top": 0.08417489220682035,
+      "left": 68.031,
+      "title": "What Matters: A Controlled Study",
+      "children": [],
+      "summary": "The controlled study changes one factor at a time while holding the data, preprocessing, augmentation, and optimisation recipe fixed unless they are under test. The excerpt reports that, with an XLS-R 300M front-end, the AASIST graph back-end outperforms generic Conformer and ECAPA-TDNN alternatives, indicating that the back-end still matters even with a large self-supervised encoder. Other reported findings include strong encoder-specific blind spots and the value of broad generator-family coverage; the provided excerpt is partial, so it does not support a full account of all experimental results."
+    },
+    {
+      "page": 36,
+      "top": 0.08417489220682035,
+      "left": 68.031,
+      "title": "Results",
+      "children": []
+    },
+    {
+      "page": 44,
+      "top": 0.08417489220682035,
+      "left": 68.031,
+      "title": "Released Datasets",
+      "children": [],
+      "summary": "The authors release three benchmarks aimed at gaps in existing evaluations: LRLspoof tests synthetic speech across 66 languages, EchoOfDysarthria pairs bona fide dysarthric speech with fakes conditioned on the same speakers, and RuASD covers Russian generators and simulated channel conditions. In LRLspoof, AASIST4 rejects 98.7% of utterances at a threshold calibrated on a separate pool, though Telugu is a notable weak spot. On EchoOfDysarthria, most evaluated systems perform worse than on other Arena datasets. On RuASD, AASIST4’s EER rises from 1.3% on clean speech to 12.9% with reverberation plus noise."
+    },
+    {
+      "page": 52,
+      "top": 0.08417489220682035,
+      "left": 68.031,
+      "title": "Speech Anti-Spoofing Arena",
+      "children": []
+    },
+    {
+      "page": 68,
+      "top": 0.08417489220682035,
+      "left": 68.031,
+      "title": "Conclusion",
+      "children": [],
+      "summary": "The authors report that AASIST4 reaches 4.05% pooled EER on 15 public test sets and is best on 16 of 20 test sets, attributing its generalisation to the combination of W2V-BERT 2.0, a scaled AASIST graph back-end, diverse training data, and augmentation. Their controlled study and Arena results support the claims that training-data breadth matters more than architecture alone and that fixed thresholds often transfer poorly. They identify adversarial attacks, commercial generators, channel degradation, and atypical speech as open challenges, and state that the model, code, datasets, and evaluation infrastructure are released."
+    },
+    {
+      "page": 70,
+      "top": 0.08417489220682035,
+      "left": 68.031,
+      "title": "Contributions and Acknowledgements",
+      "children": [],
+      "summary": "The report assigns core contributions to Kirill Borodin and Maxim Maslov, including the AASIST4 model, controlled and augmentation studies, cross-architecture transfer, and the training and evaluation framework. Other contributors are credited for released-system evaluation, training-data preparation, the EchoOfDysarthria, LRLspoof and RuASD datasets, multi-branch interpretability, auxiliary-objective analysis, and the Speech Anti-Spoofing Arena. Kirill Borodin is credited with writing and formal analysis, and Grach Mkrtchian with supervision, administration and resources."
+    },
+    {
+      "page": 71,
+      "top": 0.11365855396785803,
+      "left": 68.031,
+      "title": "Limitations",
+      "children": [],
+      "summary": "Evaluation scores use one random 4.04-second crop per utterance, which may miss content in long recordings; multi-window averaging is used only in the overview figure. Pooled micro-EER and mean macro-EER can differ, and aggregates depend on the authors’ selection of 15 public test sets. The authors describe AASIST4 as weakest on adversarially filtered attacks, unit-selection synthesis and commercial generators, and report domain-dependent threshold balance and shifted ASVspoof 5 scores; they recommend in-domain tuning or recalibration. The study does not assess partial spoofs, singing, environmental audio, replay or physical-access attacks, or streaming and on-device use. EchoOfDysarthria has limited Russian bona fide data, and its dysarthria-related synthesis is supported by objective measures rather than clinical listening tests; LRLspoof contains only spoofed speech and cannot assess bona fide false rejections."
+    },
+    {
+      "page": 72,
+      "top": 0.11365855396785803,
+      "left": 68.031,
+      "title": "Ethics Statement",
+      "children": [],
+      "summary": "The authors frame speech anti-spoofing as dual use: a released detector can help defenders but can also serve as a target for generator optimization. They report weaknesses by attack and generator category rather than providing evasion recipes. The released datasets include synthetic speech; the authors state that commercial TTS was used under its terms and that no private person’s voice was cloned without consent. EchoOfDysarthria uses adapted models to clone voices from published dysarthric corpora, with informed consent and release under the source licences. Because false rejection and threshold transfer can vary across groups and domains, they caution against using the detector score alone for consequential decisions and recommend target-domain calibration plus human review."
+    },
+    {
+      "page": 73,
+      "top": 0.08417489220682035,
+      "left": 68.031,
+      "title": "References",
+      "children": []
+    },
+    {
+      "page": 82,
+      "top": 0.08417489220682035,
+      "left": 68.031,
+      "title": "Full Training Data",
+      "children": [],
+      "summary": "Table 36 inventories training, development and test sources, with spoofed and bona fide hours reported separately where available; duplicate ADD 2022/2023 training data are counted once, and several additional test sets are reported separately rather than included in pooled test EER. The listed sources range from benchmark corpora to in-house data and the authors’ EchoOfDysarthria and RuASD sets. The table reports, for example, 526.1 spoofed and 77.9 bona fide hours for ASVspoof 5 training, and marks in-house multilingual training data as proprietary, with 312.6 and 180.0 hours respectively."
+    },
+    {
+      "page": 84,
+      "top": 0.08417489220682035,
+      "left": 68.031,
+      "title": "Interpreting the Multi-Branch Back-End",
+      "children": [],
+      "summary": "The appendix describes a companion analysis of AASIST3, not a direct analysis of AASIST4. It summarized activations from 14 branches and global-attention components as spectral signatures, then used a CatBoost meta-classifier and TreeSHAP to characterize branch contributions across 13 ASVspoof 2019 LA attacks. The analysis identified effective specialization and consensus as well as ineffective consensus and flawed specialization; the latter accompanied the largest cited EERs, 14.26% for A17 and 28.63% for A18. This motivated AASIST4’s eight deeper branches, but whether they reduce flawed specialization remains untested."
+    },
+    {
+      "page": 85,
+      "top": 0.08417489220682035,
+      "left": 68.031,
+      "title": "Auxiliary Training Objectives",
+      "children": [],
+      "summary": "AASIST4 uses plain cross-entropy; a companion study compared it with seven auxiliary-objective configurations across 113 runs spanning AASIST3 and four pre-trained detectors, with evaluation on ASVspoof 5 and four disjoint corpora. The authors report that apparent cosine-consistency gains reflected a 42% smaller embedding space, not consistently greater normalized invariance, and that four runs collapsed to near-constant outputs. Results also varied across seeds, with no auxiliary objective retaining an advantage across architectures, corpora and seeds. On this evidence, the authors chose cross-entropy and focused robustness efforts on data and augmentation."
+    },
+    {
+      "page": 86,
+      "top": 0.08417489220682035,
+      "left": 68.031,
+      "title": "Cross-Architecture Transfer: Full Results",
+      "children": [],
+      "summary": "The appendix reports cross-architecture transfer results for 36 training runs, including test EER, normalized minDCF and C_llr by subset, plus validation EER at the selected checkpoint. Test scores were stored in bfloat16, so tied scores are common; EER is calculated at the false-acceptance/false-rejection crossing with ties interpolated, equivalent to expected EER under random tie breaking. The reported subset means are unweighted, and the subsets overlap, so these means are not pooled estimates; C_llr uses raw, uncalibrated bona fide logits."
+    },
+    {
+      "page": 91,
+      "top": 0.08417489220682035,
+      "left": 68.031,
+      "title": "Multi-Segment Averaging: Full Results",
+      "children": []
+    },
+    {
+      "page": 92,
+      "top": 0.08417489220682035,
+      "left": 68.031,
+      "title": "Arena: Additional Figures",
+      "children": [],
+      "summary": "The appendix figures show gold-tier system results, dataset rank correlations, and a calibration-transfer matrix; the gold-tier results sort systems by aggregated mean and group datasets as in Table 28. In that results figure, lighter cells indicate better performance, while hatched cells mark overlap between a system’s training data and an evaluation dataset, treated as not applicable. Another figure presents the separately ranked unpublished leaderboard tier and its system-details panel; the displayed snapshot is dated 2026-11-22."
+    }
+  ]
+}

@@ -1,0 +1,183 @@
+{
+  "version": "2612.22951v1",
+  "sha256": "fb63ae16b4dc869b48d5447f36c48603ec8247292f7e393330ad0095ff6bb71b",
+  "writer": "gpt-6-luna",
+  "reviewer": "gpt-6-luna",
+  "tree": [
+    {
+      "page": 2,
+      "top": 0.09090909090909091,
+      "left": 58.5,
+      "title": "Introduction",
+      "children": []
+    },
+    {
+      "page": 2,
+      "top": 0.7715265151515152,
+      "left": 317.25,
+      "title": "Related Work",
+      "children": [
+        {
+          "page": 2,
+          "top": 0.7990126262626263,
+          "left": 317.25,
+          "title": "Agents for World Construction and Behavior",
+          "children": [],
+          "summary": "Prior agent systems arrange 3D assets, refine Blender scenes through visual feedback, assemble simulation-ready scenes, or generate executable character behavior. When a graphics engine renders these worlds, agents must specify visible surfaces and motion. JiT-World instead assigns agents construction and behavior while limiting their spatial specification to 3D boxes and text descriptions; the video model supplies detailed appearance and motion."
+        },
+        {
+          "page": 3,
+          "top": 0.2212664141414142,
+          "left": 58.5,
+          "title": "Video World Models",
+          "children": [],
+          "summary": "Interactive video world models generate environment observations from gameplay and increasingly support real-time causal streaming with camera control. Long-horizon approaches retrieve frames by camera pose or retain visual memory, but such memory only covers what was previously observed, so it cannot recover an unseen object’s changed location. The excerpt says JiT-World adds explicit world state, represented by boxes that specify entities’ current positions, alongside pose-based retrieval."
+        },
+        {
+          "page": 3,
+          "top": 0.4784659090909091,
+          "left": 58.5,
+          "title": "Proxy-Conditioned Generation",
+          "children": []
+        }
+      ],
+      "summary": "Prior work uses LLM agents to arrange assets, write scene code, or plan character behavior, but graphics-rendered environments require agents to model visible surfaces and motion. Video world models can stream interactive views and retrieve earlier frames by camera pose, yet their memory cannot reveal changes to objects moved while unseen. Proxy-conditioned methods use layouts or geometry to guide generation; the authors distinguish JiT-World by maintaining explicit box-based state, growing scenes during exploration, and letting NPC agents act, with 2D box tracks learned from in-the-wild video."
+    },
+    {
+      "page": 3,
+      "top": 0.843844696969697,
+      "left": 58.5,
+      "title": "Method",
+      "children": [
+        {
+          "page": 3,
+          "top": 0.13272727272727272,
+          "left": 317.25,
+          "title": "Boxes as an Interface for World Intent",
+          "children": []
+        },
+        {
+          "page": 3,
+          "top": 0.6965694444444445,
+          "left": 317.25,
+          "title": "Box-Centric Framework",
+          "children": []
+        },
+        {
+          "page": 4,
+          "top": 0.6375479797979798,
+          "left": 58.5,
+          "title": "Agentic World Construction and Interaction",
+          "children": []
+        },
+        {
+          "page": 5,
+          "top": 0.2050909090909091,
+          "left": 58.5,
+          "title": "Box-Conditioned Streaming Generation",
+          "children": []
+        }
+      ],
+      "summary": "JiT-World separates persistent world execution from visual generation through entities with identities, descriptions, and 3D boxes; the engine updates states and projects visible boxes into video conditions, while visual history supplies appearance context. A construction agent plans regions and NPC agents execute programs through the engine, preserving interactions outside the camera view. The video model receives box trajectories, scene and entity text, and history comprising the first frame, previous block, and two pose-retrieved blocks. Training can use 2D box tracks from real videos rather than reconstructed scenes or paired 3D annotations."
+    },
+    {
+      "page": 5,
+      "top": 0.702878787878788,
+      "left": 317.25,
+      "title": "Experiments",
+      "children": [
+        {
+          "page": 5,
+          "top": 0.8484507575757575,
+          "left": 317.25,
+          "title": "Implementation Details",
+          "children": [],
+          "summary": "The implementation adapts a frozen MiniMax-H3 video backbone with rank-128 LoRA adapters at resolution 832 × 480. Training uses approximately 100,000 clips from Sekai, Sekai2, and OmniWorld, with tracked masks converted to tight 2D boxes and paired with descriptions. It proceeds from 124-frame box-conditioned flow-matching training, to teacher-forced causal generation in 17-frame blocks with the preceding block dropped at probability 0.5, then DMD distillation to four denoising steps. At inference, prior generated blocks replace ground-truth history."
+        },
+        {
+          "page": 7,
+          "top": 0.4987474747474747,
+          "left": 58.5,
+          "title": "Main Results",
+          "children": [],
+          "summary": "On 30 scenes, JiT-World records the highest reported moving-object box IoU (0.691) and GPT Astra action-completion (3.80/4) and visual-quality ratings (3.53/4). The authors compare against three methods given the same 2D boxes and two camera-trajectory systems, which are not equal-condition baselines. JiT-World’s VBench weighted quality score is 77.34, within 1.61 points of the best baseline’s 78.95. Qualitative examples show boxes specifying object positions and motion while video generation supplies appearance and fine action detail."
+        },
+        {
+          "page": 7,
+          "top": 0.40344696969696964,
+          "left": 317.25,
+          "title": "Benefit of Boxes as a Proxy",
+          "children": [],
+          "summary": "In 30 paired scenes with 96 objects, the authors report that generating Three.js coarse meshes required 11.43 times as many output tokens as generating 3D boxes (11,214.3 versus 981.0). Average chunk construction took 14.09 seconds for meshes and 1.52 seconds for boxes; in the forest example, boxes were ready on arrival while meshes required another 7.69 seconds. Box setup was also faster for two interactions: 1.21 versus 4.53 seconds for lift-and-carry, and 1.03 versus 6.56 seconds for tray handover."
+        },
+        {
+          "page": 7,
+          "top": 0.7122613636363636,
+          "left": 317.25,
+          "title": "Out-of-Sight Dynamics",
+          "children": []
+        },
+        {
+          "page": 7,
+          "top": 0.816138888888889,
+          "left": 317.25,
+          "title": "Ablation Studies",
+          "children": []
+        }
+      ],
+      "summary": "The experiments evaluate box-conditioned video generation, construction cost relative to coarse meshes, persistence of off-screen changes, and component ablations. The video model uses a frozen MiniMax-H3 backbone with LoRA adapters and is trained on approximately 100,000 clips, progressing from box-conditioned generation to causal 17-frame blocks and four-step distillation. On 30 scenes, JiT-World leads the reported methods in box IoU and GPT Astra action-completion and visual-quality ratings, although two camera-trajectory systems are reference comparisons rather than equal-condition baselines."
+    },
+    {
+      "page": 8,
+      "top": 0.6130252525252525,
+      "left": 317.25,
+      "title": "Conclusion",
+      "children": [],
+      "summary": "JiT-World connects an explicit shared 3D world state, built and updated by agents using object layouts and behaviors, to a video model conditioned on projected 2D boxes. The authors report that boxes lower the cost of constructing regions and interactions than coarse meshes, while the world engine preserves user and NPC actions—including actions outside the camera view—for later visualization. They present the system as a baseline for on-demand, open-ended world models, but note that limited video-model training resources lead to appearance and fine-motion imperfections."
+    },
+    {
+      "page": 12,
+      "top": 0.3503308080808081,
+      "left": 58.5,
+      "title": "Different NPC Actions in the Same Scene",
+      "children": []
+    },
+    {
+      "page": 12,
+      "top": 0.5544936868686868,
+      "left": 58.5,
+      "title": "Incremental World Construction",
+      "children": []
+    },
+    {
+      "page": 12,
+      "top": 0.4315555555555555,
+      "left": 317.25,
+      "title": "Ambiguity of Coarse Mesh Proxies",
+      "children": []
+    },
+    {
+      "page": 13,
+      "top": 0.7961338383838384,
+      "left": 58.5,
+      "title": "Video Model Inference Time",
+      "children": [],
+      "summary": "In a distributed four-GPU deployment, JiT-World generates each 17-frame block in 1.26 s at 832 × 480 with four denoising steps, including denoising and decoding. The reported mean is 1.143 s for denoising plus 0.112 s for decoding; SolarRenderer takes 1.158 s total under the same tabulated conditions. The authors describe blockwise updates from the world engine as a foundation for real-time closed-loop generation, not as a demonstrated end-to-end real-time guarantee."
+    },
+    {
+      "page": 13,
+      "top": 0.4022032828282828,
+      "left": 317.25,
+      "title": "Camera Control with 2D Boxes",
+      "children": [],
+      "summary": "The video model receives the first frame, projected 2D boxes, text prompt, and entity descriptions, but no camera poses. Thus, changes in box projections are its only cue for camera motion. The authors show varied camera moves, including a Hitchcock zoom, as well as fast-moving scenes such as highway traffic, and present these examples as evidence that 2D boxes can guide camera control."
+    },
+    {
+      "page": 13,
+      "top": 0.5596489898989899,
+      "left": 317.25,
+      "title": "Additional Visualizations",
+      "children": []
+    }
+  ]
+}

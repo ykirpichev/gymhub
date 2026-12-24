@@ -1,0 +1,146 @@
+{
+  "version": "2612.20074v1",
+  "sha256": "2ddef186b74e39d618a139a37ca8e0da064ec1183b2f2892e84401e54cbd99d3",
+  "writer": "gpt-6-luna",
+  "reviewer": "gpt-6-luna",
+  "tree": [
+    {
+      "page": 1,
+      "top": 0.6506161616161616,
+      "left": 64.8,
+      "title": "Introduction",
+      "children": [],
+      "summary": "The paper proposes self-shot in-context learning: a fixed general-purpose robot policy builds and revises a demonstration from its own deployment episodes, using logged observations, states, and actions rather than expert demonstrations, environment rewards, or success labels. The authors report that, with GPT-6.2 Astra at medium reasoning effort, Self-Shot raises mean progress on 42 RoboDojo tasks from 40.9 to 53.8 and improves mean success from 41.5% to 52.0% on ten RoboTwin 2.0 tasks and from 26.7% to 38.3% on three real-robot tasks; these are reported benchmark results, not guarantees for other settings."
+    },
+    {
+      "page": 3,
+      "top": 0.445375,
+      "left": 64.8,
+      "title": "Related Work",
+      "children": [],
+      "summary": "Self-Shot is positioned as distinct from methods that train or post-train robot policies, retain expert demonstrations, revise skills or code, or store textual lessons: it uses a general-purpose foundation model’s in-context ability and carries recorded images and action rows across episodes as a demonstration. Built on RoboICL’s controller, it adds no task-specific training, weight update, predefined skill layer, expert demonstration, or environment-provided reward or success label. Its visual judgments select and assess experience, including useful interactions from failed episodes; the excerpt does not establish that these judgments are ground truth."
+    },
+    {
+      "page": 4,
+      "top": 0.6599911616161616,
+      "left": 64.8,
+      "title": "Method",
+      "children": [
+        {
+          "page": 4,
+          "top": 0.7683573232323232,
+          "left": 64.8,
+          "title": "Setting and overview",
+          "children": [],
+          "summary": "The policy is a fixed-weight foundation model controlling two arms: at each call it receives the task instruction, an optional demonstration, and current-episode memory, then emits a sequence of end-effector increments for execution. Tasks are streams of layouts encountered once in order, and the first episode uses an empty self-shot. After each episode, the builder reviews only logged images, robot states, and actions; it does not use environment rewards, success labels, simulator state, or termination as evidence of success."
+        },
+        {
+          "page": 5,
+          "top": 0.6724570707070707,
+          "left": 64.8,
+          "title": "Slice",
+          "children": [],
+          "summary": "Slice segments an episode into candidate interactions, each spanning a gripper closure to the next opening, using proprioception rather than a model call. It marks an interaction as held when the median finger opening while closed exceeds threshold τg and the hand’s maximum rise from closure reaches threshold τz. If no closure meets the finger-opening condition, the procedure passes closures followed by a hand rise to Judge, intended to accommodate thin objects such as cloth. These candidates identify interactions, not whether task steps were completed."
+        },
+        {
+          "page": 5,
+          "top": 0.8563712121212121,
+          "left": 64.8,
+          "title": "Judge",
+          "children": [],
+          "summary": "Judge uses the same model to assess candidate interactions and the episode outcome without environment-provided evaluation signals. For each interaction, it compares scenes before closure and after reopening and withdrawal, labeling it done, not done, or unsure; only done interactions count as completed steps. Separately, it checks task requirements against the final scene and marks the episode complete only if every requirement is judged satisfied; unclear requirements count as unmet. The excerpt emphasizes these are model judgments, not ground-truth labels."
+        },
+        {
+          "page": 6,
+          "top": 0.31880681818181816,
+          "left": 64.8,
+          "title": "Compose",
+          "children": [],
+          "summary": "Compose prioritizes episodes judged complete, selecting the one whose last completed interaction ended earliest and including its judged-done interactions plus up to four action chunks of ending. If none is complete but judged-done interactions exist, it selects the least-control-step-cost interaction at each occurrence rank, so the resulting examples may come from different episodes rather than one continuous trajectory. If no interactions are judged done, it uses held interactions labeled as unfinished attempts. Incomplete candidates omit the episode ending, identify unmet requirements, and retain the policy’s exact action rows with sampled images."
+        },
+        {
+          "page": 6,
+          "top": 0.6951717171717172,
+          "left": 64.8,
+          "title": "Revise",
+          "children": [],
+          "summary": "Revise replaces the current self-shot only when a candidate ranks strictly higher: complete sources outrank incomplete ones; completed sources favor an earlier ending, while incomplete sources favor more judged-done interactions. It also tracks subsequent outcomes: a miss is an episode judged incomplete with fewer done interactions than the self-shot contains. After three consecutive misses, it excludes the self-shot’s source episodes and recomposes from remaining experience, possibly leaving the demonstration empty until a later candidate appears. Retirement uses model judgments, so it does not independently verify that the demonstration caused poor performance."
+        },
+        {
+          "page": 7,
+          "top": 0.15299621212121212,
+          "left": 64.8,
+          "title": "Using the method",
+          "children": [],
+          "summary": "By default, Self-Shot reviews each episode in the stream and updates its self-shot when revision criteria are met; each review uses two model calls, one to batch candidate interactions and one to assess the final scene. Alternatively, review can stop after a specified number of episodes, leaving the self-shot fixed for later layouts. The method retains RoboICL’s controller, tool definition and safety checks, replaces the expert demonstration, and stays within the one-shot memory budget of 12 chunks and 50 images."
+        }
+      ],
+      "summary": "Self-Shot keeps the policy weights fixed and alternates between acting and reviewing each episode. Its builder segments execution into gripper interactions, uses the model to judge local step completion and final task requirements, composes a candidate demonstration, and replaces or retires the current one according to revision rules. Review relies on the policy’s logged images, robot states, and issued actions—not simulator state, rewards, success labels, or termination signals—and a candidate can preserve partial progress from incomplete episodes. The first episode is zero-shot, and all episodes count in evaluation."
+    },
+    {
+      "page": 7,
+      "top": 0.3787487373737374,
+      "left": 64.8,
+      "title": "Experiments",
+      "children": [
+        {
+          "page": 7,
+          "top": 0.4163510101010101,
+          "left": 64.8,
+          "title": "Setup",
+          "children": [],
+          "summary": "The setup evaluates Self-Shot on RoboDojo and RoboTwin 2.0, with streams using the same layouts and order as RoboICL where applicable; Self-Shot begins with empty context, and all episodes, including those before a self-shot exists, contribute to its mean. RoboDojo includes all 42 tasks for a GPT-6.2 Astra comparison and a separate GPT-6 Astra comparison following RoboICL’s protocol, with seven waived tasks excluded from averages. RoboTwin uses ten domain-randomized tasks and 20 scenes per task. RoboDojo uses mean progress score per task; RoboTwin and real-robot tests use success rate. Reported model settings vary by experiment."
+        },
+        {
+          "page": 8,
+          "top": 0.6680037878787879,
+          "left": 64.8,
+          "title": "Main results",
+          "children": [],
+          "summary": "On all 42 RoboDojo tasks, Self-Shot raises mean progress over zero-shot RoboICL from 40.91 to 53.82, outperforming it on 31 tasks, tying on 7 and falling below on 4; every category mean increases. On 34 tasks with expert demonstrations, Self-Shot scores 51.00, between zero-shot RoboICL at 36.04 and one-shot at 56.44, though it trails particularly on precision tasks that the policy rarely completes alone. In a separate six-task open-task comparison, it raises the mean from 73.00 to 85.37 and improves every task. On nine tasks comparing zero-shot and one-shot, it averages 65.56 versus 50.67 and 67.33, respectively; results vary substantially by task."
+        },
+        {
+          "page": 11,
+          "top": 0.49325,
+          "left": 64.8,
+          "title": "Ablation",
+          "children": [],
+          "summary": "Ablations on nine tasks show that the full Self-Shot method averages 65.6 progress points. Replacing its action-bearing demonstration with verbal lessons reduces the score to 53.8; using a best whole episode gives 57.9, and composing 12 uniform chunks gives 61.5. Removing interaction verdicts drops performance by 7.0 points, while removing episode-ending verdicts costs 2.7. Omitting probation costs 3.2 points, and never replacing the first self-shot costs 5.6, supporting the authors’ claims that filtering unsuccessful interactions and revising early examples matter."
+        },
+        {
+          "page": 11,
+          "top": 0.8052348484848485,
+          "left": 64.8,
+          "title": "Analysis",
+          "children": [],
+          "summary": "The authors report that interaction verdicts are 93.1% precise across 880 episodes, and episode verdicts are 97.3% precise but conservative, recognizing 61.7% of successful episodes; missed successes can still contribute completed interactions. A fixed self-shot tested on ten unseen layouts scores 69.3 versus 46.3 for zero-shot RoboICL, which the authors interpret as evidence it is reusable rather than layout-specific. With Claude Opus 5.5, the nine-task score rises from 44.3 to 59.2, and changing stream order shifts the mean by at most 0.9 points. These findings are reported for the tested tasks and settings."
+        },
+        {
+          "page": 13,
+          "top": 0.23842929292929294,
+          "left": 64.8,
+          "title": "Real robot",
+          "children": [],
+          "summary": "On a Franka Panda arm with two cameras, Self-Shot was evaluated on three four-cube tasks using 20 fixed layouts per task; an operator reset scenes and recorded success for evaluation, while the method received no simulator reset or success flag. Mean success rose from 26.7% (16 of 60 episodes) with zero-shot RoboICL to 38.3% (23 of 60), with gains on all three tasks. Each task’s margin amounts to only two or three episodes, so the authors present this as evidence the loop can run without a simulator, not as a reliable estimate of its performance gain."
+        },
+        {
+          "page": 13,
+          "top": 0.4213661616161616,
+          "left": 64.8,
+          "title": "Cost and limitations",
+          "children": [],
+          "summary": "Each review uses two model calls, costs no robot time and accounts for about 4% of episode tokens; because Self-Shot episodes end sooner, the method uses 12% fewer tokens than zero-shot RoboICL. A useful self-shot requires at least one completed interaction, and incomplete examples are the most common reported cause of failure. On two of 23 tasks, no completed interaction appears in the first ten episodes. The authors caution that Self-Shot does not replace expert demonstrations on tasks the policy rarely completes alone, and it has not yet improved on a stream initialized with an expert demonstration; real-robot operation also still requires a person to reset scenes."
+        }
+      ],
+      "summary": "The experiments evaluate bimanual manipulation in RoboDojo and RoboTwin 2.0. RoboDojo includes a 42-task evaluation with GPT-6.2 Astra and comparisons using RoboICL’s published GPT-6 Astra results; the latter omit seven waived tasks from the 30-task protocol, leaving 23 for the main averages. Self-Shot runs as a stream, starting with empty context and reviewing each episode before the next; early episodes without a self-shot still count. RoboTwin uses the first ten tasks in a domain-randomized setting, with 20 scenes per task. RoboDojo reports mean progress scores, while RoboTwin and real-robot evaluations report success rates."
+    },
+    {
+      "page": 13,
+      "top": 0.626604797979798,
+      "left": 64.8,
+      "title": "Conclusion",
+      "children": [],
+      "summary": "Self-Shot lets a robot policy build and revise its own in-context demonstration during deployment: after each episode, the system segments the recording into interactions, has a model judge which worked, and composes the selected interactions into a demonstration for later attempts. The authors report that, without expert data, environment feedback, or weight updates, it raises mean progress on 42 RoboDojo tasks from 40.9 to 53.8 for zero-shot RoboICL using GPT-6.2 Astra; with GPT-6 Astra, they report a 12.4-point gain on tasks without demonstrations and near-expert demonstration performance on average where demonstrations exist. They also report running the loop on RoboTwin 2.0 and a real robot, while identifying combining self-shots with expert demonstrations on Precision tasks and autonomous scene resets as future work."
+    }
+  ]
+}

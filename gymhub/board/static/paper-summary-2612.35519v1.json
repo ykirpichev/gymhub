@@ -1,0 +1,287 @@
+{
+  "version": "2612.35519v1",
+  "sha256": "49a29eea6c3f5d8a2fb56af36c767f9afae0b77aba0697ab2c4cc4a7e01acbb0",
+  "writer": "gpt-6-luna",
+  "reviewer": "gpt-6-luna",
+  "tree": [
+    {
+      "page": 2,
+      "top": 0.08417489220682035,
+      "left": 70.866,
+      "title": "Introduction",
+      "children": [],
+      "summary": "OmegaLoop is presented as a way to make loop depth a practical scaling axis: a prelude processes input once, a shared core repeatedly refines its state, and a shared coda predicts from any supported depth. The authors combine additive Cross-Loop Residual updates and per-batch supervision at multiple depths with speculative and parallel decoding. On a 4.8B-parameter MoE pretrained on 100B tokens, validation NLL falls from 1.4068 at one loop to 1.3508 at four; the reported latency and speedup results are specific to the evaluated decoding setups."
+    },
+    {
+      "page": 3,
+      "top": 0.6251861882193636,
+      "left": 70.866,
+      "title": "Methodology of OmegaLoop",
+      "children": [
+        {
+          "page": 3,
+          "top": 0.7255947926688759,
+          "left": 70.866,
+          "title": "Model Architecture of OmegaLM",
+          "children": [],
+          "summary": "OmegaLM is an 11-layer sparse-attention language model with residual width 1,024; each layer combines causal self-attention with a mixture-of-experts feed-forward network. All layers use sliding-window attention for local context, while layers 1, 5, 9, and 11 also use compressed sparse attention to retrieve summaries of earlier token blocks. OmegaLoop reuses the middle eight layers as its recurrent core; the excerpt does not specify the full MoE configuration."
+        },
+        {
+          "page": 4,
+          "top": 0.7453883523975816,
+          "left": 70.866,
+          "title": "The OmegaLoop Backbone",
+          "children": [],
+          "summary": "OmegaLoop partitions OmegaLM into a one-layer prelude, an eight-layer shared core, and a two-layer coda. The prelude runs once, each core pass reuses the same attention and expert weights, and the coda runs once to produce next-token logits through an RMSNorm and an embedding-tied vocabulary projection. With one through four core passes, effective depth is 11, 19, 27, and 35 layer applications per prediction. The described experiments do not reuse KV caches across loops."
+        },
+        {
+          "page": 5,
+          "top": 0.6582201950373564,
+          "left": 70.866,
+          "title": "Cross-Loop Residual Updates",
+          "children": [],
+          "summary": "Cross-Loop Residual updates normalize the incoming state with a shared, bias-free RMSNorm before applying the shared core, then add the core’s full output to the unnormalized state with unit weight. Thus the state after k passes is the prelude output plus the sum of the k core outputs; CLR adds no loop-index-dependent gates or step sizes. The authors report the lowest validation NLL among their compared state-update methods at two to four loops, in experiments trained on 100B tokens."
+        },
+        {
+          "page": 7,
+          "top": 0.37802325719512053,
+          "left": 70.866,
+          "title": "Stochastic Loop Training",
+          "children": [],
+          "summary": "Stochastic Loop Training assigns each sequence one training depth and computes its prediction loss at that depth, with gradients flowing through all core passes used for that sequence. Fixed positive counts at each depth ensure every supported depth is supervised in every update, while shuffling assignments across batches avoids permanently associating particular sequences with particular depths. For a batch of 64, four depths, and a fixed-depth-two compute baseline, the allocation 28, 16, 12, and 8 sequences yields 128 core passes—the same total as 64 sequences run for two passes—assuming equal-length sequences."
+        }
+      ],
+      "summary": "OmegaLoop turns an 11-layer OmegaLM into a recurrent model by using layer 1 as a single-run prelude, layers 2–9 as a shared core, and layers 10–11 as a single-run coda. Its CLR update normalizes the incoming state for the core, then adds the core output to the unnormalized state; Stochastic Loop Training assigns different sequences in each batch to different depths so each depth receives direct prediction supervision. The excerpt describes this design and its compute allocation, but does not provide a complete account of the later decoding methods."
+    },
+    {
+      "page": 7,
+      "top": 0.8277756001377852,
+      "left": 70.866,
+      "title": "Speculative Decoding with Multi-Token Prediction",
+      "children": [
+        {
+          "page": 8,
+          "top": 0.6130028863628264,
+          "left": 70.866,
+          "title": "Multi-Token Prediction in Looped Transformers",
+          "children": [],
+          "summary": "Multi-token prediction proposes a block of M future tokens in one drafter pass, after which the target model causally evaluates the anchor and draft tokens together. Exact verification accepts the longest matching draft prefix in greedy decoding and supplies a correction or bonus token; rejection sampling provides the corresponding exact target distribution for stochastic decoding. In looped Transformers, verifying each block separately still requires k★ sequential core passes. The excerpt also explains that OmegaLoop’s ASD addresses draft alignment and cache-depth mismatch so one drafter can serve different target depths."
+        },
+        {
+          "page": 9,
+          "top": 0.08417489220682035,
+          "left": 70.866,
+          "title": "Inference with Aggressive Speculative Decoding",
+          "children": [],
+          "summary": "Aggressive Speculative Decoding (ASD) drafts blocks of M tokens with a lightweight drafter, then uses shallow target-model checks at depth d to decide whether to extend the chain. Intermediate rejected suffixes are dropped, but the final block’s full set of proposals is retained because deeper verification may accept tokens rejected by the shallow check. ASD jointly verifies saved states at target depth k★ and commits the accepted prefix plus a correction or bonus token. With d = 1, k★ = 4, and four blocks, the excerpt reports seven sequential target-core passes instead of 16, excluding the drafter."
+        },
+        {
+          "page": 10,
+          "top": 0.3217130503985081,
+          "left": 70.866,
+          "title": "Drafter Training",
+          "children": [],
+          "summary": "The drafter is attached during the final pretraining stage and trained on sampled anchor positions to match the backbone’s native predictions at the sequence’s assigned depth. Its objective combines next-token cross-entropy (λ = 0.1) with L1 distribution matching, weighting earlier draft positions more heavily by wj = exp(−(j−1)/7). Teacher distributions and prefix KV caches are detached, shared backbone weights are frozen in the drafter branch, and only its attention projections and mask embeddings are updated. The authors report total training compute of 1.01× the backbone alone and 33.5M added trainable parameters (0.70% of the backbone)."
+        }
+      ],
+      "summary": "Aggressive Speculative Decoding pairs a single-loop multi-token drafter with shallow checks that decide whether to extend drafting, followed by joint verification at the chosen target depth. Saved shallow states let the target run only the remaining core passes across the concatenated draft chain; exact greedy matching or rejection sampling preserves the target model’s outputs. Excluding the drafter, the sequential core-pass count is n d + (k★ − d), rather than n k★ for separate full-depth verification. For four blocks with target depth four and shallow depth one, the count falls from 16 to 7."
+    },
+    {
+      "page": 10,
+      "top": 0.6713466129779425,
+      "left": 70.866,
+      "title": "Parallel Decoding Across Loops",
+      "children": [
+        {
+          "page": 10,
+          "top": 0.8102174868450748,
+          "left": 70.866,
+          "title": "Shifting the Cross-Loop Dependency",
+          "children": [],
+          "summary": "In standard cross-loop residual (CLR) decoding, loop k needs the preceding loop’s state at the same token position before it can form its core input, serializing loop evaluations. Following the Parallel Loop Transformer approach, SRP shifts only that core-input dependency back one token: loop k uses the cached state from position t−1 together with the current prelude output. This makes the inputs available when the prelude finishes, enabling parallel core evaluation. The same-position residual is deliberately retained to preserve the identity path for refining the current token representation."
+        },
+        {
+          "page": 11,
+          "top": 0.12112389979688552,
+          "left": 70.866,
+          "title": "Shift-Residual Parallel Updates",
+          "children": [],
+          "summary": "For each loop, SRP forms its core input by separately applying parameter-free RMS normalization to the current prelude output and the cached preceding-loop state from the previous token, adding them, then applying a shared learnable-scale RMSNorm. At sequence start, the cached states are zero; the first loop uses the previous prelude output. The shared core can then evaluate all loops in parallel. Their outputs are added to the preceding loop’s state at the current position, so only these elementwise residual additions remain sequential across loops."
+        },
+        {
+          "page": 11,
+          "top": 0.4054080699378778,
+          "left": 70.866,
+          "title": "Batched Execution and Sequential Depth",
+          "children": [],
+          "summary": "During decoding, SRP stacks all k★ loop inputs at the current position and runs the shared core once, with a separate attention KV cache for each loop. It then accumulates the returned core outputs through same-position residual additions in loop order; token generation itself remains autoregressive. Prefill still initializes caches by processing loops in order. The reported four-loop reduction is from 35 sequential Transformer layer calls per token under sequential CLR to 11 under SRP, while effective model depth is unchanged; actual latency depends on the cost of the larger batch and KV traffic."
+        }
+      ],
+      "summary": "Shift-Residual Parallel (SRP) decoding shifts the recurrent core input to use the previous token position’s state, allowing all k★ shared-core evaluations for a token to run in one batch. It preserves the same-position residual path, so core outputs are still accumulated in loop order and token generation remains autoregressive. The authors report that at four loops SRP reduces sequential Transformer layer calls per token from 35 to 11. This is a reduction in sequential depth, not a guaranteed equivalent latency gain: larger batches increase attention, expert-computation, and KV-cache costs."
+    },
+    {
+      "page": 13,
+      "top": 0.41524902303151245,
+      "left": 70.866,
+      "title": "Experiments",
+      "children": [
+        {
+          "page": 13,
+          "top": 0.4470393994464835,
+          "left": 70.866,
+          "title": "Experimental Setup",
+          "children": [],
+          "summary": "The study uses an 11-layer, 4.8B-parameter MoE with residual width 1,024, pretrained from scratch on the same in-house corpus for up to 100B tokens. Training uses 32,768-token packed sequences, batch size 64, and AdamW with peak learning rate 2 × 10⁻⁴. Compute is matched to VanillaLoop trained on 100B tokens: CLR-loop2 and OmegaLoop also process 100B tokens, while CLR-loop4 processes 67.73B; NoLoop uses 0.76× the budget. Validation NLL is measured on one million held-out tokens at every supported inference depth."
+        },
+        {
+          "page": 13,
+          "top": 0.8608927532100393,
+          "left": 70.866,
+          "title": "Prediction Quality Across Loop Depths",
+          "children": [
+            {
+              "page": 14,
+              "top": 0.8866395847438502,
+              "left": 70.866,
+              "title": "Fixed-Depth and Stochastic Loop Training",
+              "children": [],
+              "summary": "Fixed-depth models predict well mainly at the depth used in training: CLR-loop2’s validation NLL rises from 1.3433 at k=2 to 2.6672 at k=1, and CLR-loop4 reaches 4.2586 at k=2. By contrast, OmegaLoop’s NLL declines across inference depths, from 1.4068 at k=1 to 1.3508 at k=4. At 100B tokens its NLL range across four depths is 0.0559, compared with 1.3239 across CLR-loop2’s two depths; however, OmegaLoop is less accurate than CLR-loop2 at k=2. The authors note that monotonic improvement appears from 30B tokens onward, after slight fourth-loop regressions at earlier checkpoints."
+            },
+            {
+              "page": 15,
+              "top": 0.7355022627659196,
+              "left": 70.866,
+              "title": "Downstream and Long-Context Evaluation",
+              "children": [],
+              "summary": "On five downstream tasks, OmegaLoop’s macro-average rises from 18.91 at k=2 to 20.06 at k=4, but remains below the matching fixed-depth baselines: by 0.60 points versus CLR-loop2 at k=2 and 0.94 versus CLR-loop4 at k=4. On RULER, its mean score increases with depth at every tested context length from 4K to 32K tokens; the k=2-to-k=4 gain grows from 0.69 to 3.14 percentage points. At k=4, OmegaLoop leads at 4K, 8K, and 16K, but scores 41.86% at 32K, below CLR-loop2’s 44.63%."
+            }
+          ],
+          "summary": "The fixed-depth baselines are strongly specialized to their training depth: CLR-loop2 has validation NLL 1.3433 at k=2 but 2.6672 at k=1, while CLR-loop4 reaches 4.2586 at k=2. OmegaLoop, trained with stochastic depths, improves monotonically from NLL 1.4068 at k=1 to 1.3508 at k=4. Its depth-to-depth NLL range at 100B tokens is 0.0559, versus 1.3239 for CLR-loop2, although OmegaLoop is 0.0194 worse than CLR-loop2 at k=2. The authors report a small non-monotonicity at early checkpoints: the fourth loop slightly raises NLL at 10B and 20B tokens."
+        },
+        {
+          "page": 16,
+          "top": 0.7611041822565893,
+          "left": 70.866,
+          "title": "Ablation Study of Cross-Loop State Updates",
+          "children": [],
+          "summary": "In a 100B-token ablation, the three state-update variants are trained with all four core passes and losses weighted 1/5 for the prelude readout and 4/5 for the assigned-depth readout; this differs from the main OmegaLoop training protocol. CLR adds each pass’s core output to the state, while the reinjection variant also adds the normalized prelude output to each pass input, and the gated-step variant interpolates between incoming state and core output. Reinjection gives the best k=1 NLL (1.4235), but CLR is best at k=2–4 and has the largest k=1-to-4 reduction, 0.0806. The gated-step variant trails CLR at every depth; because it changes both input normalization and updating, the comparison does not isolate the gate’s effect."
+        },
+        {
+          "page": 17,
+          "top": 0.512981505897445,
+          "left": 70.866,
+          "title": "Aggressive Speculative Decoding",
+          "children": [],
+          "summary": "Aggressive Speculative Decoding (ASD) uses a shallow-loop check to determine drafting length and the target depth to decide token acceptance. With the same decoding settings, OmegaLoop at target depth k*=2 accepts 9.57 tokens per round and reaches 94.8 tokens/s, compared with 6.12 tokens and 72.1 tokens/s for CLR-loop2; the authors link this difference to OmegaLoop’s better k=1 prediction quality. Against the same-architecture CLR-loop4 at k*=4, OmegaLoop accepts 9.00 rather than 4.06 tokens per round and reaches 69.3 rather than 40.7 tokens/s, though the models were trained on different token counts. OmegaLoop’s relative speedup rises to 4.41× at k*=4, while absolute throughput is highest at k*=2."
+        },
+        {
+          "page": 18,
+          "top": 0.5899785007542553,
+          "left": 70.866,
+          "title": "Shift-Residual Parallel Decoding",
+          "children": [
+            {
+              "page": 18,
+              "top": 0.6544085331812945,
+              "left": 70.866,
+              "title": "Prediction Quality Across Loop Depths",
+              "children": [],
+              "summary": "Across four loop depths, SRP and sequential CLR both show lower validation NLL with additional loops, and SRP has lower NLL at each depth. Its advantage is largest at k=1 (0.0187) and narrows to 0.0029 at k=4; from k=1 to k=4, NLL falls by 0.0648 for SRP and 0.0806 for sequential CLR. A PLT-style input ablation reaches the lowest k=1 NLL (1.3914) but gains only 0.0013 by k=4, when SRP is ahead by 0.0465. Because the ablation changes both the current-token representation and normalization, the authors cannot attribute the difference to either change individually."
+            },
+            {
+              "page": 19,
+              "top": 0.5041264298186223,
+              "left": 70.866,
+              "title": "Decoding Latency Across Loop Depths",
+              "children": [],
+              "summary": "On a single GPU using BF16, fused kernels, and CUDA graphs, SRP keeps decode-step latency nearly constant as depth rises from two to four loops: 2.781 to 2.808 ms. Sequential CLR latency rises from 4.485 to 7.974 ms per step, a 77.8% increase, while its layer calls per token increase from 19 to 35; SRP stays at 11 sequential calls. The measured SRP speedup consequently grows from 1.612× at two loops to 2.837× at four. These results use fixed token sequences, eight warm-up steps, 64 measured steps, five runs, and median aggregation across runs and validation domains."
+            },
+            {
+              "page": 19,
+              "top": 0.6815486583757973,
+              "left": 70.866,
+              "title": "Batch Size, Context Length, and End-to-End Latency",
+              "children": [],
+              "summary": "With four loops, SRP’s post-prefill step speedup over sequential CLR remains above 2.3× across batch sizes, but declines as batches grow from one to 32 sequences, consistent with larger batches benefiting CLR’s lower per-call workload more. At batch size one and a 4,096-token prompt, end-to-end speedup rises from 1.799× for 128 output tokens to 2.779× for 4,096; longer outputs amortize sequential prefill, bringing request speedup toward the 2.837× step speedup. Equal-length prompt/output requests show lower speedups than decoding steps, and the 32,640-token equal-length case is omitted because it exceeds the 32,768-token context limit."
+            }
+          ],
+          "summary": "In 100B-token, single-seed comparisons, validation NLL falls with depth for both sequential CLR and Shift-Residual Parallel Decoding (SRP). SRP is better at all four depths, with its largest advantage, 0.0187 NLL, at k=1; by k=4 the gap narrows to 0.0029. A PLT-style input ablation has the best k=1 NLL (1.3914) but improves by only 0.0013 through k=4, whereas SRP improves by 0.0648. The authors caution that this ablation also changes the current-token representation and input normalization, so their individual effects are unresolved."
+        }
+      ],
+      "summary": "The experiments compare an 11-layer, 4.8B-parameter MoE backbone across no-loop, fixed-depth loop, and stochastic-depth OmegaLoop variants, trained on a shared corpus under matched compute budgets. The excerpt reports that fixed-depth models specialize: for example, CLR-loop4 has validation NLL 1.3567 at depth 4 but 4.2586 at depth 2. OmegaLoop supports predictions at all evaluated depths; its reported NLLs range from 1.3627 at depth 2 to 1.3508 at depth 4, and its general downstream average is 20.06%, versus 21.00% for CLR-loop4. These results are specific to the reported evaluation setup."
+    },
+    {
+      "page": 20,
+      "top": 0.4621435104348549,
+      "left": 70.866,
+      "title": "Related Work",
+      "children": [
+        {
+          "page": 20,
+          "top": 0.6271638812671488,
+          "left": 70.866,
+          "title": "Training Looped Language Models",
+          "children": [],
+          "summary": "Prior looped-model training work varies how compute and parameters are allocated, how state is carried across loops, and which depths receive supervision; many recent approaches use MoE backbones. CLR uses a minimal state update: each core output is added with unit weight, while the prelude output initializes the state. Stochastic Loop Training targets accuracy across depths by fixing the number of sequences assigned to each depth in every batch. The excerpt surveys these design choices but does not establish that one is universally best."
+        },
+        {
+          "page": 21,
+          "top": 0.22738600054638963,
+          "left": 70.866,
+          "title": "Efficient Decoding of Looped Language Models",
+          "children": [],
+          "summary": "The section groups efficient decoding into shallow-computation drafting, parallel execution across loops, and KV-cache sharing or compression. Speculative methods verify drafts with the target model; the excerpt says this preserves the target output distribution, and reports that OmegaLoop’s ASD finds accurate shallow loops lengthen accepted drafts. For parallelism, SRP combines a one-token shift with the same-position CLR residual in a prelude–core–coda MoE, keeping sequential layer calls per token constant as loops are added. Cache strategies range from retaining only selected passes to sharing or compressing cross-loop KV state."
+        }
+      ],
+      "summary": "The related work frames looped language models around training choices—compute and parameter allocation, cross-loop state updates, and supervision across depths—and decoding methods that reduce the cost of repeated core passes. It positions OmegaLoop’s CLR as a lightweight unit-weight residual update and Stochastic Loop Training as supervision targeting accuracy at every depth. For decoding, it discusses speculative drafting, parallel execution across loops, and KV-cache sharing or compression, describing ASD and SRP as contributions to the first two directions while cache reuse is examined separately."
+    },
+    {
+      "page": 21,
+      "top": 0.5746570217011724,
+      "left": 70.866,
+      "title": "Conclusion",
+      "children": [],
+      "summary": "OmegaLoop treats intermediate loop states both as progressively improving predictions and as reusable decoding resources. On a 4.8B-parameter MoE pretrained on 100B tokens, the authors report that one-loop NLL is within 0.0029 of the non-looped model and falls from 1.4068 at one loop to 1.3508 at four; CLR and Stochastic Loop Training are presented as enabling these depth-wise refinements. ASD reportedly accepts about nine tokens per round for lossless speedups of 3.37–4.41×, while SRP makes a four-loop decoding step less than 1% longer than a two-loop step. Scaling to larger models and more loops remains future work."
+    },
+    {
+      "page": 23,
+      "top": 0.5762831248737958,
+      "left": 70.866,
+      "title": "OmegaLM Architecture Details",
+      "children": [],
+      "summary": "OmegaLM is an 11-physical-layer, 1,024-wide, 4.80B-parameter MoE model with a 32,768-token context; looped variants repeat layers 2–9. Its sparse attention combines a 124-token local window and four attention sinks with compressed sparse attention in layers 1, 5, 9, and 11, producing one compressed entry per four-token block and selecting up to 512 entries. Each MoE layer combines a full-width shared expert with a routed branch that selects 10 of 832 experts after projecting into a 320-dimensional latent space. The configuration applies to all models in the study, including NoLoop."
+    },
+    {
+      "page": 25,
+      "top": 0.08417489220682035,
+      "left": 70.866,
+      "title": "Cross-Loop KV Cache Reuse",
+      "children": [],
+      "summary": "Cross-loop KV reuse pairs the four passes in each shared-core CSA layer: passes one and three store compressed histories, while passes two and four read the preceding pass’s history, transform selected entries on demand, and retain their own exact 128-token local windows. For one 32K-token sequence, the authors calculate that reuse reduces cache storage from 42.81 to 30.81 MiB at four loops, a 28.0% reduction; SWA-only layers still keep independent caches. In a continuation experiment from an 80B-token checkpoint, reuse raises validation NLL by 0.0723, 0.0239, 0.0034, and 0.0003 at one through four loops, respectively, making the measured difference nearly negligible at four loops."
+    },
+    {
+      "page": 26,
+      "top": 0.19401703310408724,
+      "left": 70.866,
+      "title": "Variants of Cross-Loop State Updates",
+      "children": [],
+      "summary": "The authors compare separately trained state-update variants after 20B tokens, evaluating validation NLL from one to four loops; they caution that runs also differ in input injection and supervision, so the comparison does not isolate the update rule. Gated delta with prelude supervision performs best at one loop (NLL 1.7025 versus CLR’s 1.7106), whereas CLR is best at two, three, and four loops, reaching 1.6279 at four. The post-normalized variant does not improve from three to four loops, remaining at 1.6625."
+    },
+    {
+      "page": 26,
+      "top": 0.5862333559016023,
+      "left": 70.866,
+      "title": "Training Configuration and Validation Readout",
+      "children": [],
+      "summary": "All models were trained in bfloat16 on 32 data-parallel ranks with AdamW, a peak learning rate of 2 × 10⁻⁴, and 64 packed 32,768-token sequences per update; the 100B-token checkpoint was evaluated after 47,684 steps. OmegaLoop’s stochastic depth assignments used 28, 16, 12, and 8 sequences at depths one through four, while the state-update ablation used 16 per depth. Validation NLL was computed over all valid targets at each loop depth; at 100B tokens, OmegaLoop’s NLL fell from 1.4068 at depth one to 1.3508 at depth four. Its 4.799B distinct parameters correspond to 0.355B–0.679B active matrix weights across depths one to four, excluding some costs such as prefix attention and memory movement."
+    },
+    {
+      "page": 27,
+      "top": 0.40942640962596066,
+      "left": 70.866,
+      "title": "Validation NLL During Training",
+      "children": [],
+      "summary": "Across ten checkpoints, OmegaLoop reached its lowest validation NLL at three loops for the 10B- and 20B-token checkpoints; from 30B onward, each added loop lowered NLL at every checkpoint. At 100B tokens, the second loop reduced NLL by 0.0441 for OmegaLoop (1.4068 to 1.3627), compared with 1.3239 for CLR-loop2 (2.6672 to 1.3433). These are reported validation results for the checkpoints and evaluation procedure described in the appendix."
+    }
+  ]
+}

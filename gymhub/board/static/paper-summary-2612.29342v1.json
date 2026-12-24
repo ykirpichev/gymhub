@@ -1,0 +1,181 @@
+{
+  "version": "2612.29342v1",
+  "sha256": "0fc5124b13660d20b749bf24d28e635ed6ff508ccffbc7c437c15b584d203886",
+  "writer": "gpt-6-luna",
+  "reviewer": "gpt-6-luna",
+  "tree": [
+    {
+      "page": 1,
+      "top": 0.7154343434343434,
+      "left": 70.866,
+      "title": "Introduction",
+      "children": [],
+      "summary": "The paper introduces SwiftWAM, a compact world-action model trained from scratch to address the latency and memory costs of large pretrained backbones in reactive robot control. It combines frozen compact visual and language features, a 1-NFE rolling multi-horizon latent world model, and a language-blind wrist inverse-dynamics model; the authors report strong benchmark results and 15–30 Hz real-robot operation on one RTX 4090. These results are specific to the evaluated tasks and protocols, rather than evidence that small models suffice for all manipulation settings."
+    },
+    {
+      "page": 3,
+      "top": 0.3197462121212122,
+      "left": 70.866,
+      "title": "Related Work",
+      "children": [],
+      "summary": "Prior WAMs either use large pretrained video or vision-language backbones, which the authors identify as a barrier to local high-frequency control, or predict dynamics in compact frozen-feature spaces. SwiftWAM’s distinction is to train a compact multi-horizon latent model from scratch, use far-future slots and history analysis to study capacity needs, and pair rolling 1-NFE updates with asynchronous action execution. The authors also claim that routing language through the visual plan, followed by a language-blind action decoder, provides paraphrase robustness without paraphrase augmentation; this claim is evaluated within their reported protocols."
+    },
+    {
+      "page": 3,
+      "top": 0.8813358585858586,
+      "left": 70.866,
+      "title": "Method",
+      "children": [
+        {
+          "page": 4,
+          "top": 0.6570227272727274,
+          "left": 70.866,
+          "title": "Model Architecture",
+          "children": []
+        },
+        {
+          "page": 5,
+          "top": 0.8971464646464646,
+          "left": 70.866,
+          "title": "Conditioning Information Across Horizons",
+          "children": []
+        },
+        {
+          "page": 7,
+          "top": 0.12924368686868687,
+          "left": 70.866,
+          "title": "Recipe and Deployment",
+          "children": []
+        }
+      ]
+    },
+    {
+      "page": 7,
+      "top": 0.3378005050505051,
+      "left": 70.866,
+      "title": "Experiments",
+      "children": [
+        {
+          "page": 7,
+          "top": 0.37759848484848485,
+          "left": 70.866,
+          "title": "Benchmark and Protocol",
+          "children": []
+        },
+        {
+          "page": 7,
+          "top": 0.6257007575757576,
+          "left": 70.866,
+          "title": "Main Results on RoboTwin 2.0",
+          "children": [],
+          "summary": "On RoboTwin 2.0’s official C2R benchmark (50 tasks, 100 episodes per task across Easy and Hard), SwiftWAM averages 47.94% with clean demonstrations and 60.95% with 2D pixel augmentation; with clean-trajectory 3D re-rendering it reaches 78.73%, ahead of scaled-from-scratch baselines by 5.1–6.1 percentage points. At matched total trainable parameters, 0.61B SwiftWAM scores 76.95%, versus 73.15% for 0.86B LiLa-WAM-X2 and 65.19% for GAWM-X2. These are the authors’ reported benchmark results; the 3D re-rendering adds no action trajectories."
+        },
+        {
+          "page": 8,
+          "top": 0.7205189393939395,
+          "left": 70.866,
+          "title": "Main Results on the LIBERO Family",
+          "children": [],
+          "summary": "On official LIBERO-Para without paraphrase augmentation, standard-trained SwiftWAM scores 80.7% (78.6% on Para†), exceeding the listed standard-trained pretrained models, including ResWAM at 78.7%. With 2D pixel augmentation, SwiftWAM reaches 96.5% on standard LIBERO and 82.8%/80.0% on Para/Para†, using 0.48B trainable parameters. The authors attribute the paraphrase gains to a language-blind Flow-IDM bottleneck combined with text classifier-free guidance (CFG), rather than the frozen language encoder alone."
+        },
+        {
+          "page": 10,
+          "top": 0.500560606060606,
+          "left": 70.866,
+          "title": "Long-Context Memory",
+          "children": [],
+          "summary": "Replacing the short observation window with pooled full-episode history enables SwiftWAM-Hist to address partially observable memory tasks without an external memory module. On MIKASA-Robo-VLA, the DINOv3-S version achieves 66.4% on hidden-cue tasks and 51.4% across all 14 tasks, versus 14.7% and 30.3% for memory-free π0.5. Controlled ablations associate performance with both full-episode history and far-slot caching; synchronous inference reduces all-task success to 14.6%, or 10.5% with deterministic synchronous inference."
+        },
+        {
+          "page": 10,
+          "top": 0.7275517676767677,
+          "left": 70.866,
+          "title": "Real-Robot Deployment",
+          "children": [],
+          "summary": "SwiftWAM-Async was deployed on a bimanual COBOT MAGIC robot using a single 24 GB RTX 4090. The authors report 60.0% success on conveyor stacking from 45 demonstrations, 93.3% on static handoff and pouring (500 demonstrations), 62.5% under dynamic hand shifts, and 85.7% on tabletop cleanup (261 demonstrations). TensorRT FP8 with cross-step deduplication reached native 30 Hz, with 7.5 ms end-to-end request latency (p95 8.7 ms); the reported task results are based on 7–32 trials per setting, 69 total."
+        }
+      ],
+      "summary": "The evaluation spans RoboTwin 2.0 C2R, multiple LIBERO suites, MIKASA-Robo-VLA memory tasks, and a physical bimanual robot, with results stratified by clean demonstrations, 2D pixel augmentation, 3D re-rendering of unchanged trajectories, and synthetic LIBERO data. On RoboTwin C2R, SwiftWAM reaches 78.73% average with 3D re-rendering, versus 63.83% for π0.5 fine-tuned on the same data; this is a protocol-specific comparison. On LIBERO-Para, the async synthetic-data model reaches 97.1%, while SwiftWAM-Hist reaches 66.4% on MIKASA hidden-cue tasks. Real-robot results cover three multi-stage tasks over 69 controlled trials, and the authors report up to 30 Hz on one RTX 4090."
+    },
+    {
+      "page": 11,
+      "top": 0.8275353535353536,
+      "left": 70.866,
+      "title": "Scaling, Ablations, and Efficiency Studies",
+      "children": [
+        {
+          "page": 11,
+          "top": 0.8674974747474747,
+          "left": 70.866,
+          "title": "Capacity Scaling and Task Difficulty",
+          "children": [],
+          "summary": "On 50 RoboTwin 2.0 tasks, SwiftWAM’s average success rises from 44.07% at 11.9M world-model parameters to 76.95% at 483M, with gains flattening above roughly 175M under a fixed 127M IDM and training budget of 140,000 steps. Removing far-horizon slots substantially lowers the curve: the 79M model with far slots scores 70.82%, compared with 64.81% for a 175.5M near-only model. Capacity demand correlates with difficulty estimated from 36 leaderboard methods (ρ=+0.60, p<.001), but not with the tested demonstration-statistics index (ρ=+0.02, p=.89)."
+        },
+        {
+          "page": 12,
+          "top": 0.8954760101010101,
+          "left": 70.866,
+          "title": "Far-Slot Ablations",
+          "children": [],
+          "summary": "Matched ablations show that sparse far-horizon slots improve closed-loop success across compact-scale LIBERO condition-following suites: gains include 11.5 percentage points on PRO-Pos, 9.4 on LGX†, and 5.2 on multi-init Para†. The reported benefit also persists with task-code conditioning and deterministic regression, and adds 6.8–10.9 points on RoboTwin 2.0. At LIBERO’s largest tested scale (d=1024), marginal gains saturate; the authors suggest this is consistent with far slots supplying capacity that a larger near-only backbone can partly provide."
+        },
+        {
+          "page": 13,
+          "top": 0.5707714646464647,
+          "left": 70.866,
+          "title": "Plan Bottleneck and Mechanism Analysis",
+          "children": [],
+          "summary": "The authors’ mechanism analyses suggest far slots contribute through training-time shaping (about two-thirds of their effect) and test-time guidance (about one-third); in PRO-Pos, providing ground-truth frames only to far slots closes 77% of the oracle gap. Expert-frame oracle plans add 14.1–62.0 percentage points across benchmarks, whereas changing IDM size or self-training it shifts results by only −5.1 to +1.5 points, indicating visual planning is the larger bottleneck in these tests. Routing language through a task-code classifier reduces Para† success by 7.2 points, supporting the authors’ attribution of paraphrase robustness to text CFG coupled with a language-blind IDM."
+        },
+        {
+          "page": 13,
+          "top": 0.828409090909091,
+          "left": 70.866,
+          "title": "System Ablations",
+          "children": [],
+          "summary": "Ablations indicate that the best frozen visual encoder depends on the benchmark: DINOv2-S exceeds DINOv3-S by 3.9 percentage points (pp) on RoboTwin Official and 6.7 pp on Hard, while alternatives show no consistent gains across LIBERO. On the RoboTwin subset, CFG=3 modestly exceeds CFG=1/2, and a three-seed IDM ensemble improves success by 3.7 pp over one IDM; feature canonicalization raises LIBERO-Plus success by 4.3 pp with 2D data and 8.5 pp with synthetic data. The authors also report trajectory bias toward training locations on relayout failures and substantial oracle-plan headroom, suggesting planning remains a bottleneck."
+        },
+        {
+          "page": 14,
+          "top": 0.6661603535353534,
+          "left": 70.866,
+          "title": "Deployment Efficiency",
+          "children": [],
+          "summary": "On an idle B20Z GPU at batch size 1, SwiftWAM-Async takes 63.2 ms per RoboTwin decision and 73.1 ms on LIBERO without compilation, faster than the listed LiLa-WAM, compiled Fast-WAM, and Rolling-WAM timings. With torch.compile, latency falls to 36.7–37.5 ms on RoboTwin and 42.9 ms on LIBERO, near the reported 46.9 ms for π0.5. On an RTX 4090, the 0.63B model reaches 13.3 ms (15 Hz) with FP8 and TensorRT, or 7.5 ms (30 Hz) with TensorRT and deduplication; its short two-step replanning raises amortized per-step compute relative to long-chunk baselines."
+        }
+      ],
+      "summary": "This excerpt reports several scaling and ablation findings. On RoboTwin 2.0, increasing SwiftWAM’s world model from 79M to 483M parameters raises average success from 70.82% to 76.95%, with returns flattening above about 175M under the tested 127M IDM; removing far-horizon slots lowers performance. Compact-scale far slots improve several LIBERO out-of-distribution suites, while their gains saturate at the largest tested scale. The excerpt also identifies visual planning, rather than IDM execution, as the principal bottleneck in expert-frame oracle tests."
+    },
+    {
+      "page": 14,
+      "top": 0.8271338383838385,
+      "left": 70.866,
+      "title": "Conclusion",
+      "children": [],
+      "summary": "SwiftWAM combines rolling multi-horizon latent prediction with a language-blind wrist Flow-IDM action decoder, and optionally uses feature canonicalization or full-episode history. The authors report 78.73% average success on RoboTwin 2.0 official C2R, 80.7% without augmentation and 97.1% with synthetic data on LIBERO-Para, and 66.4% on MIKASA hidden-cue memory; these results span distinct benchmarks and conditions. They further report that conditioning-rich horizon supervision reduces the model size needed, and that a 0.63B SwiftWAM-Async runs at up to 30 Hz on one RTX 4090. The action-free design is presented as compatible with large-scale unlabeled video pretraining."
+    },
+    {
+      "page": 19,
+      "top": 0.14133080808080803,
+      "left": 70.866,
+      "title": "Implementation Details and Evaluation Protocols",
+      "children": [],
+      "summary": "Across benchmark families, the implementation uses frozen DINOv2-S or DINOv3-S patch features pooled from layers 3, 6, 9, and 12 into 16×16×384 grids, plus frozen Flan-T5-Large language features. Common training settings include a world-model batch of 64, IDM batch of 256, history window H=4, and rolling probability 0.5; inference and deployment settings vary by benchmark, including two-action execution in simulation and FP8/compiled execution at 15–30 Hz on an RTX 4090. Evaluation comparisons use task-cluster permutation tests and bootstrap intervals, but main-model seed counts are often only one, with reported cross-seed variation of about ±3.5 pp on 50-task RoboTwin and ±10 pp on 14-task MIKASA. Hardware and baseline protocols also differ across some reported comparisons."
+    },
+    {
+      "page": 20,
+      "top": 0.901590909090909,
+      "left": 70.866,
+      "title": "Additional Ablations and Scaling Studies",
+      "children": [],
+      "summary": "Supplementary ablations find that sparse far-horizon slots can improve performance, but effects depend on scale and setup: for compact models, adding far slots raises LIBERO PRO-Pos by 11.5 pp and LGX by 9.4 pp, whereas the full-scale LIBERO model shows little change on those metrics. In delayed exact-tracking simulation, disabling temporal ensembling causes oscillations and reduces success to 2.6–3.4% at delays of two or four steps; light temporal ensembling resolves them, while low-latency real-robot execution performs comparably with or without it. A streaming causal-KV backbone gains about 4.4–4.7 pp on a RoboTwin development split, but increases synchronous latency from 50.7 to 136.9 ms and total background compute about 2.6-fold. Cross-dataset IDM pretraining and larger visual variants show no net gain in the reported tests."
+    },
+    {
+      "page": 23,
+      "top": 0.3590782828282828,
+      "left": 70.866,
+      "title": "Evaluation Checks and MIKASA Analysis",
+      "children": []
+    }
+  ]
+}

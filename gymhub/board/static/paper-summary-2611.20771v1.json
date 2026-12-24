@@ -1,0 +1,162 @@
+{
+  "version": "2611.20771v1",
+  "sha256": "1a9fa0cebaf78cdd12cf7f857dede4ab58eef4576e877e21172f2cfe5e8b40bf",
+  "writer": "gpt-6-luna",
+  "reviewer": "gpt-6-luna",
+  "tree": [
+    {
+      "page": 1,
+      "top": 0.46416990343156467,
+      "left": 62.362,
+      "title": "Introduction",
+      "children": [],
+      "summary": "Nemotron 3.5 Bolt E4B 4GB is an open model based on Gemma4-E4B-it, further trained with RLVR and RLHF for conversational tool use, instruction following and related agent tasks. It targets an approximately 4 GB memory footprint and supports reasoning, non-reasoning and optional concise conversational modes. The authors report the highest average score across 21 benchmarks against Gemma4-E4B-it and Qwen3.5-4B in both reasoning settings, with fewer average output tokens; these are evaluation claims, not a guarantee across deployments. The BF16 checkpoint is quantized to Q4_K_M for deployment, with a DFlash drafter offered for speculative decoding."
+    },
+    {
+      "page": 3,
+      "top": 0.10101082089109024,
+      "left": 62.362,
+      "title": "Chat Template Design",
+      "children": [
+        {
+          "page": 3,
+          "top": 0.21098005677701356,
+          "left": 62.362,
+          "title": "Conversational Mode",
+          "children": [],
+          "summary": "When conversational_mode is true, the template adds a system instruction requesting concise responses without excessive formatting, to better suit spoken conversations. The instruction is appended to an existing system prompt, or becomes the system prompt if none exists. If the flag is absent or false, the template adds no such instruction."
+        }
+      ],
+      "summary": "The chat template extends Gemma4-E4B-it to coordinate spoken-style responses with tool use: when an assistant message contains both text and tool calls, it places the text before the calls and their results. This allows an assistant to acknowledge a request or explain an action before invoking a tool. The template retains the existing enable_thinking and preserve_thinking controls; the excerpt does not specify further changes to their behavior."
+    },
+    {
+      "page": 3,
+      "top": 0.33959068286830824,
+      "left": 62.362,
+      "title": "Post-Training",
+      "children": [
+        {
+          "page": 3,
+          "top": 0.6603796220408842,
+          "left": 62.362,
+          "title": "Non-Reasoning Focus",
+          "children": [],
+          "summary": "To emphasize accuracy without explicit reasoning, the training blend presents every sample in both reasoning-enabled and reasoning-disabled modes. The team independently profiles rewards for each dataset in both modes and maintains a 2:1 ratio of non-reasoning to reasoning samples in each training batch. The excerpt reports the training design but does not provide a separate causal measurement of its effect."
+        },
+        {
+          "page": 3,
+          "top": 0.7864721044316955,
+          "left": 62.362,
+          "title": "Verbosity Control",
+          "children": [],
+          "summary": "The authors observed that RL post-training increased verbosity in both reasoning and final-answer tokens. They controlled it by raising group-relative length penalties for reasoning and answers in the GenRM environment and disabling overlong filtering in other environments. They report that cycling between tighter and looser penalties and enabling or disabling overlong filtering helped improve accuracy while keeping verbosity lower; no quantitative effect size is given here."
+        },
+        {
+          "page": 4,
+          "top": 0.14873439522978057,
+          "left": 62.362,
+          "title": "SFT + RL vs. RL without SFT",
+          "children": [],
+          "summary": "Experiments on Gemma4-E4B-it found that supervised fine-tuning (SFT) improved multi-turn tool calling, and subsequent RLVR reached a higher ceiling in fewer RL training steps than RL-only training. However, SFT on data from diverse teachers regressed conversational quality and increased verbosity. The authors therefore excluded SFT from Nemotron 3.5 Bolt E4B and used RL-based post-training alone."
+        }
+      ],
+      "summary": "The model is post-trained from Gemma4-E4B-it using multi-environment RLVR and RLHF, with environments covering tool use, instruction following and hierarchy, structured and free-form output, and chat. Training uses a global batch size of 256, eight rollouts per prompt, and maximum generations of 4096 tokens for reasoning samples versus 1024 for non-reasoning samples. The team reports that SFT followed by RL could improve tool calling with fewer RL steps, but diverse-teacher SFT harmed conversational quality and verbosity; the final model therefore uses RL without an SFT stage."
+    },
+    {
+      "page": 4,
+      "top": 0.30989321645345586,
+      "left": 62.362,
+      "title": "Post-Trained Model Evaluations",
+      "children": [
+        {
+          "page": 4,
+          "top": 0.35961111309078386,
+          "left": 62.362,
+          "title": "Benchmarks and Evaluation Setup",
+          "children": [],
+          "summary": "The evaluation uses NeMo-Gym across conversational proficiency, multi-turn tool use, instruction following and control, context robustness, state/action grounding, and conciseness. For each benchmark, the authors estimate repeats needed to keep score variation within 1–2 percentage points, then evaluate using that repeat count; judge and user models and reasoning settings vary by benchmark. Some measurements have specific limits, including LongBench v2 restricted to fewer than 48K tokens and RoleMRC reported without its multi-turn subset."
+        },
+        {
+          "page": 7,
+          "top": 0.13264084381570038,
+          "left": 62.362,
+          "title": "Results",
+          "children": []
+        },
+        {
+          "page": 7,
+          "top": 0.8336160305978215,
+          "left": 62.362,
+          "title": "Live Testing",
+          "children": [],
+          "summary": "The authors complement benchmark scores with qualitative live tests because individual benchmarks may not capture how capabilities combine over a full interaction. Scenarios cover virtual interactive characters, on-device voice assistants, and chat, examining coherent conversation, changing user intent, environmental feedback, ambiguity, and recovery from errors or tool failures. These tests are qualitative, so the excerpt provides no quantitative result or controlled comparison."
+        }
+      ]
+    },
+    {
+      "page": 8,
+      "top": 0.8378648041905712,
+      "left": 62.362,
+      "title": "Quantization",
+      "children": [],
+      "summary": "The BF16 checkpoint was converted with llama.cpp to Q4_K_M using importance-matrix calibration based on approximately 1 million tokens of RL rollouts from the selected training step. The authors report that this calibrated variant has higher average accuracy than vanilla Q4_K_M and the tested IQ4_XS and IQ4_NL variants. Results vary by benchmark, however, and the table compares different model checkpoints and quantization configurations rather than showing a uniform gain on every task."
+    },
+    {
+      "page": 9,
+      "top": 0.7547221133402227,
+      "left": 62.362,
+      "title": "Multilingual Evaluations",
+      "children": [],
+      "summary": "Although post-training used English only, the authors tested retained multilingual capability with WMT24++ across 36 languages and MMLU-ProX across 12. Average WMT24++ scores were close to Gemma4-E4B-it: xCOMET was 74.4 versus 74.2 for English-to-other-language translation and 83.4 versus 83.4 for the reverse direction, while MMLU-ProX averaged 1.52 points lower with reasoning and 1.22 lower without reasoning. The authors interpret this as more consistent retention of translation quality than multilingual knowledge and reasoning."
+    },
+    {
+      "page": 10,
+      "top": 0.8103695257100096,
+      "left": 62.362,
+      "title": "Multimodal Evaluations",
+      "children": [],
+      "summary": "Despite text-only post-training, the authors report that the model retains audio and vision capabilities. It exceeds their measured Gemma4-E4B-it scores on VoiceBench and Audio MultiChallenge in both reasoning modes, but the AudioMC results are limited by a 30-second per-turn audio input cap: 23.36% of user turns exceed it. Vision scores are slightly but consistently lower than Gemma4-E4B-it on the listed benchmarks; the authors attribute this to text-training-induced misalignment and report no meaningful gains from additional vision-encoder-only training."
+    },
+    {
+      "page": 11,
+      "top": 0.8540094311608405,
+      "left": 62.362,
+      "title": "Speculative Decoding",
+      "children": [],
+      "summary": "The released speculative-decoding system pairs the target with a five-layer, 360-million-parameter DFlash drafter that proposes seven tokens per step; parallel target verification preserves the target model’s output distribution. Although LiLiCorr raised acceptance length by about 5%, the authors chose DFlash because its lower overhead gave comparable per-user speed at concurrency one. NVFP4 quantization reduced drafter weights read per step from 2.06 GB to 0.58 GB, with at most a 2% acceptance-length reduction; measured speedups on DGX Spark varied with concurrency and activation precision."
+    },
+    {
+      "page": 13,
+      "top": 0.24490729192649865,
+      "left": 62.362,
+      "title": "Inference Serving",
+      "children": [
+        {
+          "page": 13,
+          "top": 0.26881184002660674,
+          "left": 62.362,
+          "title": "NVIDIA NIM",
+          "children": [],
+          "summary": "The downloadable BF16 NIM packages a DFlash drafter with vLLM 0.30.0, enabled by default at draft length 7, and serves text, image, and audio inputs with a 65,536-token context and OpenAI- and Anthropic-compatible APIs. In SPEED-Bench tests, DFlash increased per-user decode speed by 2.32–3.56× across RTX PRO 6000 and DGX Spark configurations, with reasoning on or off and concurrency 1 or 8; time to first token changed by under 100 ms. Results are means across 11 categories from a single run per configuration, and a matched DGX Spark comparison found NIM throughput within 0.99–1.01× that of standalone vLLM."
+        },
+        {
+          "page": 14,
+          "top": 0.5472924016201641,
+          "left": 62.362,
+          "title": "Quantized Local Inference",
+          "children": [],
+          "summary": "On the coding subset of SPEED-Bench, measured with AIPerf at batch size 1, Q4_K_M Nemotron 3.5 Bolt E4B with a BF16 DFlash drafter achieved 272.6 tokens/s on RTX 5070 versus 225.9 for Q4_K_M Gemma-4-E4B-it with MTP, or 1.21× the throughput. On RTX Spark N1X, the respective results were 124.4 and 118.4 tokens/s, a 1.05× ratio. These comparisons are specific to the reported benchmark subset, quantization, decoder configurations, and batch size."
+        }
+      ],
+      "summary": "The BF16 model is packaged as a vLLM-based NVIDIA NIM with DFlash enabled by default, a 65,536-token context, text/image/audio input, and request controls for reasoning, reasoning-token budget, and concise spoken-style responses. In SPEED-Bench tests, DFlash improved per-user decode speed by 2.3–3.6× across the reported hardware and concurrency settings; these were single-run means across 11 prompt categories, and time to first token changed by less than 100 ms. In a separate coding-subset test using Q4_K_M targets, Bolt with DFlash reached 272.6 tokens/s on RTX 5070 and 124.4 tokens/s on RTX Spark N1X, versus 225.9 and 118.4 tokens/s for Gemma with MTP."
+    },
+    {
+      "page": 14,
+      "top": 0.6930762926273027,
+      "left": 62.362,
+      "title": "Conclusion",
+      "children": [],
+      "summary": "Nemotron 3.5 Bolt E4B is presented as an open small model built on Gemma-4-E4B-it and trained with reinforcement learning for multi-turn tool use, instruction following, and output formatting while retaining conversational strengths. The authors attribute its deployment flexibility to training in reasoning and non-reasoning modes and verbosity control. In BF16 NIM serving on RTX PRO 6000 with reasoning enabled at concurrency 1, the report states that DFlash achieves 2.74× the per-user decode speed of inference without speculative decoding; on the SPEED-Bench coding subset, Q4_K_M Bolt with DFlash reaches 1.21× the throughput of Q4_K_M Gemma with MTP on RTX 5070 at batch size 1."
+    }
+  ]
+}

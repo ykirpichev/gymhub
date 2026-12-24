@@ -1,0 +1,311 @@
+{
+  "version": "2612.34550v1",
+  "sha256": "3e40c5e0037488582bfa5bb35a402218ba82510814c23d9443e8339846c38685",
+  "writer": "gpt-6-luna",
+  "reviewer": "gpt-6-luna",
+  "tree": [
+    {
+      "page": 3,
+      "top": 0.07980852605447261,
+      "left": 70.866,
+      "title": "Introduction",
+      "children": [],
+      "summary": "The introduction presents Ichnia-base and Ichnia-med, compact research agents built on Qwen3.6-35B-A3B that maintain structured evidence and unresolved questions through long investigations, validating state updates before context compression. The authors report that Ichnia-base ranked first or joint first among evaluated agents under 40 billion parameters on six general benchmarks, while Ichnia-med led compact agents on three medical benchmarks; these results are benchmark-specific and do not establish clinical effectiveness. The system is intended to support evidence synthesis and guideline review."
+    },
+    {
+      "page": 3,
+      "top": 0.9115632683604747,
+      "left": 70.866,
+      "title": "Design Principles",
+      "children": []
+    },
+    {
+      "page": 4,
+      "top": 0.765168846286332,
+      "left": 70.866,
+      "title": "The Ichnia Agent",
+      "children": [
+        {
+          "page": 4,
+          "top": 0.8037451448526529,
+          "left": 70.866,
+          "title": "Formulation",
+          "children": [],
+          "summary": "The formulation defines Ichnia as a single-agent ReAct process conditioned on the question, available tools, latest accepted research state, and interaction history since the previous context fold. At each turn it may issue retrieval calls, submit a state update, or produce a final answer; retrieval outputs receive immutable observation IDs. Shared tools support parallel search, page fetching and summarization, and passage-level inspection, while Ichnia-med additionally has a curated medical retrieval tool."
+        },
+        {
+          "page": 5,
+          "top": 0.19854731615769278,
+          "left": 70.866,
+          "title": "Proactive research-state management",
+          "children": [],
+          "summary": "To avoid losing verified findings and open questions as long research histories grow, Ichnia makes state maintenance an explicit agent action. It submits a versioned incremental patch covering changed records rather than rewriting the full state, preserving omitted entries; the harness merges and validates the complete result before committing it and replacing visible history during context folding. Previously fetched pages remain accessible through document identifiers and locators retained in the accepted state."
+        },
+        {
+          "page": 5,
+          "top": 0.5316858496953284,
+          "left": 70.866,
+          "title": "State-update validation",
+          "children": [],
+          "summary": "Before accepting a research-state update, a deterministic harness checks the complete merged state for version and schema integrity, cross-record consistency, and source provenance. It verifies that the patch uses the current base version, that references resolve and supported or contradicted requirements link to evidence, and that evidence cites recorded observations. Quotations must match a contiguous whitespace-normalized span, and URLs must occur in the observation or originating request; failed updates are rejected with validation errors."
+        }
+      ],
+      "summary": "Ichnia operates as a single-agent ReAct loop within a finite turn budget, choosing at each turn to retrieve information, submit a research-state update, or answer. Retrieval outputs receive immutable observation IDs, and the agent can search, fetch and summarize pages, or locate and inspect exact passages in stored documents. Its proactive state-management mechanism uses incremental patches to preserve existing records, then validates the merged state before replacing interaction history during context folding; this keeps fetched sources recoverable through document identifiers and locators."
+    },
+    {
+      "page": 5,
+      "top": 0.7502654741118198,
+      "left": 70.866,
+      "title": "Medical Specialization",
+      "children": [
+        {
+          "page": 5,
+          "top": 0.7888429604817732,
+          "left": 70.866,
+          "title": "Extending search to medicine",
+          "children": []
+        },
+        {
+          "page": 6,
+          "top": 0.1544548575229543,
+          "left": 70.866,
+          "title": "Curated medical corpus",
+          "children": [],
+          "summary": "Ichnia-med supplements open-web search with a curated corpus of medical literature and clinical guidelines, indexed with publication dates, version lineage, and graded evidence levels. Its retrieval tool combines lexical and semantic search and ranks sources by relevance, recency, and authority; the agent can inspect full texts. For retrospective evaluation and training, source and date filters exclude target guidelines and companion reviews or withhold post-cutoff evidence, while retaining admissible primary studies so the research record remains auditable."
+        },
+        {
+          "page": 6,
+          "top": 0.40668971005713334,
+          "left": 70.866,
+          "title": "Reference-guided synthesis",
+          "children": [],
+          "summary": "To train open-ended clinical review writing, the authors extracted atomic claims from authoritative references and independently checked clinical scope, quantitative accuracy, and uncertainty, including whether study populations and outcomes matched the question. They collected teacher trajectories with the reference chapter and its direct sources withheld, then compared drafts with verified claims to catch errors such as scope drift that citation checks may miss. Only reports grounded in observed tool evidence were retained; accepted trajectories were split at context-folding boundaries for medical fine-tuning."
+        }
+      ]
+    },
+    {
+      "page": 6,
+      "top": 0.6286070626803977,
+      "left": 70.866,
+      "title": "Training Data Construction",
+      "children": [
+        {
+          "page": 6,
+          "top": 0.7287899844397724,
+          "left": 70.866,
+          "title": "Seed collection",
+          "children": [],
+          "summary": "Seeds were question–answer pairs drawn from encyclopedias, quizzes, examination archives, structured records, and domain portals. Eligible answers were verifiable entities, dates, quantities, or enumerable sets with clear temporal references; post-processing normalized answers, retained grading aliases, and deduplicated by alias matching and semantic identity. The authors excluded source collections used to construct evaluation benchmarks and used the verified seeds to guide task synthesis, not as direct training demonstrations."
+        },
+        {
+          "page": 6,
+          "top": 0.881480953568756,
+          "left": 70.866,
+          "title": "Task synthesis",
+          "children": [],
+          "summary": "The authors synthesized multi-hop questions in two equally sampled modes: pattern transfer preserved a seed’s clue structure while changing its answer, whereas answer derivation retained the answer entity but created a new search path. Each question used at least two distinct sources, and a factual audit checked that clues were source-supported and jointly identified a unique answer, using stored source snapshots to verify quotations. Questions also had to defeat two closed-book attempts; tool probes required at least one successful attempt, with neither solving within ten turns, or the item returned for revision."
+        },
+        {
+          "page": 7,
+          "top": 0.5946370666001496,
+          "left": 70.866,
+          "title": "Trajectory filtering",
+          "children": []
+        }
+      ]
+    },
+    {
+      "page": 8,
+      "top": 0.40943591205501906,
+      "left": 70.866,
+      "title": "Training Recipe",
+      "children": [
+        {
+          "page": 8,
+          "top": 0.4949209516682702,
+          "left": 70.866,
+          "title": "Supervised fine-tuning for long-horizon research",
+          "children": [],
+          "summary": "The authors applied full-parameter supervised fine-tuning to audited research trajectories, training the model on reasoning, tool calls, research-state updates, and final answers. Trajectories were divided at context-folding boundaries, with each state update supervised alongside the interactions that produced it. Loss was applied only to assistant outputs, masking abnormal repetitions and malformed tool calls; all data underwent integrity checks, deduplication, and rule-based filtering before training."
+        },
+        {
+          "page": 8,
+          "top": 0.6291273206713466,
+          "left": 70.866,
+          "title": "Asynchronous reinforcement learning",
+          "children": [],
+          "summary": "The authors decouple rollout generation from policy updates to reduce synchronization overhead, training on completed, validly graded trajectories while excluding incomplete or ungraded ones. To correct off-policy data from asynchronous actors, they apply masked importance sampling: sampled-token gradient contributions are zeroed when the current-to-behavior probability ratio falls outside 0.2–5, rather than clipping it to a boundary. Score centering subtracts an estimated behavior-distribution mean token gradient, with its expectation approximated using top-128 probabilities and a modeled tail. Resumable trajectories retain their original token probabilities and interaction state; cache reuse can reduce repeated prefill, but weight updates invalidate caches."
+        },
+        {
+          "page": 9,
+          "top": 0.7209350390193493,
+          "left": 70.866,
+          "title": "Model merging",
+          "children": [],
+          "summary": "The authors combine three task-specialized models initialized from the same checkpoint by taking a nonnegative, normalized weighted average of their parameters. They report that the merged Ichnia-base combines complementary strengths without additional training or increased inference cost; the excerpt gives no quantitative comparison of merging weights or resulting gains."
+        },
+        {
+          "page": 9,
+          "top": 0.9116333487747805,
+          "left": 70.866,
+          "title": "Medical training",
+          "children": []
+        }
+      ],
+      "summary": "Ichnia-base was trained with full-parameter supervised fine-tuning on audited long-horizon trajectories, followed by asynchronous reinforcement learning using group-relative advantages and token-level masked importance sampling with score centering to address off-policy drift. Three variants from a shared initialization were combined by weighted parameter averaging, which the authors say combines complementary strengths without increasing inference cost. Ichnia-med was then initialized from Ichnia-base and fine-tuned on curated medical trajectories to reinforce PICOS-guided searching, evidence-grounded citations, uncertainty, and historical cutoffs; the excerpt provides methods, not comparative outcome measurements."
+    },
+    {
+      "page": 10,
+      "top": 0.28900806518666333,
+      "left": 70.866,
+      "title": "Experiments",
+      "children": [
+        {
+          "page": 10,
+          "top": 0.40388768128852937,
+          "left": 70.866,
+          "title": "Setup",
+          "children": [],
+          "summary": "The evaluation covers six general benchmarks and three medical evaluations, using each benchmark’s specified metric: accuracy for most tasks, macro F1 for DeepSearchQA, Item F1 Max@4 for WideSearch, and composite or 0–100 scores for the medical synthesis and guideline tasks. Ichnia models are tested in the Ichnia harness with a maximum of 300 research turns per task; baseline scores may be reported, reproduced, or drawn from verified third-party results, so protocols are not uniform. For evaluations conducted by the authors, model-based grading uses gpt-5.6-sol, and benchmark repositories and datasets are blocked during search to reduce leakage."
+        },
+        {
+          "page": 10,
+          "top": 0.826788535319341,
+          "left": 70.866,
+          "title": "General deep research",
+          "children": [],
+          "summary": "On six general deep-research benchmarks, Ichnia-base (35B total, 3B active parameters) achieved the best or joint-best result among agents under 40B total parameters on every benchmark, including a tie at 84.8% on BrowseComp-ZH. It scored 88.1% on BrowseComp, 63.5% on text-only HLE, 94.3 macro F1 on DeepSearchQA, 57.6% on LiveBrowseComp, and 84.0 Item F1 Max@4 on WideSearch. It also exceeded larger references on HLE, LiveBrowseComp, and WideSearch, while nearly matching Apodex-1.0-H on DeepSearchQA (94.3% versus 94.4%); the authors attribute performance to state tracking, cross-source verification, systematic coverage, and evidence checks."
+        },
+        {
+          "page": 11,
+          "top": 0.8121239116749219,
+          "left": 70.866,
+          "title": "Medical deep research",
+          "children": [],
+          "summary": "Ichnia-med ranked first among compact agents on all three medical benchmarks, scoring 52.7% on HLE Biology/Medicine, 52.4 on MedProbeBench, and 20.8 on GuideEvo-Bench. It ranked second overall on the first two tasks, behind Kimi-K3.1-Pro and DeepSeek-V4.1-Flash-1017, respectively, while its GuideEvo-Bench score exceeded the listed larger references DeepSeek-V4.1-Flash-1017 (18.9) and GLM-5.3-Flash (14.7). On MedProbeBench it had strong factual consistency and global-evaluation components, but lower claim coverage and search effectiveness than DeepSeek; the excerpt also notes persistent difficulty with fine-grained recommendation merges and negative indications."
+        },
+        {
+          "page": 13,
+          "top": 0.2132451983038164,
+          "left": 70.866,
+          "title": "Behavioral analysis",
+          "children": [],
+          "summary": "Trace analysis reports that Ichnia checks candidate hypotheses against precise source criteria and changes direction when evidence conflicts, contrasting with base-model traces that sometimes repeated searches up to 147 or 224 times. Tool-use patterns varied by task: search made up 70.5–75.4% of requests on depth-oriented benchmarks, while source inspection accounted for 50.8–60.8% on breadth-oriented tasks; HLE showed an intermediate balance. A validator checks research-state updates against recorded tool outputs: rejected commit attempts fell from 78.2% in the base model to 53.2% in Ichnia-base, and redundant commits fell 38%. These trace associations support, but do not prove, the authors’ claim that structured state maintenance improves evidence tracking."
+        }
+      ]
+    },
+    {
+      "page": 14,
+      "top": 0.3719832757248572,
+      "left": 70.866,
+      "title": "Discussion",
+      "children": [],
+      "summary": "The authors report that Ichnia-base ranked first or joint first among compact agents on all six general benchmarks, while Ichnia-med ranked first on both medical evidence-synthesis tasks and beat two of three larger open-weight models on each. They attribute the agents’ multi-step research capacity to training on multi-hop tasks and a structured state that preserves evidence and open questions through context compression; traces also showed search and reading adapting to the task and to contradictory evidence. These findings support the authors’ claim that compact agents can retain reviewable evidence trails, but they do not establish clinical benefit. Proposed next steps include expanding and organizing medical sources, improving adaptive search and reinforcement-learning stability, and training on more varied, quality-selected trajectories."
+    },
+    {
+      "page": 14,
+      "top": 0.8232132463861074,
+      "left": 70.866,
+      "title": "References",
+      "children": []
+    },
+    {
+      "page": 18,
+      "top": 0.07980852605447261,
+      "left": 70.866,
+      "title": "Supplementary Methods",
+      "children": [
+        {
+          "page": 18,
+          "top": 0.11132095641948477,
+          "left": 70.866,
+          "title": "Evaluation benchmarks and metrics",
+          "children": [],
+          "summary": "The evaluation covers nine benchmarks divided between general and medical deep research. General tasks include hard-to-find factual web search, expert academic questions, comprehensive factual-set retrieval, recent-fact search, and retrieval of items with attributes; medical tasks include biomedical questions, oncology report synthesis, and evidence-based revision of clinical recommendations. Metrics vary by task: accuracy, macro F1, item F1 Max@4, weighted score, or average score. HLE evaluations use text-only questions with tool access, and the Biology/Medicine subset contains 222 questions."
+        },
+        {
+          "page": 18,
+          "top": 0.46008623454370523,
+          "left": 70.866,
+          "title": "Tool suite",
+          "children": [],
+          "summary": "Both Ichnia agents use four shared retrieval and inspection tools that preserve source pages for evidence checking. Search runs up to 10 concurrent queries, returning results from a 1-based rank window of at most 50 items per query (default ranks 1–10); visit processes up to 10 URL–reading-goal pairs, retrieves and stores page text, and returns goal-focused summaries with document metadata. The find tool performs case-insensitive literal matching in stored text, while read returns specified source lines or, when feasible, a full document. Summaries guide inspection, but find and read access source text directly; full-document reading is limited by truncation and available context."
+        },
+        {
+          "page": 19,
+          "top": 0.2342847640428084,
+          "left": 70.866,
+          "title": "Research-state schema and patch semantics",
+          "children": [],
+          "summary": "The research state records question conditions and verification status, candidate answers, grounded evidence, unresolved conflicts, investigated directions, planned checks, blockers, and answer readiness or draft. Evidence entries retain an observation ID, URL, document locator, verbatim quote, and evidence kind, while identifier-keyed tables support cross-references across context folds. Incremental patches leave omitted fields unchanged and require explicit deletion. A safeguard requires a state commit and fold at 192K tokens within a 256K context window; folding does not reset the remaining turn budget."
+        },
+        {
+          "page": 19,
+          "top": 0.60569789402416,
+          "left": 70.866,
+          "title": "Training context management",
+          "children": [],
+          "summary": "Training trajectories are split at context-folding boundaries, with each sample supervising the reasoning, tool calls, observations, and proposed state update that precede a fold. The harness validates the merged state before committing it; the next sample starts from the original question and accepted state. Unlike separate summary supervision, which would reprocess the interaction history as a loss-masked prefix, this joint setup supervises state updates alongside research actions in the same sample. The excerpt describes a training design and does not report a measured performance gain from it."
+        }
+      ],
+      "summary": "The supplement describes an evaluation spanning nine general and medical deep-research benchmarks, covering factual web search, academic questions, comprehensive answer sets, oncology report synthesis, and revision of clinical recommendations. It specifies a shared tool suite and state-based context-folding procedure: research samples jointly supervise actions and proposed state updates, which are validated before commitment and used to condition the next sample. The excerpt provides methods rather than comparative outcome results, so it does not establish that any particular tool or training choice improves performance."
+    },
+    {
+      "page": 20,
+      "top": 0.49639026476142967,
+      "left": 70.866,
+      "title": "Supplementary Results",
+      "children": [
+        {
+          "page": 20,
+          "top": 0.5279038829300741,
+          "left": 70.866,
+          "title": "MedProbeBench component scores",
+          "children": [],
+          "summary": "MedProbeBench reports four component scores on a 0–100 scale: claim coverage (TSR), search effectiveness (SE), factual consistency (FC), and global evaluation (GE). The composite weights these at 40%, 15%, 15%, and 30%, respectively. DeepSeek-V4.1-Flash-1017 has the highest composite score (55.18) and TSR (29.83); Kimi-K3.1-Pro leads SE (51.17) and FC (95.26), while Ichnia-med leads GE (77.24)."
+        },
+        {
+          "page": 20,
+          "top": 0.837355236432313,
+          "left": 70.866,
+          "title": "Additional frontier model references",
+          "children": [],
+          "summary": "The additional GuideEvo-Bench results list GPT-6.1 Sol highest at 32.45, followed by Gemini 4 Argon at 31.71 and GPT-6 Astra at 30.91; scores are on a 0–100 scale, with higher better. The untuned Qwen3.6-35B-A3B backbone of Ichnia scores 10.52. These are additional benchmark results and do not by themselves establish why models differ."
+        }
+      ]
+    },
+    {
+      "page": 21,
+      "top": 0.25235482070104176,
+      "left": 70.866,
+      "title": "GuideEvo-Bench: Task and Evaluation Protocol",
+      "children": [
+        {
+          "page": 21,
+          "top": 0.34547387425910747,
+          "left": 70.866,
+          "title": "Task definition",
+          "children": [],
+          "summary": "Each GuideEvo-Bench case asks an agent to revise recommendations for a clinical topic using an earlier guideline, relevant definitions, a publication cutoff, and source-exclusion rules, supported by retrieved independent studies and systematic reviews. The submission must map updated recommendations to earlier ones, explain its rationale and limitations, and cite only sources retrieved during the run; the later guideline edition is the reference. Snapshot 2611 contains 101 cases across 20 specialties, 330 recommendation groups and 129 predefined version decisions; 79 cases involve substantive management changes, while 22 test other consequential outcomes."
+        },
+        {
+          "page": 21,
+          "top": 0.6598356079772892,
+          "left": 70.866,
+          "title": "Evaluation and scoring",
+          "children": [],
+          "summary": "GuideEvo-Bench combines automated citation checks with model-based judging by gpt-5.6-sol at medium reasoning effort. Per-case scores weight retrieval accuracy, update quality, and version decisions at 20%, 20%, and 60%; retrieval emphasizes reference recall, while update quality assesses recommendation mapping, rationale support, and clinical action accuracy. Wrong clinical actions incur penalties, and citing any excluded source caps a positive raw score at 50. Reported benchmark performance is the mean across 101 cases, so results depend in part on this snapshot and judging protocol."
+        }
+      ],
+      "summary": "GuideEvo-Bench evaluates evidence-based revision of earlier clinical guidelines against a held-out later edition; the reported results use the internally maintained November 2026 snapshot (2611), which may evolve. Its 101 cases cover 20 specialties and assess retrieval, update quality, and version decisions, weighted 20%, 20%, and 60%. Automated checks enforce citation provenance, publication cutoffs, and source exclusions, while gpt-5.6-sol judges recommendation mapping, rationales, clinical actions, and decisions. Scores average cases; citation of an excluded source caps a positive case score at 50."
+    },
+    {
+      "page": 23,
+      "top": 0.11132095641948477,
+      "left": 70.866,
+      "title": "Contributions and Acknowledgments",
+      "children": [],
+      "summary": "The excerpt lists the project’s core contributors, additional contributors, project leads, and corresponding authors, along with their institutional affiliations. It also acknowledges colleagues at Ant Group for discussions, feedback, and support; it reports no technical findings."
+    }
+  ]
+}

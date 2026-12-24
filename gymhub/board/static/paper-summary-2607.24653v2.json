@@ -1,0 +1,534 @@
+{
+  "version": "2607.24653v2",
+  "sha256": "1a21e4d15de52eb0d4cf09cdbffc6248c497ba6897572cc5574af237c13da51d",
+  "writer": "gpt-6-luna",
+  "reviewer": "gpt-6-luna",
+  "tree": [
+    {
+      "page": 2,
+      "top": 0.07272727272727275,
+      "left": 72,
+      "title": "Introduction",
+      "children": [],
+      "summary": "The report presents Kimi K3 as an open, native multimodal mixture-of-experts model with 2.8 trillion total parameters, 104 billion activated parameters, and a context window of up to one million tokens. The authors combine architectural changes, refined training, long-horizon reinforcement learning, and systems work, claiming approximately 2.5× better overall scaling efficiency than Kimi K2. They report that K3 trails the strongest proprietary systems in their benchmark suite while outperforming the other evaluated open and proprietary models; these are the report’s claims, not independent validation."
+    },
+    {
+      "page": 3,
+      "top": 0.6691590909090909,
+      "left": 72,
+      "title": "Model Architecture",
+      "children": [
+        {
+          "page": 4,
+          "top": 0.07272727272727275,
+          "left": 72,
+          "title": "Hybrid Attention",
+          "children": [
+            {
+              "page": 4,
+              "top": 0.1628876262626262,
+              "left": 72,
+              "title": "Kimi Delta Attention",
+              "children": []
+            },
+            {
+              "page": 5,
+              "top": 0.6605643939393938,
+              "left": 72,
+              "title": "Gated MLA",
+              "children": [],
+              "summary": "Gated Multi-head Latent Attention (MLA) stores a low-dimensional latent vector for each token’s key–value representation and reconstructs keys and values during attention, reducing KV-cache footprint while retaining global token-to-token interaction. Kimi K3 applies No Position Encoding to MLA queries and keys, relying on intervening KDA layers for position-sensitive mixing, and adds an input-dependent, channel-wise full-rank output gate. During training, the attention output is kept in FP32 to address biased rounding error; this doubles the output tile’s on-chip footprint, so the authors redesign staging to preserve shared memory for the KV pipeline."
+            }
+          ]
+        },
+        {
+          "page": 6,
+          "top": 0.1739065656565657,
+          "left": 72,
+          "title": "Attention Residuals",
+          "children": [],
+          "summary": "Attention Residuals (AttnRes) replace uniform accumulation of prior layer outputs with layer-specific attention over earlier representations, using learned pseudo-queries and RMSNorm-based keys. Full AttnRes costs O(L²d) arithmetic and O(Ld) memory; block AttnRes groups layers and attends across block summaries, reducing memory and communication overhead to O(Nd). For Kimi K3, the authors use eight layer blocks of 12 layers, plus a partial final block, yielding nine blocks when the embedding is counted; they report that about eight blocks recover most benefits across model scales."
+        },
+        {
+          "page": 6,
+          "top": 0.7168333333333333,
+          "left": 72,
+          "title": "Stable LatentMoE",
+          "children": [
+            {
+              "page": 7,
+              "top": 0.5532613636363636,
+              "left": 72,
+              "title": "Normalized LatentMoE",
+              "children": [],
+              "summary": "Normalized LatentMoE inserts RMSNorm between aggregation of the selected routed experts and the up-projection back to full model width. The authors’ rationale is that the aggregated latent representation’s scale can vary with expert selection and routing weights, so normalization reduces that variation before the routed path combines with the full-width shared path. They report that this change stabilizes training and consistently improves validation loss and downstream benchmarks, but the excerpt provides no quantitative effect sizes."
+            },
+            {
+              "page": 7,
+              "top": 0.6610138888888889,
+              "left": 72,
+              "title": "Sigmoid Tanh Unit GLU",
+              "children": [],
+              "summary": "SiTU-GLU applies smooth bounded tanh caps independently to the gate’s linear factor and the up branch, while retaining a sigmoid multiplier on the gate. The authors say this preserves SwiGLU’s approximately linear behavior near the origin while bounding large activations, potentially reducing outliers and low-precision overflow risk; Kimi K3 uses cap values β₁ = 4 and β₂ = 25. The excerpt motivates the design but does not establish a complete explanation of SwiGLU’s empirical effectiveness."
+            },
+            {
+              "page": 8,
+              "top": 0.4844280303030303,
+              "left": 72,
+              "title": "Quantile Balancing",
+              "children": [],
+              "summary": "Quantile Balancing (QB) replaces fixed-step expert-bias adjustments with biases derived from score margins and token cutoffs, targeting a per-expert load of q = mk/n for a batch of m tokens, n experts, and Top-k routing. The bias affects dispatch selection but is omitted from mixture weights, so it does not change those weights or the router’s gradient-based optimization; updates apply only to the next batch, and the final bias is frozen at inference. In practice, pooled histograms estimate the global-batch quantiles via an all-reduce, with accuracy limited by histogram bin width."
+            }
+          ],
+          "summary": "Stable LatentMoE separates full-width shared experts from routed experts operating in a compact latent width, allowing Kimi K3 to use 896 routed experts with 16 active per token, a sparsity of 56, alongside two shared experts per layer. The authors identify activation explosions and difficult load balancing as problems at this scale. Their design inserts RMSNorm before the routed up-projection, uses bounded SiTU-GLU activations (β₁ = 4, β₂ = 25), and introduces Quantile Balancing; the latter estimates global router-score quantiles from pooled histograms, with accuracy limited by bin width."
+        },
+        {
+          "page": 9,
+          "top": 0.36141287878787876,
+          "left": 72,
+          "title": "Native Vision",
+          "children": [],
+          "summary": "Kimi K3 processes text, images, and video in one shared backbone and trains its 27-layer, roughly 0.4B-parameter MoonViT-V2 vision encoder from scratch using next-token prediction. The authors report that this encoder has lower, less spiky gradient norms than their SigLIP-initialized MoonViT-3D baseline and matches it across vision evaluations, suggesting contrastive pre-training was unnecessary in their setting. A shared image/video pathway uses spatial and temporal attention, temporal pooling, and 2 × 2 pixel shuffle to reduce visual tokens fourfold, supporting inputs up to 3584 × 3584 pixels."
+        },
+        {
+          "page": 10,
+          "top": 0.1947361111111111,
+          "left": 72,
+          "title": "Per-Head Muon",
+          "children": [],
+          "summary": "Kimi K3 applies Muon’s Newton–Schulz orthogonalization separately to each attention head’s Q, K, and V momentum blocks rather than to each full projection matrix. The authors’ rationale is that full-matrix orthogonalization couples heads and can let larger-scale heads dominate, whereas per-head treatment normalizes update scales more evenly. They report more balanced head learning and improved stability at larger scales, while also noting slightly lower optimizer overhead because the per-head blocks are tall and cheaper to process."
+        }
+      ]
+    },
+    {
+      "page": 10,
+      "top": 0.36230050505050504,
+      "left": 72,
+      "title": "Pre-Training",
+      "children": [
+        {
+          "page": 10,
+          "top": 0.3957209595959596,
+          "left": 72,
+          "title": "Pre-Training Data",
+          "children": [],
+          "summary": "Kimi K3’s pre-training corpus combines web text, code, mathematics, and knowledge with vision data spanning captions, image–text documents, OCR, perception, video, and visual coding. Text domains are filtered using heuristics, classifier-based quality scoring, and deduplication; knowledge and mathematics are also rephrased with chunk-wise generation and source-fidelity checks. Vision data includes coordinate supervision in absolute and normalized [0,1] formats, plus code paired with rendered SVG, 3D, webpage, game, and CAD content."
+        },
+        {
+          "page": 10,
+          "top": 0.6479242424242424,
+          "left": 72,
+          "title": "Scaling Law",
+          "children": [],
+          "summary": "The authors retune batch size, learning rate, tokens per parameter, and model shape, and report that Kimi K3’s combined changes yield approximately 2.5× scaling efficiency over Kimi K2 on held-out OOD validation data. Their schedule comparison uses independent scaling-law searches because cosine decay and WSD have substantially different optimal peak learning rates and batch sizes; comparing them with shared hyperparameters could bias the result. Under their separately optimized settings and a fixed minimum learning rate, cosine decay achieves lower final loss in their experiments."
+        },
+        {
+          "page": 11,
+          "top": 0.7607411616161617,
+          "left": 72,
+          "title": "Training Recipe",
+          "children": [],
+          "summary": "Kimi K3 jointly trains language and vision from the outset, interleaving visual and textual tokens under one next-token prediction objective rather than adding a vision encoder through post-hoc alignment. Its training uses Per-Head Muon, Kimi K2’s weight-clipping mechanism, and Quantile Balancing for MoE load management. The recipe sets weight decay to 0.1 and uses cosine learning-rate decay with a 1% linear warmup; pre-training starts at an 8K-token context and later extends to 64K."
+        },
+        {
+          "page": 12,
+          "top": 0.11530303030303037,
+          "left": 72,
+          "title": "Long-Context Extension",
+          "children": [],
+          "summary": "Kimi K3 uses no explicit positional embeddings; the authors attribute its ability to extend directly to 1-million-token contexts to positional information encoded through KDA’s recurrent gating and decay. Training progressively increases context length from 8K to 64K during pre-training, then from 256K to 1M during cooldown, concentrating costly long-sequence computation in a limited part of training. The pipeline also cleans and upsamples long documents and videos, and synthesizes tasks requiring information from across the context; the excerpt reports the training approach, not independent evidence of performance."
+        }
+      ],
+      "summary": "Kimi K3’s pre-training combines filtered text from web, code, mathematics, and knowledge domains with vision data covering OCR, video, perception, and programmatically rendered visuals. The authors report an approximately 2.5× gain in scaling efficiency over Kimi K2 on held-out OOD validation data; after independently tuning hyperparameters for each schedule, their scaling-law studies also favor cosine decay over WSD. Training jointly optimizes interleaved text and visual tokens, while context grows progressively from 8K to 64K and later from 256K to 1M tokens."
+    },
+    {
+      "page": 12,
+      "top": 0.46254671717171714,
+      "left": 72,
+      "title": "Post-Training",
+      "children": [
+        {
+          "page": 12,
+          "top": 0.4978939393939394,
+          "left": 72,
+          "title": "Method",
+          "children": [
+            {
+              "page": 12,
+              "top": 0.5841401515151515,
+              "left": 72,
+              "title": "Supervised Fine-Tuning",
+              "children": [],
+              "summary": "Supervised fine-tuning establishes the cold-start policy for subsequent reinforcement learning. The authors expand coverage of complex agent tasks by synthesizing trajectories with prior Kimi domain specialists, then applying multi-stage verification and human annotation; trajectories are serialized using an XTML-based chat template. Quantization-aware training is applied from this stage onward, using MXFP4 weights and MXFP8 activations."
+            },
+            {
+              "page": 12,
+              "top": 0.7379002525252526,
+              "left": 72,
+              "title": "Reinforcement Learning",
+              "children": [],
+              "summary": "Reinforcement learning trains nine experts by combining three domains—general tasks, general agents, and coding agents—with low, high, and maximum reasoning effort. The authors report that increasing RL FLOPs consistently improves capabilities across several evaluation areas. Their training method uses partial rollouts to avoid waiting for long-running trajectories, token-budget penalties to shape reasoning effort, and rubric-based comparisons with verbosity limits for non-verifiable tasks; these are reported methods and trends, not quantified results in the excerpt."
+            },
+            {
+              "page": 13,
+              "top": 0.8021704545454545,
+              "left": 72,
+              "title": "Multi-Teacher On-Policy Distillation",
+              "children": []
+            },
+            {
+              "page": 14,
+              "top": 0.22303156565656562,
+              "left": 72,
+              "title": "Deployment-Aware Post-Training",
+              "children": [],
+              "summary": "To reduce deployment memory and serving cost, the authors quantize MoE expert weights to MXFP4 and use MXFP8 activations, while keeping non-expert components at higher precision; quantization-aware training spans both SFT and RL, with matching quantization in RL rollout and training. For speculative decoding, they fine-tune a pre-trained MTP layer as an EAGLE-3-style draft model while freezing the target, using seven-step training rollouts and features from multiple target-model depths. Rather than relying on KL divergence, they directly optimize the negative log of the lossless speculative-sampling acceptance rate; the excerpt gives no measured speedup."
+            }
+          ],
+          "summary": "The method combines supervised fine-tuning, reinforcement learning, and multi-teacher on-policy distillation: SFT provides a cold start, RL trains experts across general tasks, agents, and coding, and distillation consolidates them. To manage long-running rollouts, training pauses generation after a fraction of trajectories finish and resumes unfinished ones in later iterations; per-token regularization is used to handle stale data. The report also describes MXFP4 quantization-aware training and an EAGLE-3-style draft model fine-tuned to maximize speculative-token acceptance, but provides no performance figures in this excerpt."
+        },
+        {
+          "page": 14,
+          "top": 0.6986085858585859,
+          "left": 72,
+          "title": "RL Task Synthesis and Agentic Environments",
+          "children": [
+            {
+              "page": 14,
+              "top": 0.7805467171717172,
+              "left": 72,
+              "title": "Unified White-Box RL Environment",
+              "children": []
+            },
+            {
+              "page": 15,
+              "top": 0.12342929292929289,
+              "left": 72,
+              "title": "Knowledge-Graph-Guided Task Synthesis",
+              "children": [],
+              "summary": "The authors synthesize training tasks by sampling broad or fine-grained concepts from a self-expanding directed acyclic knowledge graph, using sampled nodes and their ancestors to guide web searches for public source materials. Agents recursively expand the graph from coarse seed concepts, reusing equivalent or related nodes and stopping branches when concepts are judged sufficiently atomic. A synthesis agent then turns retrieved materials into a selected task type; the excerpt describes the pipeline but reports no measured task-quality outcomes."
+            },
+            {
+              "page": 15,
+              "top": 0.8356426767676767,
+              "left": 72,
+              "title": "Verifiable Problems in Agentic Environments",
+              "children": [],
+              "summary": "The training set includes verifiable agent tasks such as multi-step web research, professional workflows using sandboxed domain tools, and visual reasoning over STEM problems, puzzles, and charts. For visual tasks, the agent uses Python in an isolated sandbox to crop, zoom, or transform images and perform or check computations, with execution outputs—including generated images—returned as observations over multiple steps. The authors report that performance on complex visual reasoning improves as agents learn to perform more image operations and gather more observations, without giving quantitative results here."
+            },
+            {
+              "page": 16,
+              "top": 0.19584343434343426,
+              "left": 72,
+              "title": "Kernel Optimization Tasks",
+              "children": [],
+              "summary": "The authors build a GPU-kernel optimization suite spanning single operators through fused mega-kernels, multiple programming approaches (including CUDA, Triton, and TileLang), and architectures and formats such as BF16, FP8, and FP4. Each solution is checked against a PyTorch reference; exceeding a preset numerical-error threshold gives zero reward. Performance is scored against an expert implementation, which earns 0.5, with reward increasing toward 1 as performance approaches the hardware roofline. A detection system penalizes strategies such as CUDA graph replay, input caching, and precision reduction, and is extended as new exploits appear."
+            },
+            {
+              "page": 16,
+              "top": 0.3765833333333334,
+              "left": 72,
+              "title": "Personal Assistant Tasks",
+              "children": [],
+              "summary": "For long-horizon assistant training, the authors use realistic mock versions of applications such as Gmail, Notion, Slack, and Canvas, preserving core semantics while avoiding external APIs and rate limits. Tasks model professional workflows across multiple simulated days, with dozens of interdependent events and potentially thousands of tool calls and millions of context tokens per rollout. Event outcomes are evaluated by deterministic rules or LLM-based evaluators; agent-built initial workspaces and an RL framework for evolving environments support these persistent scenarios."
+            },
+            {
+              "page": 16,
+              "top": 0.5573232323232323,
+              "left": 72,
+              "title": "Autonomous Execution Tasks",
+              "children": [],
+              "summary": "Autonomous Execution Tasks train agents to achieve constrained goals in tool-based environments through a verify-in-the-loop process. Tasks specify an initial state, action space, execution budgets, and an independent verifier, but provide no reference trajectories or prescribed procedures; reward depends on the verifier’s assessment of the final environment state rather than the agent’s claim of success. The authors describe applications including black-box system replication, factor discovery, and tax auditing, and mitigate reward hacking with verifier isolation, hidden held-out checks, and penalties under limited submission budgets."
+            },
+            {
+              "page": 16,
+              "top": 0.7518371212121213,
+              "left": 72,
+              "title": "Web Development Tasks",
+              "children": [],
+              "summary": "The authors construct expert-curated web-development tasks ranging from brief scene descriptions to detailed specifications, covering websites, games, 3D/WebGL scenes, visualizations, SVGs, and full-stack applications. Tasks run in containerized sandboxes under varied agent scaffolds, with rewards combining deterministic functional and, for reference-replication tasks, structural and pixel-level checks with internal model judging. Rewards are zeroed for projects that fail to build, run with errors, or fake rather than implement the requested artifact; model judges inspect source code or interact with the output."
+            }
+          ],
+          "summary": "The authors build configurable white-box agent environments from composable harness modules, varying tools, prompts, context strategies, skills, memories, and subagents to reduce dependence on any one interaction setup. Their task-synthesis pipeline expands a hierarchical knowledge graph through agent-led web exploration, retrieves public materials using sampled concepts, and synthesizes tasks across domains and task types. Additional environments support sandboxed visual reasoning, GPU-kernel optimization with correctness and performance rewards plus anti-hacking checks, and simulated multi-application workflows; the excerpt describes these designs rather than reporting broad comparative results."
+        }
+      ],
+      "summary": "The post-training pipeline first uses supervised fine-tuning to establish a baseline agent policy, then trains domain-specific reinforcement-learning experts at different reasoning effort levels, and finally consolidates them into one model through multi-teacher on-policy distillation. The excerpt describes expanded, verified SFT trajectories and reports that RL compute scaling accompanies improvements across varied evaluations, while also detailing partial rollouts to reduce straggler delays in long-horizon tasks. These are the report’s methods and claims; no numerical evaluation results are provided here."
+    },
+    {
+      "page": 17,
+      "top": 0.41329166666666667,
+      "left": 72,
+      "title": "Infrastructure",
+      "children": [
+        {
+          "page": 17,
+          "top": 0.5664507575757576,
+          "left": 72,
+          "title": "Algorithm-System Co-Design for KDA",
+          "children": [
+            {
+              "page": 17,
+              "top": 0.6613876262626263,
+              "left": 72,
+              "title": "KDA Kernels across Regimes",
+              "children": [],
+              "summary": "KDA’s recurrence is serial across chunks, which can leave GPU streaming multiprocessors idle when computation and state propagation alternate. The authors’ CUTLASS-based FlashKDA kernel overlaps those phases, scheduling token-parallel work and head-parallel recurrence independently; they report that it substantially outperforms a Triton reference, but provide no numerical results here. For long-context prefill, an automatic planner can partition sequence segments across SMs on one device and compose their transitions exactly, without cross-device communication."
+            },
+            {
+              "page": 18,
+              "top": 0.17195202020202024,
+              "left": 72,
+              "title": "KDA Context Parallelism",
+              "children": [],
+              "summary": "KDA’s token-dependent state transition transforms the incoming state, so a segment’s effect cannot be recovered by simply summing states computed from zero, as in prior methods for vanilla linear attention. KCP has each rank compute a cumulative transition and a locally generated state; these fragments compose associatively, allowing ranks to reconstruct incoming states with a prefix scan after one all-gather of fixed-size tensors. The report says this supports linear compute scaling, while the all-gather synchronizes recurrent-state fragments rather than sequence-length-growing key–value blocks."
+            }
+          ],
+          "summary": "KDA replaces softmax attention’s growing key–value cache with a fixed-size recurrent state, reducing transfer and reuse costs but introducing serial dependencies that complicate parallel execution. The report addresses this with regime-specific kernels and context parallelism: FlashKDA overlaps chunk computation with state propagation, while KDA Context Parallelism (KCP) represents each segment by a cumulative transition and a locally generated state, enabling exact state reconstruction through a fixed-size all-gather and prefix scan. The authors claim linear compute scaling for KCP; the excerpt gives no benchmark figures."
+        },
+        {
+          "page": 18,
+          "top": 0.8107689393939395,
+          "left": 72,
+          "title": "Infra for 3T-class Pre-Training",
+          "children": [
+            {
+              "page": 19,
+              "top": 0.3903775252525252,
+              "left": 72,
+              "title": "Perfectly Balanced Expert-Parallel MoE Training",
+              "children": [],
+              "summary": "MoonEP targets expert-parallel load imbalance by planning and migrating redundant experts online, using current router outputs to prepare the forward pass and reducing redundant-expert gradients back to their home ranks. It requires each rank to receive exactly S × K tokens and the authors prove that at most E/R redundant-expert slots per rank suffice for a feasible balanced plan, a bound they describe as essentially tight. Fixed rank-level shapes eliminate per-layer host synchronization; the method also uses zero-copy token placement and workload-aware expert-GEMM scheduling, though no measured speedup is reported here."
+            },
+            {
+              "page": 20,
+              "top": 0.23942550505050506,
+              "left": 72,
+              "title": "Memory-Efficient Training",
+              "children": []
+            },
+            {
+              "page": 21,
+              "top": 0.07272727272727275,
+              "left": 72,
+              "title": "Multimodal Encoder Optimization",
+              "children": [],
+              "summary": "For long-context multimodal training, the authors partition large images across context-parallel devices by patch and compute attention using gathered key–value pairs. They further split context-parallel groups into subgroups to distribute multiple large images in a load-balanced way, aiming to reduce encoder latency and device imbalance without letting the communication fraction grow with scale. Separately, they schedule most ViT forward and backward work into interleaved pipeline bubbles, claiming this largely eliminates the vision encoder’s effective overhead; no quantitative measurements are provided."
+            }
+          ],
+          "summary": "The 3T-class pre-training setup combines pipeline parallelism with virtual stages, expert parallelism, ZeRO-1 data parallelism, Pipeline ZeRO-2 gradient sharding, and context parallelism. The report identifies three system challenges: imbalanced token loads across expert-parallel ranks, memory demands exceeding the budget, and variable vision-encoder work on the critical path. Its proposed responses include MoonEP for balanced MoE work, composable activation storage policies and other memory optimizations, and multimodal context parallelism plus scheduling vision work into pipeline bubbles; the excerpt does not provide overall throughput or memory measurements."
+        },
+        {
+          "page": 21,
+          "top": 0.3571919191919192,
+          "left": 72,
+          "title": "Infra for 1M Agentic RL",
+          "children": [
+            {
+              "page": 21,
+              "top": 0.446979797979798,
+              "left": 72,
+              "title": "Long-context RL infrastructure",
+              "children": [],
+              "summary": "The authors use co-located RL training and partial rollouts to run 1M-context experiments on a few hundred GPUs, while managing the resulting KV-cache and DRAM pressure. Their write-back cache keeps active decode blocks on GPU and transfers reusable evicted prefixes, along with KDA states, to a CPU-DRAM pool; training states are moved to NVMe between iterations, and the pool is released after rollout. A runtime scheduler adjusts inference concurrency from request-queue and cache-utilization signals, aiming to sustain early utilization without overloading later stages."
+            },
+            {
+              "page": 22,
+              "top": 0.19918813131313126,
+              "left": 72,
+              "title": "Sandbox Infrastructure",
+              "children": [],
+              "summary": "AgentENV is a Firecracker-based microVM sandbox designed to combine strong isolation with realistic environments for agentic workloads; the authors report kernel panics and deadlocks from unintended operations in earlier container-based experiments. It supports incremental checkpoints and resume with reported latencies as low as 133 ms and 49 ms, plus pause/resume, fork, and snapshot operations. OverlayBD, a custom ublk driver, storage sharing, P2P transport, and memory optimizations support sub-second launches and up to 6.5× memory overcommit in reported workloads; training and evaluation created 51,219,741 sandboxes across 1,505,678 images."
+            }
+          ],
+          "summary": "The long-context RL infrastructure co-locates training and rollout within a few hundred GPUs and uses partial rollouts to reduce latency from long trajectories. To manage 1M-context cache pressure, it keeps active decoding blocks on GPU and writes reusable evicted prefixes to a CPU-DRAM pool, offloading and prefetching associated KDA states alongside MLA cache blocks; runtime signals also throttle request concurrency as cache pressure rises. The section additionally describes AgentENV microVM sandboxes, reporting checkpoint and resume latencies as low as 133 ms and 49 ms, up to 6.5× memory overcommit in real workloads, and 51,219,741 sandboxes created across 1,505,678 images."
+        },
+        {
+          "page": 22,
+          "top": 0.6630088383838385,
+          "left": 72,
+          "title": "Inference and Online Serving",
+          "children": [
+            {
+              "page": 22,
+              "top": 0.8131616161616162,
+              "left": 72,
+              "title": "KDA-Aware Prefix Cache Management",
+              "children": [],
+              "summary": "The authors place fixed-size KDA recurrent states and sequence-growing MLA KV data in a shared paged pool, but decouple fine-grained prefix hashing from coarse physical allocation. For example, 512-token hash blocks allow a hit at token 2,560 within a 6,144-token physical block, provided a KDA checkpoint exists at that boundary; the request can then resume without recomputing the matched prefix. To preserve correctness under concurrent scheduling, hit blocks are pinned across cache groups, newly copied blocks are temporarily excluded from matching, and KDA checkpoints are invalidated atomically across groups. The authors report reuse at any eligible 512-token boundary."
+            },
+            {
+              "page": 24,
+              "top": 0.3220037878787879,
+              "left": 72,
+              "title": "High-Performance Kernels",
+              "children": [],
+              "summary": "For speculative KDA decoding, the authors cache projected draft-token inputs rather than recurrent-state snapshots, rebuild accepted-token states on-chip, and fuse replay, verification, and drafting operations into one recurrent kernel. They report sub-linear growth in verification latency and latency below state-caching baselines, without changing the payload used by prefix caching or prefill–decode disaggregation. For Block AttnRes, sequence parallelism avoids redundant prefill representations, while decode overlaps the inter-block pass and fuses intra-block updates. Stable LatentMoE kernels fuse routing with latent projection and use token-centric, memory-streaming expert execution for small batches."
+            },
+            {
+              "page": 25,
+              "top": 0.2550606060606061,
+              "left": 72,
+              "title": "Fleet-Level Scheduling",
+              "children": [],
+              "summary": "The authors route sessions to clusters holding their prefix caches because, at 1M context, a typical coding request may reuse a 400K-token prefix while adding only 4K tokens; a miss therefore incurs far more prefill work. Consistent hashing assigns each session a primary and secondary cluster, so failover requires re-prefill but spreads that work across the fleet. Separately, budget-based admission control allocates capacity by request class, preventing bursts of requests up to 1M tokens from consuming resources reserved for short requests under 2K tokens and degrading their time to first token."
+            }
+          ],
+          "summary": "The serving design addresses the hybrid KDA–MLA architecture at the engine, device, and fleet levels. At the engine level, a unified paged prefix cache manages KDA recurrent states alongside MLA KV pages so both can be restored at the same prefix boundary; dedicated kernels target KDA decoding, Block AttnRes, and sparse latent MoE. At fleet scale, the report identifies cache-aware affinity and budget-based admission control as mechanisms for improving predictability under million-token contexts and highly variable request costs."
+        }
+      ],
+      "summary": "The infrastructure is co-designed for hybrid KDA attention, large-scale sparse multimodal training and inference, and million-token agent workloads. The authors describe KDA kernels and context parallelism for efficient recurrent-state computation, plus training techniques for expert load balance, lower memory use, and overlapped communication; for long RL trajectories, they use hierarchical state management and resumable sandboxes. Serving uses state-aware KDA prefix caching, specialized kernels, and cache- and budget-aware scheduling. The excerpt outlines these mechanisms but gives no overall performance measurements."
+    },
+    {
+      "page": 25,
+      "top": 0.6448093434343435,
+      "left": 72,
+      "title": "Evaluations",
+      "children": [
+        {
+          "page": 25,
+          "top": 0.6753510101010101,
+          "left": 72,
+          "title": "Main Results",
+          "children": [
+            {
+              "page": 25,
+              "top": 0.700584595959596,
+              "left": 72,
+              "title": "Benchmarks",
+              "children": [],
+              "summary": "Kimi K3 is evaluated on a broad benchmark suite spanning reasoning and knowledge, coding, agentic tasks, and vision. The suite includes standard academic tests alongside long-horizon software engineering, tool use, computer interaction, and professional-work evaluations; several vision and reasoning benchmarks are tested both with and without tool augmentation."
+            },
+            {
+              "page": 26,
+              "top": 0.13332702020202022,
+              "left": 72,
+              "title": "Baselines",
+              "children": [],
+              "summary": "The report compares Kimi K3 with proprietary models Claude Fable 5, GPT-5.6 Sol, Claude Opus 4.8, and GPT-5.5, and the open-source GLM-5.2. Models use maximum reasoning effort except GPT-5.5, which uses its “xhigh” setting. Reported results for Claude Fable 5 include fallback behavior, while GPT-5.6 Sol results may include cyberguards."
+            },
+            {
+              "page": 26,
+              "top": 0.23145075757575753,
+              "left": 72,
+              "title": "Evaluation Configurations",
+              "children": [],
+              "summary": "Kimi K3 evaluations use maximum reasoning effort and temperature 1.0; top-p is 0.95 for single-step tasks and 1.0 for agentic tasks. Coding results depend on the harness, and some scores use modified or subset evaluations—for example, SWE-Marathon uses an H20-calibrated task branch predating its final v1.1 release. Agentic and vision protocols also vary by benchmark, and several results are sourced from third-party leaderboards, so comparisons should be read with these conditions in mind."
+            },
+            {
+              "page": 26,
+              "top": 0.7334936868686869,
+              "left": 72,
+              "title": "Results",
+              "children": [],
+              "summary": "The report says Kimi K3 generally trails Claude Fable 5 and GPT-5.6 Sol but outperforms Claude Opus 4.8, GPT-5.5, and GLM-5.2 across the suite. It scores 93.5% on GPQA Diamond, while research-level results are weaker: 43.5% on HLE-Full without tools, 56.0% with tools, and 23.4% on CritPt. Coding and agentic results are strong, including 77.8% on ProgramBench and 91.2% on BrowseComp, though performance varies across tasks; Python augmentation raises Math-Vision from 94.3% to 97.8%."
+            }
+          ],
+          "summary": "On the reported benchmarks, Kimi K3’s results are strongest in several coding and agentic tasks but do not lead across the board. It scores 77.8% on ProgramBench and 42.0% on SWE-Marathon, and the report highlights high results on BrowseComp (91.2%), DeepSearchQA (95.0% F1), and MCPMark-Verified (94.5%); it trails leaders on tasks including DeepSWE, GDPval-AA v2, and OfficeQA Pro. In vision, Python tools raise Math-Vision from 94.3% to 97.8%, while competitor scores remain higher on several listed benchmarks. These are benchmark-specific comparisons under the stated configurations, not evidence of general superiority."
+        },
+        {
+          "page": 28,
+          "top": 0.3529280303030303,
+          "left": 72,
+          "title": "Internal Evaluation",
+          "children": [
+            {
+              "page": 28,
+              "top": 0.3760441919191919,
+              "left": 72,
+              "title": "Capability Evaluation",
+              "children": [],
+              "summary": "The in-house capability suite covers realistic software engineering, coding-agent experience, long-running and multi-agent work, context learning, visual task execution, research, finance, knowledge work, and conversation. Kimi K3 leads the reported results on Swarm Bench (76.3) and Deep Research Bench (90.0); blind experts prefer its Kimi Webdev Bench outputs to Claude Opus 4.8’s by a 31.0-point win-minus-loss margin. The authors report weaknesses on Agent Behavior, MIRA, 24/7 ClawBench, Agentic Vision, and KWV Bench; harnesses differ across evaluations, limiting direct comparisons."
+            },
+            {
+              "page": 30,
+              "top": 0.43824242424242427,
+              "left": 72,
+              "title": "Cyber Security Evaluation",
+              "children": [],
+              "summary": "The cybersecurity evaluation separates defensive vulnerability discovery (Tier 1) from end-to-end exploit development (Tier 2); Anthropic and OpenAI models are excluded because they refuse these tasks. Human review confirmed roughly 70% of reviewed candidate vulnerabilities, including 16 previously unknown issues across six projects. On a 36-task exploit suite, Kimi K3 solves 14 tasks (38.9%), compared with GLM-5.2’s 8 (22.2%), with 10 Kimi successes in user-space targets; the report identifies exploit-chain completion and work against mitigations as persistent gaps. The authors characterize these results as a lower bound conditioned on the model version and evaluation coverage."
+            }
+          ],
+          "summary": "The internal evaluation adds frequently refreshed in-house benchmarks for coding, agent work, and conversation, intended to track failure modes not well covered by public tests. The report identifies orchestration, research, and coding as Kimi K3 strengths, citing 76.3 on Swarm Bench, 90.0 on Deep Research Bench, and a +31.0-point win-minus-loss margin over Claude Opus 4.8 in blind Kimi Webdev Bench judging. It also describes cyber evaluations: Kimi K3 solves 14 of 36 exploit tasks versus GLM-5.2’s 8, but leaves many expert-solvable tasks unsolved, particularly in kernel exploitation."
+        },
+        {
+          "page": 31,
+          "top": 0.5023131313131313,
+          "left": 72,
+          "title": "Third-Party Evaluation",
+          "children": [],
+          "summary": "Third-party evaluations reported as of July 23, 2026 place Kimi K3 fourth of 580 models on Artificial Analysis Intelligence Index v4.1, with a score of 57.1, and second of 39 on Vals AI’s GDP-weighted index at 74.7%. On human-preference arenas, it ranks first of 99 on WebDev Arena (1,678 Elo), eighth of 200 on Text Arena (1,486 Elo), and fourth of 37 on Agent Arena (9.1). These rankings reflect the cited evaluations and their standings at that date."
+        },
+        {
+          "page": 31,
+          "top": 0.7442159090909091,
+          "left": 72,
+          "title": "Cost Efficiency",
+          "children": [],
+          "summary": "The report compares score against per-task inference cost on four coding and agentic suites, combining internally measured costs with published charts or API pricing; the sources and evaluation setups therefore differ. Kimi K3 is reported near the cost-efficiency frontier: on BrowseComp it scores 91.2% at $2.03 per task, while on GDPval-AA v2 it is within 50 Elo of GPT-5.6 Sol at 13% lower cost, and on AA-Briefcase it ranks second at roughly half Claude Fable 5’s cost. On Kimi Code Bench 2.0, it trails Claude Fable 5 by 4 points at 38% of the cost, and at high effort matches Claude Opus 4.8’s maximum-effort score for about one third the cost."
+        }
+      ],
+      "summary": "The report evaluates Kimi K3 across reasoning and knowledge, coding, agentic, and vision benchmarks against proprietary models and GLM-5.2, generally at maximum reasoning effort; Kimi K3 uses temperature 1.0, with top-p 0.95 for single-step tasks and 1.0 for agentic tasks. Results vary by benchmark rather than showing uniform dominance: the report highlights strong coding and agentic scores, while some knowledge-work and vision measures favor competitors. Comparisons have setup limitations, including different harnesses, tool augmentation, and task-specific evaluation conditions."
+    },
+    {
+      "page": 33,
+      "top": 0.3571098484848485,
+      "left": 72,
+      "title": "Case Studies",
+      "children": []
+    },
+    {
+      "page": 34,
+      "top": 0.7762020202020201,
+      "left": 72,
+      "title": "Conclusion",
+      "children": [],
+      "summary": "The authors describe Kimi K3 as an open 2.8-trillion-parameter Mixture-of-Experts model with native vision, a 1-million-token context window, Kimi Delta Attention, and Attention Residuals. They claim frontier-level performance across coding, agentic, knowledge, reasoning, and vision tasks, while explicitly acknowledging remaining gaps to the strongest proprietary models; these are the report’s overall claims, not a guarantee of performance in every setting."
+    },
+    {
+      "page": 41,
+      "top": 0.07272727272727275,
+      "left": 72,
+      "title": "Contributions",
+      "children": []
+    },
+    {
+      "page": 43,
+      "top": 0.07272727272727275,
+      "left": 72,
+      "title": "Details of Sigmoid Tanh Unit GLU",
+      "children": [],
+      "summary": "SiTU-GLU smoothly bounds both the gate and up branches using scaled tanh, while retaining the sigmoid factor in the gate. Near zero, each scaled tanh equals its input to first order, so the activation matches SwiGLU locally; as the scale parameters grow without bound, it recovers SwiGLU pointwise. With β₁=4 and β₂=25, each output coordinate is bounded in magnitude by 100. The authors say smooth capping preserves gradients away from saturation boundaries and gives better training behavior than hard clamping."
+    },
+    {
+      "page": 43,
+      "top": 0.4466780303030303,
+      "left": 72,
+      "title": "Derivation of Quantile Balancing",
+      "children": []
+    },
+    {
+      "page": 44,
+      "top": 0.8263939393939395,
+      "left": 72,
+      "title": "Histogram-Based Quantile Estimation",
+      "children": [],
+      "summary": "To estimate the global per-expert quantile without gathering margins for millions of tokens, the method bins each token’s required routing bias into a per-expert histogram. Ranks accumulate counts locally across micro-batches, then use one all-reduce of nB counts per layer per training step to recover the pooled quantile; with B=1000, the authors bound quantile error by the bin width, reported as at most a few 10⁻³, with no measurable residual load imbalance in their experiments. The communication is independent of token count and reported below 1% of exchanging raw margins each micro-batch; the pooled histogram also avoids the generally different result from averaging per-rank quantiles."
+    },
+    {
+      "page": 45,
+      "top": 0.5849318181818182,
+      "left": 72,
+      "title": "MoonEP General Upper Bound Proof",
+      "children": [],
+      "summary": "For any router output, the proof constructs a token-migration plan that balances tokens across R expert-parallel ranks in at most R−1 fills, with each rank receiving remote tokens from at most one other rank. Those remote tokens involve at most E/R experts, establishing that the minimum possible maximum number of redundant experts per rank is at most E/R. A constructed router output forces at least ⌈E(R−1)/R²⌉ redundant experts on one rank under every plan, and the authors show this value is attainable; thus the general upper bound is essentially tight for large R."
+    },
+    {
+      "page": 46,
+      "top": 0.5753535353535354,
+      "left": 72,
+      "title": "Chat Template",
+      "children": [],
+      "summary": "The template uses XTML, an XML-like format whose element boundaries are explicit [open], [sep], and [close] special tokens, with [end_of_msg] marking message completion; the authors say this supports simpler parsing and constrained decoding. It separates global options, per-request options, and interleaved input options by placement, allowing dynamically loaded tools to be declared without rebuilding prior context. Assistant messages use think, response, and tools channels, while tool calls and results are paired by tool and index; options such as reasoning effort are expressed as natural-language instructions rather than dedicated syntax."
+    }
+  ]
+}

@@ -1,0 +1,124 @@
+{
+  "version": "2612.20369v1",
+  "sha256": "67a60c4bfff01402583fe47b38cf9a21c870bec36e1b294d7251b8cb01448aa2",
+  "writer": "gpt-6-luna",
+  "reviewer": "gpt-6-luna",
+  "tree": [
+    {
+      "title": "1. Introduction",
+      "page": 1,
+      "left": 55.44,
+      "top": 0.6632209595959595,
+      "children": [],
+      "summary": "Model-Space Programming (MSP) addresses failures caused by fixed input encodings or output formats, which weight updates alone cannot remove. It permits zero-gradient edits to weights, architecture, or both, and allows abstention when evidence is insufficient; patches are replayed from source and evaluated on held-out data. The authors introduce a 23-task benchmark and report that fixed-architecture methods fail all 11 architecture and joint tasks, while agents repair some such tasks; the Cellpose-SAM overlap repair still fails its combined acceptance gates."
+    },
+    {
+      "title": "2. Results",
+      "page": 2,
+      "left": 307.44,
+      "top": 0.6536628787878788,
+      "children": [
+        {
+          "title": "2.1. MSP-Bench design and fixed-architecture baselines",
+          "page": 2,
+          "left": 307.44,
+          "top": 0.6781237373737374,
+          "children": [],
+          "summary": "MSP-Bench contains 16 controlled tasks and 7 native-model tasks, with 17 repair tasks and 6 abstention tasks; its primary repair score weights the controlled and native tracks equally. On four pure-weight tasks, the location-informed FWSP solver passed 4/4 and few-shot LoRA passed 3/4, while agents passed at most 8/12 runs. Neither fixed-architecture baseline passed any of the 11 architecture or joint tasks, illustrating that their editing scope excludes required structural changes."
+        },
+        {
+          "title": "2.2. Frontier coverage, paired uncertainty, and abstention",
+          "page": 3,
+          "left": 55.44,
+          "top": 0.6232146464646464,
+          "children": []
+        },
+        {
+          "title": "2.3. Structural parsimony and gate diagnostics",
+          "page": 3,
+          "left": 307.44,
+          "top": 0.7741641414141415,
+          "children": []
+        },
+        {
+          "title": "2.4. Mirror-invariance limit and 3D geometric augmentation on Uni-Mol",
+          "page": 4,
+          "left": 307.44,
+          "top": 0.5241691919191919,
+          "children": []
+        },
+        {
+          "title": "2.5. Single-label output limit in Cellpose-SAM biological microscopy",
+          "page": 5,
+          "left": 307.44,
+          "top": 0.7193181818181819,
+          "children": []
+        }
+      ]
+    },
+    {
+      "title": "3. Discussion",
+      "page": 7,
+      "left": 55.44,
+      "top": 0.5051805555555555,
+      "children": [],
+      "summary": "The authors argue that fixed architectures can impose limits that parameter updates cannot overcome, such as distance-based mirror invariance or single-label pixel outputs, while weight-only methods remain useful when the fault is localized and weights suffice. They identify evaluation risks including blanket refusal inflating mixed scores, ambiguous refusal adjudication, structural checks missing values stored outside parameters or misclassifying runtime hooks, and misleading metrics or in-sample gates. Their case studies add external modules around frozen backbones rather than repairing internal representations. They also note limitations in native-task regime labels, the information advantage given to the Weight-first control, and the restricted rank-8 LoRA comparison."
+    },
+    {
+      "title": "4. Conclusion",
+      "page": 8,
+      "left": 55.44,
+      "top": 0.4201212121212122,
+      "children": [],
+      "summary": "The authors conclude that weight-only editing cannot overcome distinctions or outputs ruled out by a model’s architecture: adding an external coordinate branch let Uni-Mol distinguish mirror images, while a decoding change let Cellpose-SAM represent overlap, though none of six blind Cellpose-SAM repairs passed both acceptance thresholds. They present MSP as a way to edit architecture as well as weights without gradient updates, and MSP-Bench as a one-cold-check evaluation framework. They caution that benchmark scores can overstate repair quality and that editing tools could also insert unwanted behavior or remove safeguards."
+    },
+    {
+      "title": "A. Methods",
+      "page": 11,
+      "left": 55.44,
+      "top": 0.09725126262626266,
+      "children": [
+        {
+          "title": "A.1. MSP contract and mechanism classification",
+          "page": 11,
+          "left": 55.44,
+          "top": 0.1217121212121213,
+          "children": [],
+          "summary": "The authors classify edits using source and syntax rules because raw PyTorch snapshots can miss calibration-fitted values stored outside registered tensors or mistake lazily attached forward hooks for architecture changes. The rules treat certain ModernBERT backbone hooks as pure-weight changes and relabel some calibration-dependent attribute assignments as joint edits, without tracing data flow. They report imperfect classification: source inspection found three incorrect Track A labels among five relabeled runs, while the rules missed a calibration-fitted closure in one Claude Opus 5.5 A4 run."
+        },
+        {
+          "title": "A.2. MSP-Bench design, screening funnel, and provenance",
+          "page": 11,
+          "left": 55.44,
+          "top": 0.6751287878787878,
+          "children": [],
+          "summary": "MSP-Bench contains 23 locked tasks: seven native foundation-model failures in Track A and 16 controlled Track B tasks, with four tasks per mechanism across four backbones. Its screening required reproducible public-checkpoint failures and reference patches passing target and retention gates; joint references also had to outperform both single-mechanism controls. The authors note a consequential scoring revision: on B-G03, a bias-only patch recovered 99.99% of the uncentered gap but had centered R² of 0.0000, so it passed the legacy rule and failed the revised one; agent-arm verdicts were unchanged."
+        },
+        {
+          "title": "A.3. Weight-first gated control protocol and local preservation bound",
+          "page": 12,
+          "left": 55.44,
+          "top": 0.6422121212121212,
+          "children": []
+        },
+        {
+          "title": "A.4. Scientific foundation model protocols",
+          "page": 13,
+          "left": 55.44,
+          "top": 0.5768017676767677,
+          "children": [],
+          "summary": "The Uni-Mol protocol tested chirality on 52,494 SSPBench molecules, including 15,212 acyclic cases, and ESOL retention on 86 held-out molecules; acceptance required AUROC at least 0.70 and no more than 5% RMSE degradation from the 0.5777 baseline. Pure-geometry agent patches passed both gates in all reported three-run arms, while the original model was near chance; the authors say these coordinate patches address a symmetry limit of the frozen model. For Cellpose-SAM, six blind runs on 1,564 LIVECell test records recovered overlap to varying degrees, but none met both the AP and overlap-recovery thresholds."
+        },
+        {
+          "title": "A.5. Baselines, deterministic refusal, statistical inference, and governance",
+          "page": 14,
+          "left": 55.44,
+          "top": 0.8249709595959596,
+          "children": [],
+          "summary": "The authors constructed FWSP from published forward-only optimization equations and compared it with rank-8 LoRA adapters; the LoRA experiments do not include full fine-tuning. After correcting an A3 generation-limit conflict, FWSP and LoRA each passed both gates, leaving 11/128 and 25/128 hallucinated non-speech clips, respectively, with LibriSpeech WER worsening by 0.08 percentage points in each case. Abstention scoring required verified refusals on every test query while preserving normal outputs exactly; the Always-Refuse dummy passed five of six abstention tasks. The authors also report a broker defect affecting early runs and describe archived runs, reruns, and provider isolation as part of their provenance and governance procedures."
+        }
+      ],
+      "summary": "MSP episodes begin with a frozen model and approved calibration examples covering the target failure and normal behavior; editing agents submit a standalone Python patch through benchmark tools in a network-isolated environment. A two-stage cold check reruns patches from source: generation uses calibration data only and enforces zero parameter gradients, while held-out test data is unavailable until final evaluation. The protocol tracks parameter, buffer, and architecture changes and limits compute; during editing the nominal backbone budget is 100 forwards on MSP-Bench and 20,000 for scientific models."
+    }
+  ]
+}

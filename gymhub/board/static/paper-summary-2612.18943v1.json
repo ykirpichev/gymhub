@@ -1,0 +1,199 @@
+{
+  "version": "2612.18943v1",
+  "sha256": "f1e9e77c6a7c36f8e630b2bb009e17d64cbae229f6fc8031122cdb83d3ab1f74",
+  "writer": "gpt-6-luna",
+  "reviewer": "gpt-6-luna",
+  "tree": [
+    {
+      "page": 4,
+      "top": 0.08417489220682035,
+      "left": 70.866,
+      "title": "1 Introduction",
+      "children": [],
+      "summary": "The authors present Qwen-Image-2.1 as an open foundation model intended to unify text-to-image generation, single- and multi-image editing, and transparent-image generation while reducing inference cost. Their approach combines latent-aligned RGB/RGBA VAEs, separate raster-focused reinforcement learning and transparency-aware training followed by on-policy distillation, and hybrid-granularity causal attention for caching static conditioning. They claim first place among open models on LMArena for text-to-image and single-image editing across overall Elo and seven categories; the excerpt provides no underlying scores."
+    },
+    {
+      "page": 4,
+      "top": 0.7751285797431968,
+      "left": 70.866,
+      "title": "2 Related Work",
+      "children": [
+        {
+          "page": 4,
+          "top": 0.8194372186390145,
+          "left": 70.866,
+          "title": "2.1 Raster-Centric Image Synthesis",
+          "children": [],
+          "summary": "Raster image generation commonly uses diffusion or flow-based transport, with latent diffusion compressing images through an autoencoder to reduce memory and computation; transformer backbones support scaling to billions of parameters. Editing methods have improved through better datasets and conditioning on reference-image features, and in-context conditioning can support generation and editing without task-specific modules. The authors contrast open models that specialize in particular capabilities with closed systems that they describe as stronger in general capability, and target an open, fast general-purpose alternative."
+        },
+        {
+          "page": 5,
+          "top": 0.24773426457138098,
+          "left": 70.866,
+          "title": "2.2 Transparency-Aware Image Synthesis",
+          "children": [],
+          "summary": "Transparency supplies an alpha channel that lets visual assets be composited, layered, and edited independently. Existing approaches commonly adapt RGB generators by fine-tuning or post-processing; related work also covers image matting and multilayer generation or decomposition. The cited Qwen-Image-Layered 1.5 is described as unifying generation and editing with native transparency awareness. The authors distinguish Qwen-Image-2.1 by its inference-efficiency improvements and its exploration of transferring reinforcement-learning gains into a unified transparency-aware model."
+        },
+        {
+          "page": 5,
+          "top": 0.4380180308591384,
+          "left": 70.866,
+          "title": "2.3 Efficient Inference with KV Cache",
+          "children": [],
+          "summary": "Autoregressive video systems use block-causal attention to cache preceding frames, whereas image-generation and editing systems commonly concatenate text and reference images with noisy latents and process them at every denoising step. The authors propose hybrid-granularity causal attention and timestep-invariant conditioning so the condition prefix can be computed once and its key-value states reused. This excerpt states the intended efficiency mechanism but gives no performance measurements."
+        }
+      ],
+      "summary": "Prior work reduces image-generation cost through latent-space diffusion and scalable transformer backbones, while editing systems increasingly condition on reference images within unified generation-and-editing frameworks. Transparency methods include RGB-generator fine-tuning, post-processing, matting, and layer generation or decomposition. For inference, video models use block-causal attention to cache prior frames, but image systems typically reprocess text and image conditions at every denoising step. The authors position Qwen-Image-2.1 as combining transparency-aware training, reinforcement-learning integration, and reusable conditioning in an open model."
+    },
+    {
+      "page": 5,
+      "top": 0.5731508866954115,
+      "left": 70.866,
+      "title": "3 Architecture",
+      "children": [
+        {
+          "page": 5,
+          "top": 0.6924930810438418,
+          "left": 70.866,
+          "title": "3.1 Latent-Aligned RGB and RGBA VAEs",
+          "children": [],
+          "summary": "Because transparent training data are scarce and the authors report that no reward model accepts RGBA inputs, they train raster capabilities using an RGB VAE and introduce transparency later with a latent-aligned RGBA VAE. They first align the RGB VAE to visual-foundation-model features, then extend it to four channels and train on opaque and transparent data using an alpha-aware alignment loss that composites RGBA images over black and white before feature extraction. The authors report that a diffusion model trained with the RGB VAE can use the RGBA VAE without retraining, preserving opaque appearance with an almost all-one alpha channel; the excerpt ends before further details."
+        },
+        {
+          "page": 5,
+          "top": 0.918745916925014,
+          "left": 70.866,
+          "title": "3.2 Multimodal Condition Encoding",
+          "children": [],
+          "summary": "A single model handles text-to-image generation with zero input images, single-image editing with one, and multi-image editing with more than one. Qwen3-VL-8B encodes the prompt and input images, which are composited over white for its three-channel inputs; the image tokens in its hidden states are then replaced with VAE latent tokens to supply reconstructive features. Because prompt tokens follow the images in the causal encoder, the authors say those prompt features are grounded in the visual input. The resulting condition sequence contains a system prefix, input-image latents, and prompt features."
+        },
+        {
+          "page": 6,
+          "top": 0.710848210573828,
+          "left": 70.866,
+          "title": "3.3 Causal-MMDiT",
+          "children": [],
+          "summary": "Causal-MMDiT is a 7B-parameter single-stream transformer trained with flow matching, concatenating text and image tokens while sharing block weights. Its hybrid-granularity attention applies token-level causality to text and bidirectional attention within each image chunk, while keeping attention between chunks causal; the target image is last, can use the full condition, and is hidden from context tokens. To enable KV caching, condition tokens use a fixed timestep embedding while target tokens use the current timestep. For 1024×1024 output conditioned on eight same-resolution reference images, the authors report latency of 37.4 s with caching, versus 198.9 s for uncached causal attention and 250.3 s for full attention, using 40 steps on an NVIDIA H800."
+        }
+      ],
+      "summary": "Qwen-Image-2.1 comprises latent-aligned RGB and RGBA VAEs, a Qwen3-VL-8B condition encoder, and a 7B single-stream causal multimodal diffusion transformer. Its hybrid attention uses token-level causality for text and bidirectional attention within image chunks, with causal ordering between chunks; fixing the condition prefix timestep enables KV caching. In the reported 1024×1024, 40-step H800 test with eight 1024×1024 reference images, caching reduces latency to 37.4 s from 250.3 s with full attention and 198.9 s with uncached causal attention (6.70× and 5.33× speedups)."
+    },
+    {
+      "page": 7,
+      "top": 0.741124137357612,
+      "left": 70.866,
+      "title": "4 Training Pipeline",
+      "children": [
+        {
+          "page": 7,
+          "top": 0.7870327477461426,
+          "left": 70.866,
+          "title": "4.1 RGB Pretraining",
+          "children": [],
+          "summary": "RGB pretraining adapts Qwen-Image-2.0 from full attention to hybrid-granularity causal attention and uses the RGB VAE with the flow-matching objective described for Causal-MMDiT. The resulting shared base is intended to provide visual generation and instruction-following capabilities for subsequent RGB and RGBA post-training. The excerpt gives no training duration or measured pretraining results."
+        },
+        {
+          "page": 7,
+          "top": 0.873740037297034,
+          "left": 70.866,
+          "title": "4.2 Decoupled RGB–RGBA Post-Training",
+          "children": [],
+          "summary": "Post-training branches from a shared RGB base to address the scarcity of transparent-image data and the lack of RGBA reward models. The RGB branch uses existing image rewards to train four specialists: general text-to-image, portrait, text rendering, and image editing; the RGBA branch swaps in a latent-aligned RGBA VAE and continues training on transparency-aware datasets, with the authors stating that the replacement preserves opaque appearance. On-policy distillation initializes a student from the RGBA branch, uses the RGB experts as teachers and the RGBA model as an anchor, and matches expert velocity predictions on student-generated reverse-ODE trajectories. The final model keeps the RGBA VAE and unifies opaque and transparent generation and editing."
+        }
+      ],
+      "summary": "The training pipeline separates raster-centric quality optimization from transparency-aware training because transparent-image data are scarce and RGBA-specific reward models are unavailable. A shared RGB base initializes an RGB branch trained with existing reward models for general text-to-image, portrait, text rendering, and editing, and an RGBA branch that replaces the RGB VAE with a latent-aligned RGBA VAE and continues training on transparency-aware data. On-policy distillation starts from the RGBA branch, uses the RGB experts as teachers and the RGBA model as an anchor, and transfers teacher velocity predictions along student-generated reverse-ODE trajectories. The final model retains the RGBA VAE for input and output, combining opaque and transparent generation and editing without RGBA-specific rewards."
+    },
+    {
+      "page": 8,
+      "top": 0.7059105108743422,
+      "left": 70.866,
+      "title": "5 Experiments",
+      "children": [
+        {
+          "page": 8,
+          "top": 0.7518191212628728,
+          "left": 70.866,
+          "title": "5.1 Training Data",
+          "children": []
+        },
+        {
+          "page": 8,
+          "top": 0.8728432455546449,
+          "left": 70.866,
+          "title": "5.2 Implementation Details",
+          "children": [],
+          "summary": "RGB pretraining uses Adam in two stages: 45K steps at 512 and 1024 resolution with batch size 4K and learning rate 4×10⁻⁵, then 9.7K mixed-resolution steps at 512, 1024, and 2048 with batch size 1.5K and learning rate 2×10⁻⁵; generation and editing data are mixed 6:4. RGBA continual training runs 7.8K steps at those mixed resolutions, batch size 1,200, learning rate 2×10⁻⁵, and a 19:1 raster-centric-to-transparency-aware data ratio. Each RGB expert is optimized for 10 steps at learning rate 10⁻⁵ using 80 prompts and 48 rollouts per prompt, each with 40 denoising steps. Distillation runs 90 optimization steps at learning rate 10⁻⁵, sampling 160 prompts per step in an Edit-General:T2I-General:T2I-Text:T2I-Portrait:Transparency-Anchor ratio of 11:3:3:2:1; each prompt produces one 40-step student rollout."
+        },
+        {
+          "page": 9,
+          "top": 0.341883143878654,
+          "left": 70.866,
+          "title": "5.3 Quantitative and Qualitative Results",
+          "children": [
+            {
+              "page": 9,
+              "top": 0.3781812350782168,
+              "left": 70.866,
+              "title": "5.3.1 Text-to-Image Generation",
+              "children": [],
+              "summary": "On Qwen-Image-Bench, Qwen-Image-2.1 scores 60.28 overall, leading the evaluated open-source models and exceeding MOSS-Image-SFT (58.07) by 2.21 points. It also leads that group in all five reported dimensions, including aesthetics (62.48) and real-world fidelity (54.47). The authors report that its overall score exceeds several evaluated closed-source systems, including GPT Image 1.5 and Nano Banana 2; these comparisons are specific to this benchmark and evaluation set."
+            },
+            {
+              "page": 10,
+              "top": 0.6726353799189918,
+              "left": 70.866,
+              "title": "5.3.2 Image Editing",
+              "children": [],
+              "summary": "On GEdit single-image editing, Qwen-Image-2.1 records the highest reported open-source semantic-consistency scores in English and Chinese: 9.123 and 9.274, respectively. Its overall scores are 8.366 and 8.524; some closed-source models score higher overall, so the results do not establish a universal overall lead. On MDMR-Bench multi-image editing, it leads the evaluated open-source models with 86.8 overall and has the highest following and minimality scores among all listed models. The authors’ qualitative comparison also reports fewer unintended changes in example edits."
+            },
+            {
+              "page": 12,
+              "top": 0.6116060292912375,
+              "left": 70.866,
+              "title": "5.3.3 Transparent Image Generation",
+              "children": []
+            },
+            {
+              "page": 13,
+              "top": 0.6161184952903586,
+              "left": 70.866,
+              "title": "5.3.4 Transparent Image Editing",
+              "children": []
+            },
+            {
+              "page": 14,
+              "top": 0.5717005784603689,
+              "left": 70.866,
+              "title": "5.3.5 Referring Image Matting",
+              "children": []
+            }
+          ],
+          "summary": "On Qwen-Image-Bench, the authors report an overall score of 60.28 for Qwen-Image-2.1, higher than the listed open-source models, including MOSS-Image-SFT at 58.07; the excerpt says it leads those models on all five reported dimensions. On GEdit single-image editing, it scores 8.366 overall in English and 8.524 in Chinese, with semantic consistency of 9.123 and 9.274, respectively. The excerpt presents benchmark comparisons but does not establish performance beyond the listed evaluations."
+        },
+        {
+          "page": 15,
+          "top": 0.3863224411740251,
+          "left": 70.866,
+          "title": "5.4 Ablation Study",
+          "children": [],
+          "summary": "The ablations suggest that replacing either RGB or RGBA VAE components causes some RGB reconstruction degradation, while the tested configurations remain competitive; the authors interpret this as evidence of latent-space compatibility. Hybrid-granularity causal attention with KV-cache reuse preserves reported benchmark scores while reducing latency, especially for GEdit (56.12 s versus 94.14 s without reuse and 107.99 s with full attention). The post-training ablation shows that removing the RGBA anchor sharply lowers transparency scores, including TransEdit-Bench from 8.78 to 5.36, while the full model scores 60.28 on Qwen-Image-Bench and 0.89 on GenEval."
+        }
+      ]
+    },
+    {
+      "page": 16,
+      "top": 0.29342313128793546,
+      "left": 70.866,
+      "title": "6 Conclusion",
+      "children": [],
+      "summary": "Qwen-Image-2.1 is presented as a unified image model for generation, editing, and transparent-image tasks. Its design combines latent-aligned RGB and RGBA VAEs with separate raster-centric reinforcement learning and transparency-aware continual training, merged through on-policy distillation. The authors also propose hybrid-granularity causal attention to enable prefix KV-cache reuse and accelerate inference. They claim strong results across tasks, but the conclusion provides no additional quantitative evidence beyond the experiments reported earlier."
+    },
+    {
+      "page": 16,
+      "top": 0.45181555785197586,
+      "left": 70.866,
+      "title": "7 Authors",
+      "children": []
+    }
+  ]
+}

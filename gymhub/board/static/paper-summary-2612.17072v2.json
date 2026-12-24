@@ -1,0 +1,272 @@
+{
+  "version": "2612.17072v2",
+  "sha256": "3892ee65231ee360c6937ff831d7f18c62ac99ef47f62fed4e30678ab0b8d630",
+  "writer": "gpt-6-luna",
+  "reviewer": "gpt-6-luna",
+  "tree": [
+    {
+      "page": 2,
+      "top": 0.5587537878787879,
+      "left": 65.197,
+      "title": "1 Introduction",
+      "children": [],
+      "summary": "OpenSauce proposes transferring robot-development experience as explicit task skills rather than relying only on model weights. A source coding agent distills strategy, applicability conditions, observed failures and fixes, and reference code; a target agent adapts the skill using a separate description of its robot or simulator, without demonstrations or model training. In the authors’ evaluations, skills reduced adaptation time by 33.5–46.5% and token use by 29.8–47.7%, while raising test success across sim-to-sim, sim-to-real, and real-to-real transfer. The authors present this as promising evidence, not a claim that skills universally outperform weights, and leave optimal skill formats and distillation methods open."
+    },
+    {
+      "page": 3,
+      "top": 0.9103257575757575,
+      "left": 65.197,
+      "title": "2 Related Work",
+      "children": [],
+      "summary": "Prior robotics-agent work includes planning or code generation, execution-feedback refinement, learned-policy assistance, and agents that operate robots directly; the authors characterize many approaches as setup-bound or costly when large models remain in the runtime loop. Other agent systems retain experience in prompts, executable libraries, or skill documents, while learned robotics policies encode task knowledge in weights and often need target demonstrations and GPU fine-tuning for new setups. OpenSauce’s distinction is to distill development experience into human-readable skills and adapt them across platforms through platform-specific interfaces. The excerpt describes this positioning and related approaches, not a new comparative result."
+    },
+    {
+      "page": 5,
+      "top": 0.2778484848484849,
+      "left": 65.197,
+      "title": "3 OpenSauce",
+      "children": [
+        {
+          "page": 5,
+          "top": 0.4512575757575758,
+          "left": 65.197,
+          "title": "3.1 Problem Formulation",
+          "children": []
+        },
+        {
+          "page": 5,
+          "top": 0.700040404040404,
+          "left": 65.197,
+          "title": "3.2 Task Skills and Environment MCPs",
+          "children": []
+        },
+        {
+          "page": 6,
+          "top": 0.8742436868686868,
+          "left": 65.197,
+          "title": "3.3 Skill Distillation from Agentic Development",
+          "children": []
+        },
+        {
+          "page": 7,
+          "top": 0.611445707070707,
+          "left": 65.197,
+          "title": "3.4 Skill Adaptation and Deployment",
+          "children": [],
+          "summary": "On the target platform, a coding agent receives the task skill, the platform’s environment MCP, and a task description. It checks which skill conditions hold, decides which strategy stages to reuse, adapt, or replace, rebinds the reference code to target interfaces, and iterates against execution feedback, using recorded failures and remedies where relevant. Physical attempts are supervised for safety. The resulting program normally calls the environment MCP directly and can invoke the agent during rollout if needed; controlled comparisons omit such runtime calls so they do not affect execution-time or adaptation-token measurements."
+        },
+        {
+          "page": 8,
+          "top": 0.256715909090909,
+          "left": 65.197,
+          "title": "3.5 The OpenSauce Platform",
+          "children": [],
+          "summary": "The OpenSauce platform hosts task skills, environment MCPs, and reproduction records from independent deployments. Developers can publish a skill with source-platform metadata, adapt it using their own platform description and coding agent, then record the target platform, adaptation cost, outcome, and newly observed failures. Linked records accumulate evidence about where and under what conditions a skill has worked, helping future users assess applicability and informing revisions. The platform and experimental skill packages are released under Apache License 2.0; community contributions retain author-selected licenses and attribution."
+        }
+      ]
+    },
+    {
+      "page": 8,
+      "top": 0.5633939393939394,
+      "left": 65.197,
+      "title": "4 Experiments",
+      "children": [
+        {
+          "page": 8,
+          "top": 0.692493686868687,
+          "left": 65.197,
+          "title": "4.1 Experimental Setup",
+          "children": [],
+          "summary": "The setup evaluates transfer across RoboDojo, RoboSuite, RLBench, RoboCasa, LIBERO, and real-robot targets, with differences in simulation backend, embodiment, cameras, objects, and workspace. For each target comparison, a fresh coding-agent context adapts either from a frozen skill or from scratch under matched resources and, in simulation, matched seeds and initial states; the first successful program is frozen and tested on independent trials. Main tests use five trials per task in RoboSuite, RLBench, and NERO, ten in LIBERO, and 40 for NERO general pick-and-place. Success rates therefore measure post-adaptation reliability, not just first success."
+        },
+        {
+          "page": 10,
+          "top": 0.8564343434343435,
+          "left": 65.197,
+          "title": "4.2 Cross-Platform Transfer (Q1)",
+          "children": [],
+          "summary": "Across nine sim-to-sim task pairs, supplying a source skill raised mean independent-test success from 41.1% to 93.3%, while reducing adaptation time by 33.5%, tokens by 47.7%, and cost by 45.2%. In sim-to-real transfer from RoboDojo to NERO, mean success rose from 30.0% to 89.4%; in real-to-real transfer from ARX LIFT3 to NERO, it rose to 94.4%. The authors report that skills mainly transfer task logic—operation sequences, contact rules, and checks—while target programs derive poses and grasps from target observations. These are averages over task groups, and first success did not guarantee reliable later trials."
+        },
+        {
+          "page": 11,
+          "top": 0.8557714646464646,
+          "left": 65.197,
+          "title": "4.3 Comparison with Learning-Based Adaptation (Q2)",
+          "children": [],
+          "summary": "On three RoboDojo-to-RoboSuite tasks, OpenSauce adapted frozen skills without demonstrations or training and achieved 100% mean test success at $0.88 API cost. The strongest learning baseline, π0.5 from its base checkpoint, averaged 61.3% after 3,000 demonstrations and 336 GPU-hours, estimated at $192; pretraining on source tasks did not improve mean success. Under LIBERO-Plus perturbations, OpenSauce averaged 83.3% success versus 70.7% for π0.5 and 60.5% for FastWAM. The authors conclude explicit skills transferred better in these tests, but the comparisons cover three tasks per setting and distinct forms of adaptation and cost."
+        },
+        {
+          "page": 13,
+          "top": 0.38295833333333335,
+          "left": 65.197,
+          "title": "4.4 Adapting with Different Models (Q3)",
+          "children": [],
+          "summary": "DeepSeek V4.1 Flash and GPT-6.1-sol adapted the same frozen skills on 11 tasks across RoboSuite, RLBench, LIBERO, and RoboTwin, and both reached first success on every task. DeepSeek used more time and tokens on average (1,360.5 seconds and 5.801 million tokens versus 565.0 seconds and 1.489 million), but its estimated API cost was lower: $0.099 versus $0.377 per task. Its independent-test success averaged 83.6%, compared with 90.9% for GPT-6.1-sol. The authors suggest a low-cost open-weight model can reuse distilled skills, while noting a success-rate gap in this evaluation."
+        },
+        {
+          "page": 13,
+          "top": 0.7191414141414141,
+          "left": 65.197,
+          "title": "4.5 Additional Observations on Skill Distillation (Q4)",
+          "children": [
+            {
+              "page": 13,
+              "top": 0.8466868686868687,
+              "left": 65.197,
+              "title": "4.5.1 Skill Distillation Timing",
+              "children": [],
+              "summary": "The study freezes source skills after the first successful episode, after at least three successes in five independent evaluations, or after five of five, then adapts each to a target and tests it on ten episodes. The best freeze point differed by transfer setting: RoboCasa-to-LIBERO mean success was 80.0% at first success, versus 30.0% and 43.3% at the later points; RoboLab-to-RoboTwin success was 73.3% after five of five, versus 26.7% and 23.3%. The authors propose that task complexity and source-target differences may explain the contrast, and caution against assuming that more source iteration always improves transfer."
+            },
+            {
+              "page": 14,
+              "top": 0.6630921717171717,
+              "left": 65.197,
+              "title": "4.5.2 Joint multi-instance distillation",
+              "children": [],
+              "summary": "Across four tasks on each of RoboDojo, RoboSuite, and RLBench, joint distillation repeatedly revised one shared skill using feedback from all tasks; the alternative developed one skill per task and merged them. Joint distillation produced a frozen skill that solved all four tasks on every platform, while merged skills solved 0/4 on RoboDojo and 3/4 on each other platform. Relative to separate development and merging, joint development reduced cumulative time by 34–54%, token use by 54–74%, and estimated cost by 54–63%. The authors attribute the difference to shared workflow discovery and the feedback available to reconcile failures during joint development."
+            },
+            {
+              "page": 15,
+              "top": 0.35193686868686874,
+              "left": 65.197,
+              "title": "4.5.3 Skill Bootstrapping",
+              "children": [],
+              "summary": "The study compared developing programs from scratch with using a frozen RoboDojo pick-and-place skill as a reference on 23 RLBench tasks, with three development rounds per condition and 45 test trials per task (30 for PlaceHangerOnRack). For strongly related tasks, reference use raised mean success from 78.4% to 85.6% and reduced development time by 6.7%; partially related tasks averaged 70.0% success in both conditions, while unrelated tasks traded lower time for lower mean success (88.5% to 74.6%). The authors suggest reuse works best when the source skill covers the target workflow; these group averages conceal substantial task-to-task variation and negative transfer."
+            },
+            {
+              "page": 16,
+              "top": 0.7614962121212121,
+              "left": 65.197,
+              "title": "4.5.4 Curriculum order",
+              "children": [],
+              "summary": "Across six tasks on RoboDojo, RLBench, and RoboSuite, the authors compared easy-to-hard against hard-to-easy variant order, requiring success in at least two of three acceptance trials at each stage and testing frozen skills on ten seeds. Hard-to-easy reduced total development time from 28,147 to 13,764 seconds, tokens from 146.42M to 62.72M, and cost from $29.91 to $12.61; final success rose from 98.3% to 100%. The authors propose that difficult variants expose rules reusable on easier ones, but the evidence covers only these six tasks and the reported explanation is a hypothesis."
+            },
+            {
+              "page": 17,
+              "top": 0.5502588383838384,
+              "left": 65.197,
+              "title": "4.5.5 Human guidance during skill distillation",
+              "children": [],
+              "summary": "In six source-to-target task pairs, a brief human hint about object geometry or physical properties reduced mean source-side development time by 25.3% and target adaptation time by 39.8%; mean target test success increased from 33.3% to 43.3%. The comparison used matched scaffolds and prompts differing in the presence of the hint, with ten independent target trials per frozen program. Gains varied: Moka Pots reached first success sooner but remained at 10% test success, while Can Placement improved by 20 percentage points despite higher adaptation token use. The authors suggest hints can enter the distilled skill, but results are limited to these task pairs and settings."
+            }
+          ]
+        }
+      ],
+      "summary": "The experiments test whether robot-development experience can be distilled into skills that transfer across simulators and robots, how skill-based adaptation compares with learning-based adaptation, whether cheaper open-weight models can reuse skills, and how distillation choices affect cost and transfer. The study spans five simulation benchmarks and sim-to-sim, sim-to-real, and real-to-real settings; skills are developed on a source platform, frozen, and then adapted on targets. Reported results suggest skills can improve target success while reducing adaptation effort, but outcomes depend on the task and distillation process."
+    },
+    {
+      "page": 19,
+      "top": 0.2088156565656565,
+      "left": 65.197,
+      "title": "5 Discussion",
+      "children": [],
+      "summary": "The discussion distinguishes explicit task skills—text and code describing procedures, applicability conditions, and failure recovery—from learned weights, which the authors characterize as more entangled with training embodiments, cameras, and scenes. They argue skills can be interpretable and portable, and report that simulation-distilled skills raised NERO real-robot success from 30.0% to 89.4% under the cited protocol without target demonstrations or parameter updates. The authors frame skills and learned policies as complementary, while presenting broader claims about portability and future combinations as expectations rather than established results."
+    },
+    {
+      "page": 21,
+      "top": 0.14199494949494953,
+      "left": 65.197,
+      "title": "6 Conclusion",
+      "children": [],
+      "summary": "OpenSauce is presented as a framework that separates platform-agnostic task skills from platform-bound environment interfaces so coding agents can adapt shared experience across robots and settings. The authors report 33.5–46.5% lower adaptation time and 29.8–47.7% lower token use, with improved adapted-program success across sim-to-sim, sim-to-real, and real-to-real evaluations. They emphasize that the work demonstrates promise in the studied settings, not universal superiority over weights, and note a major limitation: real-robot transfer targets NERO, with ARX LIFT3 as the real-to-real source."
+    },
+    {
+      "page": 26,
+      "top": 0.15711742424242425,
+      "left": 65.197,
+      "title": "A Example Task Skill",
+      "children": [],
+      "summary": "The General Pick-and-Place skill defines a transfer as moving an object from a source support to a destination through grasp, lift, transport, placement, and retreat, with the target environment supplying sensing and motion interfaces. It specifies geometry- and material-aware contact selection, clearance-aware transport and release, and feedback-based recovery for misaligned approaches, empty grasps, or object loss. Applicability requires a localizable object, accessible finger contacts, and sufficient destination clearance; target-specific geometry and parameters must still be estimated or supplied."
+    },
+    {
+      "page": 27,
+      "top": 0.5840808080808081,
+      "left": 65.197,
+      "title": "B Example Environment MCP",
+      "children": [],
+      "summary": "The RoboSuite Panda environment interface exposes synchronized observations, camera calibration, robot state, and motion commands for a single Panda arm, including seven-dimensional absolute pose actions and joint limits. Motion helpers use measured TCP feedback and return success only when specified endpoint tolerances are met; exhausting the step budget instead raises PoseNotReached with the last feedback. RGB images and calibration are paired at the same control step, and the interface documents OpenCV/OpenGL projection conventions. These details specify interface behavior, not task-performance results."
+    },
+    {
+      "page": 29,
+      "top": 0.7318282828282827,
+      "left": 65.197,
+      "title": "C Prompts",
+      "children": [],
+      "summary": "The appendix gives templates for distilling a reusable skill from implementations of individual source tasks and for adapting skills or developing from scratch on a real robot. The prompts require reading the hardware interface and shared calibration, using specified low-level services, and recording elapsed time and token counts from logs; the skill condition additionally names the permitted skill, while the baseline forbids consulting prior task code or logs. The excerpt describes prompt and measurement procedures, not comparative outcomes."
+    },
+    {
+      "page": 30,
+      "top": 0.6866691919191918,
+      "left": 65.197,
+      "title": "D Independent Deployment Protocol",
+      "children": [],
+      "summary": "The protocol freezes each skill when distillation stops, normally at the first source-task success, and gives adaptation to a coding agent in a fresh context. The agent receives the skill, target environment interface, and task description; the no-skill baseline receives the same materials without the skill. Adaptation ends at the first target success, after which code and configuration are frozen. Independent evaluation runs the frozen program without the adapting model, counts only complete-task success, and uses prespecified trials and shared test seeds where applicable."
+    },
+    {
+      "page": 31,
+      "top": 0.721385101010101,
+      "left": 65.197,
+      "title": "E General Skills Distilled in RoboDojo",
+      "children": [],
+      "summary": "The RoboDojo skills were developed for a dual-arm ARX X5 using head and wrist RGB cameras, calibration, robot geometry, and measured proprioception. The authors iterated pick-and-place, push-and-align, and held-rotation workflows, then tested chaining workflows on push-then-grasp tasks. Skills encode object relations, completion evidence, recovery, and hand-offs between stages; concrete grasp points and device parameters are recalculated for each run. Rules were derived by locating the earliest deviation in plans, videos, logs, and native evaluations, then changing the relevant planning or execution layer."
+    },
+    {
+      "page": 32,
+      "top": 0.7321767676767676,
+      "left": 65.197,
+      "title": "F Additional Results",
+      "children": [
+        {
+          "page": 33,
+          "top": 0.3892727272727272,
+          "left": 65.197,
+          "title": "F.1 Detailed Real-Robot Evaluation Results",
+          "children": [],
+          "summary": "The real-robot general pick-and-place evaluation tested eight objects in five trials each. The no-skill baseline succeeded in 24 of 40 trials, while both the RoboDojo skill and the ARX LIFT3 skill succeeded in 39 of 40. The lone RoboDojo failure involved the ring block; the ARX LIFT3 failure involved the cylinder. Success rate pools all 40 trials, whereas time, tokens, and cost are averaged equally across objects; execution time averages successful trials per object and then weights eligible objects equally."
+        },
+        {
+          "page": 33,
+          "top": 0.5238686868686868,
+          "left": 65.197,
+          "title": "F.2 Skill Bootstrapping",
+          "children": [],
+          "summary": "The study compares developing RLBench task programs from scratch with using a frozen RoboDojo general pick-and-place skill as a reference. It uses three development rounds per approach across 23 tasks, shared configurations and budgets within each task, and tests accepted frozen programs on three fixed layouts with five repeats each; only programs passing all five development seeds enter testing. The excerpt cautions that transfer can hurt when reused operations or feedback checks do not fit target constraints: on StraightenRope, one reference-developed controller scored 6/15 versus 15/15 from scratch, while PlayJenga failures included both perception errors and rejected paths."
+        }
+      ],
+      "summary": "This appendix excerpt collects supplementary protocols and results, including task pairings for distillation timing, curriculum difficulty settings, and detailed evaluations. In real-robot general pick-and-place tests, the no-skill baseline succeeded in 24 of 40 trials, while both RoboDojo and ARX LIFT3 skills succeeded in 39 of 40; the excerpt specifies how success and execution-time averages were calculated. It also describes a 23-task RLBench bootstrapping study and notes that reference-skill transfer could be detrimental on some tasks, such as StraightenRope, where reported results were 6/15 versus 15/15 from scratch."
+    },
+    {
+      "page": 35,
+      "top": 0.6782992424242423,
+      "left": 65.197,
+      "title": "G OpenSauce Platform",
+      "children": [
+        {
+          "page": 35,
+          "top": 0.7772083333333333,
+          "left": 65.197,
+          "title": "G.1 Publishing and selecting a skill release",
+          "children": [],
+          "summary": "A release can be submitted through an agent-assisted draft workflow, ZIP or individual-file upload, or GitHub import; all routes converge on contributor review. The skill card records required task, source-device, transfer-setting, evaluation-mode, and visibility fields, with optional applicability conditions, failure remedies, test results, demonstrations, and package metadata. Publication archives the package under a skill identifier and version, provides a version-specific link and checksum, and lets receiving developers filter releases and check stated requirements against their target platform."
+        },
+        {
+          "page": 36,
+          "top": 0.731229797979798,
+          "left": 65.197,
+          "title": "G.2 Preparing the target environment and adapting the skill",
+          "children": [],
+          "summary": "To adapt a release, the receiving developer selects a specific version and supplies an environment MCP for the target platform. A template or real-robot guide helps a local coding agent inspect interfaces and document observations, action conventions, coordinate frames, and success signals in a reusable environment.md. The developer then selects the target environment, execution host, and inference mode and uses a release-specific prompt to bind the skill to those interfaces. After testing, the reproduction record reports the setup, outcome, and a key difference from the source, with optional video or logs."
+        },
+        {
+          "page": 39,
+          "top": 0.2540492424242424,
+          "left": 65.197,
+          "title": "G.3 Community participation",
+          "children": [],
+          "summary": "Developers can star other contributors’ published skills for later use and open release-specific issues to report problems, question interface assumptions, or propose changes; contributors and other developers can reply in those threads. The authors also plan a community forum for discussions spanning multiple skills, including comparisons of adaptation methods and shared experience with a robot platform. The excerpt describes these participation features and plans, but does not report their adoption or impact."
+        }
+      ],
+      "summary": "OpenSauce provides search and filtering for skills, release inspection, and developer communication. Contributors can create a private draft through an agent prompt and skill directory or ZIP, direct ZIP/file upload, or GitHub import; each route leads to the same review and publication workflow. Imported metadata populates a draft skill card, which the contributor checks and completes with task, source, transfer, evaluation, and applicability details before publishing a versioned release."
+    }
+  ]
+}

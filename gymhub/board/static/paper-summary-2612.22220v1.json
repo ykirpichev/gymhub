@@ -1,0 +1,112 @@
+{
+  "version": "2612.22220v1",
+  "sha256": "4efa8ebf1c7f8552fc3818a2abc92bb199c85845a51722e8ec836d8b7950ef09",
+  "writer": "gpt-6-luna",
+  "reviewer": "gpt-6-luna",
+  "tree": [
+    {
+      "page": 1,
+      "top": 0.8636212121212122,
+      "left": 70.866,
+      "title": "Context Manager",
+      "children": [
+        {
+          "page": 2,
+          "top": 0.41643181818181824,
+          "left": 70.866,
+          "title": "Background agent",
+          "children": []
+        },
+        {
+          "page": 2,
+          "top": 0.8606035353535353,
+          "left": 70.866,
+          "title": "Context Pruning",
+          "children": [],
+          "summary": "Pruning is triggered when new history since the last checkpoint reaches 25% of the context window or active history reaches 70%, excluding the system prefix and note index. At 78% occupancy, the harness may delay the next request until pruning finishes. The manager selects message spans to summarize and can preserve evidence verbatim; the harness protects user instructions and the newest quarter of messages, retains tool calls with results, and rejects overlapping or space-saving-free edits."
+        },
+        {
+          "page": 3,
+          "top": 0.4962537878787879,
+          "left": 70.866,
+          "title": "KV Cache Management",
+          "children": [],
+          "summary": "Requests can reuse a model’s attention keys and values while their text prefix remains unchanged. Appending advice preserves that prefix, whereas changing the note index near the beginning requires recomputing subsequent history. The manager batches note edits, and the harness can refresh the index alongside pruning before the next step; cache reuse then extends only to the first changed token. The excerpt describes this as a cache-management mechanism, not as a measured performance result."
+        }
+      ],
+      "summary": "The Context Manager is a long-lived agent that observes the main agent’s messages and tool results, then provides timely advice, maintains reusable memory and revisable claims, and prunes older context while preserving selected evidence. Its design separates immediate reminders from durable notes, and batches note-index changes to limit KV-cache recomputation. The excerpt reports aggregate benchmark gains elsewhere, but does not establish that any single mechanism caused those gains."
+    },
+    {
+      "page": 3,
+      "top": 0.9019747474747475,
+      "left": 70.866,
+      "title": "Skill Router",
+      "children": [
+        {
+          "page": 4,
+          "top": 0.14377398989898993,
+          "left": 70.866,
+          "title": "Selecting a skill",
+          "children": [],
+          "summary": "Routing instructions ask the agent to identify the required deliverable: an exact value may need both upper and lower bounds, while a construction requires a candidate checked against each constraint. The catalog can exclude ineligible cards, such as external-source methods for a closed-book task. The agent loads a selected procedure when needed and may make another selection after the task changes. In the cited graph problem, it loaded cards covering exact answers, independent checks, and the distinction between a witness and an exhaustive upper-bound argument."
+        },
+        {
+          "page": 4,
+          "top": 0.5583825757575758,
+          "left": 70.866,
+          "title": "Skill library",
+          "children": [],
+          "summary": "The general library contains 41 cards, including the router; the public package includes 34, with seven available separately. The authors curated existing procedures and refined others through recursive self-improvement. After failed BrokenArXiv runs showed that agents sometimes did not load the claim-falsification card, they moved three checks into initial routing instructions: negate the claim, test counterexamples against every hypothesis, and identify gaps in a proof. They report replaying prior and new examples to verify the checks arrived before the first step."
+        }
+      ],
+      "summary": "The skill router supplements the Context Manager’s record of established findings with Markdown procedure cards describing when and how to use a method and what to verify. At task start, routing instructions and eligible cards are supplied; the agent can proceed directly or search and load a card, and can reconsider when the request or subproblem changes. In an ArxivMath example, it loaded research-math-solver and graph-certificates, which distinguish attaining a candidate value from proving that larger values are impossible."
+    },
+    {
+      "page": 5,
+      "top": 0.40474116161616164,
+      "left": 70.866,
+      "title": "Evaluation",
+      "children": [
+        {
+          "page": 5,
+          "top": 0.44810479797979796,
+          "left": 70.866,
+          "title": "Experimental setup",
+          "children": [],
+          "summary": "The evaluation compared four DeepSeek-V4.1-Flash configurations: native DSH, Context Manager only, Skill Router only, and both plugins; combining them disables direct advice to the main agent but retains note taking, claim tracking, and pruning. Every task began in a fresh session at maximum reasoning effort. Time limits ranged from two hours on BrokenArXiv and PRL-Bench to twelve hours on ArxivMath and TCSExam; scoring used benchmark-specific judges or official verifiers, with timeouts without submissions receiving no score on MathArena and TCSExam."
+        },
+        {
+          "page": 5,
+          "top": 0.8585517676767677,
+          "left": 70.866,
+          "title": "Results",
+          "children": [],
+          "summary": "Results varied by benchmark: Ours-Memory achieved the highest ArxivMath score (54.0%) and TCSExam reward (0.8991), while Ours-Mem & Skill led BrokenArXiv (65.41%) and PRL-Bench (88.85%). Relative to DSH, the equally weighted mean gains were 11.6%, 8.9%, and 11.8% for Memory, Skill, and the combined configuration, respectively. BrokenArXiv rewards valid partial progress, so the combined system’s 65.41% included substantial partial credit; the authors also report a case where unresolved uncertainty persisted in memory but vanished from the final claim."
+        },
+        {
+          "page": 7,
+          "top": 0.080530303030303,
+          "left": 70.866,
+          "title": "Cost and limitations",
+          "children": []
+        }
+      ],
+      "summary": "The evaluation compares four DeepSeek-V4.1-Flash configurations across BrokenArXiv, ArxivMath, TCSExam construction, and PRL-Bench. Memory alone improves over native compaction on all four reported scores, while the combined configuration leads on BrokenArXiv and PRL-Bench but matches the baseline on ArxivMath; the authors’ equal-weight relative-gain averages are 11.6% for memory, 8.9% for skills, and 11.8% combined. Estimated cost per task rises by 18.7%, 24.3%, and 24.4%, respectively. Comparisons have limitations: graded subsets may differ, PRL-Bench skill choice was fixed in advance, and only 31 of 57 graded memory-run PRL-Bench tasks have complete usage logs."
+    },
+    {
+      "page": 7,
+      "top": 0.2542386363636363,
+      "left": 70.866,
+      "title": "Conclusion",
+      "children": [],
+      "summary": "The authors describe the Context Manager as a separate agent that records evidence and chooses which parts of the history to shorten while the main agent continues solving. They report that it improves on standard DSH across all four benchmarks. Their conclusion highlights a limitation in long-horizon reasoning: a final answer can exceed what the recorded evidence supports, particularly after a timeout or unresolved proof obligation; they propose checking for new supporting evidence before submission."
+    },
+    {
+      "page": 7,
+      "top": 0.6077361111111111,
+      "left": 70.866,
+      "title": "Enabling the Endless plugins in DSH",
+      "children": []
+    }
+  ]
+}

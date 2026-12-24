@@ -1,0 +1,248 @@
+{
+  "version": "2612.32326v1",
+  "sha256": "f8a21889b68e84bf7535c0f6e2c1b4e60b6bb727e2c1bda397823c03bf6e7dcf",
+  "writer": "gpt-6-luna",
+  "reviewer": "gpt-6-luna",
+  "tree": [
+    {
+      "title": "1 Introduction",
+      "page": 1,
+      "left": 70.866,
+      "top": 0.6717445271947642,
+      "children": [],
+      "summary": "MiaodaBench evaluates end-to-end application delivery across 184 tasks in five deliverable categories, using sealed build-and-run artifacts and independent interactive usability and aesthetics assessments. In nine-model tests, different models lead on usability, excellence, and aesthetics; usability falls from about 91% on D1–D2 tasks to 61.1% on D4, where model scores spread by 45.5 percentage points. The authors report 88.04% human agreement on binary usability judgments and 98.91% aesthetic-label stability, while noting that the two evaluation axes should not be conflated."
+    },
+    {
+      "title": "2 Related Work",
+      "page": 3,
+      "left": 70.86600000000001,
+      "top": 0.6856952808561688,
+      "children": [],
+      "summary": "The related-work review distinguishes isolated function synthesis and repository repair from blank-requirement application construction, noting that those earlier benchmark families do not assess whether a delivered interface is visually presentable. Application-generation benchmarks cover varied but often narrow deliverables or verification methods, while arena evaluations typically reduce functionality and appearance to holistic preference votes. MiaodaBench’s stated distinction is live interaction with deployed apps, task-specific structured acceptance criteria, and separately reported rubric-based aesthetics across five deliverable forms."
+    },
+    {
+      "title": "3 The MiaodaBench Task Suite",
+      "page": 4,
+      "left": 70.866,
+      "top": 0.7217178016130373,
+      "children": [
+        {
+          "title": "3.1 Design Principles, Task Format, and Difficulty Stratification",
+          "page": 4,
+          "left": 70.866,
+          "top": 0.7501597595885449,
+          "children": [],
+          "summary": "Each task combines a concise natural-language query with a structured PRD and task-specific usability and aesthetics rubrics. The PRD turns the request into an implementation contract covering page or module hierarchy, business rules, exceptions, acceptance criteria, and excluded features. Difficulty is assigned by a fixed-rubric LLM annotator scoring structural scale and logic depth, then mapped deterministically to D1–D4, from compact and shallow tasks to applications with both large structure and deep state or business logic. The excerpt does not establish independent validation of the annotator’s labels."
+        },
+        {
+          "title": "3.2 Comparison with Recent Application-Generation Benchmarks",
+          "page": 5,
+          "left": 70.866,
+          "top": 0.573277981684068,
+          "children": []
+        },
+        {
+          "title": "3.3 Five Application Categories and Suite Composition",
+          "page": 5,
+          "left": 70.866,
+          "top": 0.7841463849196451,
+          "children": []
+        },
+        {
+          "title": "3.4 Implementation Form",
+          "page": 6,
+          "left": 70.866,
+          "top": 0.7763163833755004,
+          "children": [],
+          "summary": "Tasks are assigned to one of three implementation forms according to interaction complexity and persistence needs, independently of category and difficulty. Native single-HTML covers 47 tasks (25.5%) without a backend database; complex frontend covers 69 (37.5%) with multi-view architecture or rich client-side state; and backend-persistence covers 68 (37.0%) requiring server-side storage for shared records, CRUD, or multi-role workflows. Browser-local storage alone does not qualify for the backend-persistence form."
+        },
+        {
+          "title": "3.5 Construction Pipeline, Quality Control, and Contamination Resistance",
+          "page": 7,
+          "left": 70.86600000000001,
+          "top": 0.2219684281794533,
+          "children": [],
+          "summary": "The authors construct MiaodaBench from June–September 2026 production requests using semantic deduplication, privacy review and desensitization, PRD synthesis, difficulty annotation and stratified sampling, runtime-compatibility filtering, and contamination controls. They report removing identifiers and excluding tasks dependent on external services or hardware that the hermetic build and automated judge cannot exercise. The final 184 tasks therefore reflect compatibility constraints and deliberate balancing, not raw production-category frequencies; the excerpt describes contamination risks as reduced through private provenance, recent collection, and paraphrasing."
+        }
+      ],
+      "summary": "MiaodaBench pairs each authentic, desensitized user request with a structured PRD that specifies application structure, rules, edge cases, acceptance steps, and out-of-scope features. Each task also has usability and aesthetics rubrics and a D1–D4 difficulty label; optional metadata identifies reference assets or backend-persistence needs. The suite contains 184 tasks across five application categories, with difficulty assigned using structural scale and logic depth. Its design aims to make functional requirements checkable rather than rewarding plausible-looking but incomplete prototypes."
+    },
+    {
+      "title": "4 Application Generation Harness",
+      "page": 7,
+      "left": 70.866,
+      "top": 0.7854066445735192,
+      "children": [
+        {
+          "title": "4.1 Bounded, Sealed Construction Rollout",
+          "page": 8,
+          "left": 70.866,
+          "top": 0.09600897979546016,
+          "children": [],
+          "summary": "Each construction attempt starts in a fresh container with the category template’s starter workspace and no carried-over task state. The model receives only template instructions, the query, the structured PRD, and any reference assets, and operates through whitelisted tools; for the primary React/Vite/Tailwind template, there are 13 tools and a limit of 150 executed calls. A rollout is unsuccessful if it truncates, fails to build, or fails readiness checks; success requires atomically sealing verified files in a manifest, not merely claiming completion."
+        },
+        {
+          "title": "4.2 Fresh Restores, Per-Category Runtimes, and Isolation Boundaries",
+          "page": 8,
+          "left": 70.866,
+          "top": 0.5067692929004977,
+          "children": [],
+          "summary": "Evaluation restores the sealed artifact into a throwaway runtime and never writes changes back to the construction slot; stateful applications also restart from the sealed SQLite snapshot. Usability and aesthetics are evaluated serially from distinct restores, sharing no process, browser session, reasoning context, screenshots, or writable filesystem state, and aesthetics still runs if usability fails. Category-specific runtimes enforce launch and platform requirements, while tool boundaries reject unsafe paths and redact secrets from outputs."
+        }
+      ],
+      "summary": "MiaodaBench converts each task into a sealed application artifact through a bounded, isolated construction rollout, then serves and evaluates it only from clean restores. Builders receive the query and structured PRD but not evaluation rubrics or reference implementations; construction is limited to whitelisted tools and a 150-step cap. Artifacts must pass installation, production-build, and runtime-readiness checks before atomic sealing, while usability and aesthetics evaluations use separate throwaway restores and category-specific runtimes."
+    },
+    {
+      "title": "5 Dual-Axis Reward Agent",
+      "page": 8,
+      "left": 70.866,
+      "top": 0.785343690981007,
+      "children": [
+        {
+          "title": "5.1 Four-Stage Interactive Verification Architecture",
+          "page": 8,
+          "left": 70.866,
+          "top": 0.8131656154604521,
+          "children": [],
+          "summary": "The evaluator proceeds from task understanding to adaptive Playwright interaction, evidence aggregation, and reward generation. It uses the query, PRD, live URL, and axis-specific rubric to plan journeys, then tests navigation, inputs, state changes, reloads, and desktop and mobile views through ordinary user controls. It aggregates screenshots, DOM and transition states, runtime errors, and persistence evidence, and issues tier verdicts or checklist scores with evidence-grounded rationales; functional credit requires completing workflows, not simply rendering controls."
+        },
+        {
+          "title": "5.2 Usability Policy: Three Levels over Real Interaction",
+          "page": 9,
+          "left": 70.86600000000001,
+          "top": 0.6433013814156243,
+          "children": [],
+          "summary": "Usability is rated unusable, basically usable, or excellent according to whether core goals and requirements work through real interaction. Broken core workflows, missing required persistence, blocked access, or other specified severe failures trigger an unusable verdict; excellent requires end-to-end completion and at most three minor non-core defects, while basically usable allows four to five such defects or occasional recovery after the main journey succeeds. At benchmark level, any build, launch, or readiness failure zeroes functional credit, and usable combines the excellent and basically usable tiers."
+        },
+        {
+          "title": "5.3 Aesthetics Policy and Dual-Axis Aggregation",
+          "page": 10,
+          "left": 70.866,
+          "top": 0.19120075069189565,
+          "children": [],
+          "summary": "The aesthetics judge inspects the home screen, primary subpages, and interaction states at fixed 1280×800 desktop and 390×844 mobile viewports, scoring nine dimensions across 47 checklist items. Thirty-six items capture visual defects and 11 capture positive visual strengths, so a defect-free but generic design has a structural mean of 36/47, or 76.60%. A positive verdict requires an evaluable application, avoidance of specified disqualifying defects, and sufficient positive visual evidence; blank or unrenderable output fails. Usability and aesthetics are scored independently."
+        },
+        {
+          "title": "5.4 Human Assessment of Automatic Evaluation",
+          "page": 10,
+          "left": 70.866,
+          "top": 0.7979403485015858,
+          "children": [],
+          "summary": "The authors audited the evaluator on all 184 applications generated by Kimi K3, with specialists blinded to model identity, source code, and build history and judging only the rubric and user-facing interface. For usability, human ratings used the worse of desktop and mobile results and merged excellent with basically usable: automatic and human labels agreed on 162/184 cases (88.04%), with 19 machine-positive cases judged unusable by humans and three disagreements in the opposite direction. This supports binary screening, not fine-grained tier agreement. The separate aesthetics audit found 182/184 labels unchanged after reviewing active checklist items, a stability measure rather than general human agreement."
+        }
+      ],
+      "summary": "MiaodaBench’s reward agent evaluates deployed, reachable applications through active interaction rather than static code or screenshot comparison. A Codex planner derives user journeys and acceptance targets; Playwright operates a real browser or simulator, and a multimodal model scores captured behavior and visuals. Usability has a hard build-and-launch gate, while aesthetics uses a separate 47-item checklist and deterministic pass policy; the benchmark reports these axes independently rather than combining them into one score."
+    },
+    {
+      "title": "6 Experiments",
+      "page": 12,
+      "left": 70.866,
+      "top": 0.3700435923933055,
+      "children": [
+        {
+          "title": "6.1 Experimental Setup",
+          "page": 12,
+          "left": 70.866,
+          "top": 0.39848555036881295,
+          "children": []
+        },
+        {
+          "title": "6.2 Main Results",
+          "page": 12,
+          "left": 70.866,
+          "top": 0.7797598261055482,
+          "children": [],
+          "summary": "Across 184 tasks, Qwen3.8-Max led excellent delivery at 60.9%, Kimi K3 led usability at 91.3%, and Qwen3.8-Flash led aesthetic mean (84.90) and pass rate (39.7%). These rankings diverge: Claude Opus 4.8 and HY4-Preview performed strongly functionally but poorly on aesthetic pass, while DeepSeek-V4-Pro was more functional and DeepSeek-V4-Flash more visually successful. Usability varied by only 3.4 percentage points across application categories, whereas aesthetic pass rates and difficulty-tier results showed much greater separation."
+        }
+      ],
+      "summary": "The study evaluates nine coding models on all 184 tasks using a shared construction scaffold, with up to four rollout attempts per model-task pair and failures retained in every metric denominator. Results show distinct leaders: Qwen3.8-Max has the highest excellent rate (60.9%), Kimi K3 the highest usable rate (91.3%), and Qwen3.8-Flash the strongest aesthetic mean and pass rate (84.90 and 39.7%). Usability varies little by application category, but model performance differs sharply across functional and visual quality measures."
+    },
+    {
+      "title": "7 Detailed Analysis",
+      "page": 13,
+      "left": 70.866,
+      "top": 0.6968677618216157,
+      "children": [
+        {
+          "title": "7.1 Difficulty Stratification and the D4 Capability Cliff",
+          "page": 13,
+          "left": 70.866,
+          "top": 0.7253097197971231,
+          "children": [],
+          "summary": "Across nine models, pooled usability remains near 91% on D1 and D2, falls to 79.0% on D3, and reaches 61.1% on D4 (22 tasks). Excellent delivery and aesthetics decline at the hard tail as well: D4 excellent rate is 24.2%, aesthetic mean 71.9, and aesthetic pass rate 10.6%, indicating that complexity harms function and polish together. The cross-model usability spread expands from 8.5 points at D1 to 45.5 at D4; Kimi K3 leads D4 usability at 86.4%, while Qwen3.8-Max leads more broadly on easier-to-medium tasks."
+        },
+        {
+          "title": "7.2 Aesthetics Concentration and Dimension Decomposition",
+          "page": 14,
+          "left": 70.866,
+          "top": 0.6020204539785482,
+          "children": []
+        },
+        {
+          "title": "7.3 Joint Difficulty × Category Matrices",
+          "page": 15,
+          "left": 70.866,
+          "top": 0.6930941096817874,
+          "children": [],
+          "summary": "The joint difficulty-by-category results show that D1–D2 usability saturation gives way to steep declines in D3–D4, especially for weaker builders. Usability is broadly similar across categories, but aesthetic passes peak on Game tasks, remain sparse for most models, and approach zero at D4. Functional and aesthetic outcomes do not reliably coincide within individual cells; for example, HY4-Preview has some Tool and Mini Program cells with 90%–100% usability but no aesthetic passes."
+        },
+        {
+          "title": "7.4 Qualitative Failure-Mode Attribution",
+          "page": 15,
+          "left": 70.866,
+          "top": 0.8388768128852938,
+          "children": [],
+          "summary": "Side-by-side audits of Claude Opus 4.8 and stronger aesthetic passers identify two recurring failure modes. First, an application may work but use generic scaffolding without a task-specific visual motif: Opus scored 1 of 11 positive visual items on both a weather quiz and a corporate learning portal. Second, attractive landing screens can conceal failed sub-pages, as in a drone-management task whose core route did not render. The authors also note that positive visual features alone do not guarantee a pass when layout or adaptation defects remain."
+        },
+        {
+          "title": "7.5 Load-Bearing Choices in Reward-Agent Design",
+          "page": 16,
+          "left": 70.866,
+          "top": 0.3414887930727292,
+          "children": [],
+          "summary": "The reward agent evaluates applications through active interaction with restored, live browser runtimes, allowing it to detect failures such as dead controls, broken routes, and forms that do not persist data. It uses PRD-derived feature checklists and separates functional and visual judgments in isolated restores, so strength on one axis cannot compensate for weakness on the other; the authors also modularize policies, prompts, and schemas to enable component ablations and alternative vision-language-model backbones."
+        }
+      ],
+      "summary": "The detailed analysis finds a steep difficulty-related decline: pooled usability falls from about 91% on D1–D2 tasks to 61.1% on D4, while aesthetic pass rate drops to 10.6%. Aesthetic mean scores compress differences because most rubric items assess defect avoidance, which models generally handle well; positive visual strengths account for 55.6% of between-model discrimination. Audits also identify generic, themeless interfaces and incomplete sub-page workflows as recurring reasons functional applications fail the aesthetic gate."
+    },
+    {
+      "title": "8 Discussion and Limitations",
+      "page": 16,
+      "left": 70.866,
+      "top": 0.4789152977229804,
+      "children": [],
+      "summary": "MiaodaBench presents its interactive reward agent as a scalable, auditable alternative to reference-code comparison and exhaustive human review, reporting 88.04% binary usability agreement and 98.91% aesthetic-label stability on an audit of 184 outputs from one builder. The authors caution that these results support screening and comparison in the studied setting, not elimination of human review: usability agreement is binary, aesthetic stability covers audited positive flags rather than recall for unflagged defects, and all evaluations use one judge backbone. Other limits include a deliberately balanced, compatibility-filtered task suite, a versioned aesthetic rubric, potential rubric gaming, and single-turn task scope."
+    },
+    {
+      "title": "9 Conclusion",
+      "page": 17,
+      "left": 70.86599999999994,
+      "top": 0.14379313211939787,
+      "children": []
+    },
+    {
+      "title": "A Task Suite, Worked Example, and Aesthetics Rubric Structure",
+      "page": 20,
+      "left": 70.866,
+      "top": 0.09600897979546016,
+      "children": [],
+      "summary": "Each MiaodaBench task includes metadata, a desensitized user query, and a seven-section PRD covering application scope, users, routes, business rules, edge cases, acceptance criteria, and exclusions; the usability agent derives core and non-core checks from these materials and the database flag. The worked example expands a 32-word prompt into a 6,288-character specification and tests six workflows, including SQLite persistence, under three usability tiers. A separate 47-item aesthetic rubric evaluates desktop and mobile states; passing requires both vote and dimension gates, including at least 4 of 11 positive visual-strength triggers and a perfection anchor."
+    },
+    {
+      "title": "B Harness Configuration and Per-Model Inference Settings",
+      "page": 21,
+      "left": 70.866,
+      "top": 0.6187589827649693,
+      "children": [],
+      "summary": "All nine evaluated models use the same OpenRouter-compatible endpoint and construction-harness budgets: up to 150 tool steps, four independent rollout attempts per case, and evaluation of the first valid sealed build. The harness uses streaming with automatic tool choice, disables parallel tool calls, and restores fresh isolated containers for usability and aesthetics judging. Model-specific identifiers, reasoning effort, temperature, and context settings are listed separately; the reported runs use xhigh reasoning, temperature 0.95, and a 1M context for every model."
+    },
+    {
+      "title": "C Human Assessment Protocol and Single-Endpoint Breakdowns",
+      "page": 22,
+      "left": 70.866,
+      "top": 0.09600897979546016,
+      "children": [],
+      "summary": "More than ten trained specialists independently assessed each of the 184 Kimi K3 applications while blind to model identity, generation traces, and source code; per-task ratings were resolved by majority vote. Against the automatic binary usability label, application-level agreement after taking the worse desktop/mobile human rating was 162/184 (88.04%); desktop-only agreement was 93.48% and mobile-only 89.13%, with the pooled endpoint rate treated as paired rather than independent observations. For aesthetics, auditors corrected flagged checklist items separately by viewport and reapplied the fixed policy; 182/184 labels remained unchanged (98.91%), including two negative-to-positive flips."
+    }
+  ]
+}

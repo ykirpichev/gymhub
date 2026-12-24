@@ -1,0 +1,354 @@
+{
+  "version": "2612.18627v1",
+  "sha256": "e8784b20f4a3d5736c423900a28cd50d22ccc584bd91257c378648b055fe78b4",
+  "writer": "gpt-6-luna",
+  "reviewer": "gpt-6-luna",
+  "tree": [
+    {
+      "page": 1,
+      "top": 0.7101098484848485,
+      "left": 70.866,
+      "title": "Introduction",
+      "children": [],
+      "summary": "The chapter motivates Lento as a way to combine the instruction-following and transfer strengths of robot-use agents with faster, practical robot control. It proposes a minimal-complete Agent-Robot Interface (ARI) and trains a CoT-free Qwen3.8-27B policy on 6,584 simulation trajectories, emphasizing semantic-spatial grounding, 3D relative motion, and closed-loop self-correction. The authors report zero-shot transfer to unseen simulations and three robot platforms, with 0.89 s network-excluded real-world latency; these are reported system results, not guarantees of general performance."
+    },
+    {
+      "page": 4,
+      "top": 0.4325555555555556,
+      "left": 70.866,
+      "title": "Agent-Robot Interfaces and Core Capabilities",
+      "children": [
+        {
+          "page": 4,
+          "top": 0.5908118686868686,
+          "left": 70.866,
+          "title": "The Inverted-U Effect and the Minimal-Complete Agent-Robot Interface",
+          "children": []
+        },
+        {
+          "page": 6,
+          "top": 0.6368623737373738,
+          "left": 70.866,
+          "title": "Isolating Three Core Capabilities at the Min ARI",
+          "children": [],
+          "summary": "With the same Min ARI and feedback context, Base Qwen achieves 3.3% overall success compared with GPT-6 Astra’s 61.3%; the authors use this comparison to identify three model-side bottlenecks. Semantic-spatial grounding selects the correct object part or placement target, 3D relative motion supplies calibrated translations and rotations for contact-rich or coordinated actions, and closed-loop self-correction checks execution receipts and observations before retrying or adjusting. The authors argue that these capabilities support transfer because they rely on Cartesian actions and feedback rather than robot-specific motor commands."
+        }
+      ]
+    },
+    {
+      "page": 7,
+      "top": 0.5392992424242424,
+      "left": 70.866,
+      "title": "Lento 1.0 Performance: Generalization and Physical Deployment",
+      "children": [
+        {
+          "page": 7,
+          "top": 0.7132550505050506,
+          "left": 70.866,
+          "title": "Simulation Benchmarks and Zero-Shot Generalization",
+          "children": [],
+          "summary": "Across ten simulation splits, Lento averages 52.44%, substantially above zero-shot Base Qwen at 7.04% and near unconstrained GPT-6 Astra at 54.40%. It scores 56.90% on four seen splits and 49.47% on six zero-shot unseen splits; its unseen results include 76.67% on LIBERO-Pro, 65.50% on VLABench, and 8.33% on RoboCasa-Unseen, where both Lento and Astra remain near the floor. The results are reported over three seeds, and the authors contrast this cross-benchmark transfer with the narrower embodiment coverage of prior open-weight RUAs."
+        },
+        {
+          "page": 8,
+          "top": 0.7534823232323232,
+          "left": 70.866,
+          "title": "Core Capability Breakdown Against GPT-6 Astra",
+          "children": [],
+          "summary": "On three diagnostic metrics, Lento improves markedly over zero-shot Base Qwen: target grounding accuracy is 60.31% versus 21.07%, relative-motion-only success is 39.35% versus 0.79%, and recovered success is 46.55% versus 10.28%. GPT-6 Astra scores 78.83%, 51.21%, and 47.31%, respectively. The grounding measure covers LIBERO and LIBERO-Pro, relative-motion-only disables grounded reaching, and recovered success counts episodes where the policy completes after an intermediate failure. The authors attribute Lento’s gains to grounding and recovery supervision, while identifying 3D spatial perception as a remaining gap."
+        },
+        {
+          "page": 10,
+          "top": 0.9105227272727273,
+          "left": 70.866,
+          "title": "General Multimodal Capability Retention",
+          "children": [],
+          "summary": "The authors test whether robot-control post-training erodes Lento’s pretrained capabilities by comparing it with Base Qwen on six general benchmarks in standard thinking mode. They report negligible degradation on RealWorldQA, ERQA, and MMMU-Pro, and continued strong results on reasoning, coding, and instruction-following tasks, including 93.96% on AIME 2026. The excerpt does not provide all individual scores in text, but the authors characterize the remaining decline as modest and associate it with shifting robot-control outputs toward CoT-free canonical Python cells."
+        },
+        {
+          "page": 11,
+          "top": 0.6276123737373738,
+          "left": 70.866,
+          "title": "Real-Time Zero-Shot Physical Deployment",
+          "children": [],
+          "summary": "The authors report zero-shot deployment of simulation-trained Lento on a Franka robot, with no real-robot demonstrations or fine-tuning, across four tabletop suites of ten episodes each. Lento achieved 82.5% average success versus 30.0% for Base Qwen and 97.5% for GPT-6 Astra; its mean steady-state action latency, excluding network upload jitter and warmup, was 0.89 s versus 11.10 s for GPT-6 Astra. The authors also show qualitative disturbance recovery and transfers to bimanual ARX X5 and YAM, but the quantitative comparison covers only the Franka suites."
+        }
+      ],
+      "summary": "Lento is evaluated across eight simulation benchmarks, six general multimodal benchmarks, and zero-shot deployments on Franka, ARX X5, and YAM robots. On Franka tabletop suites, it averages 82.5% success across 40 episodes, compared with 97.5% for GPT-6 Astra and 30.0% for Base Qwen; reported steady-state action latency is 0.89 s, excluding network upload jitter and the initial warmup action, versus 11.10 s for Astra. The authors also report transfer to open-ended physical tasks, including Sudoku and whiteboard writing, without real-robot fine-tuning."
+    },
+    {
+      "page": 14,
+      "top": 0.31244444444444447,
+      "left": 70.866,
+      "title": "Training Lento 1.0: Pure-Simulation Closed-Loop Trajectory SFT",
+      "children": [
+        {
+          "page": 14,
+          "top": 0.4111830808080808,
+          "left": 70.866,
+          "title": "Capability-Aligned Data Curation at the Min ARI",
+          "children": [],
+          "summary": "The authors curate about 6.6k simulator-verified closed-loop trajectories across four benchmark sources and structure them around grounding, 3D movement, and recovery. For grounding, Lento outputs natural-language target queries that a frozen MolmoPoint model converts to pixel locations, separating semantic selection from pixel regression; relative motion is represented with canonical primitives, and execution receipts supervise verification and recovery. The excerpt describes the data design and rationale, not a standalone evaluation of the full curation pipeline."
+        },
+        {
+          "page": 15,
+          "top": 0.4714646464646464,
+          "left": 70.866,
+          "title": "Direct CoT-Free Training Objective and Recipe",
+          "children": [],
+          "summary": "Training supervises short canonical Python cells without prose or explicit chain-of-thought, using per-cell normalized negative log-likelihood on current-cell tokens while masking system, observation, and history tokens. The authors argue that grounding, relative 3D motion, and feedback-driven recovery can be internalized in this setting for lower-latency control, while acknowledging that explicit reasoning may help open-ended long-horizon planning. They freeze the vision encoder and train LoRA modules on language-model attention projections with AdamW and a linear-warmup cosine schedule."
+        },
+        {
+          "page": 15,
+          "top": 0.7888825757575757,
+          "left": 70.866,
+          "title": "Controlled Training Ablations",
+          "children": [],
+          "summary": "Three-seed ablations use matched LIBERO-only SFT data to isolate grounding, interface complexity, and closed-loop supervision. Semantic queries routed through MolmoPoint raise average success from 29.46% with direct pixel prediction to 51.00%; canonical minimal-complete actions raise compact-model SFT from 24.45% under unconstrained coding to 51.00%. Closed-loop trajectory SFT reaches 51.00%, compared with 14.08% for compiled open-loop cells, while single-turn inference also sharply reduces GPT-6 Astra’s average. The authors note that LIBERO-only variants remain weak on VLABench, unlike the full multi-source model."
+        }
+      ],
+      "summary": "Lento is trained purely in simulation on roughly 6.6k simulator-verified closed-loop trajectories, using semantic target queries, canonical relative-motion primitives, and examples that include verification and recovery from failed actions. Its CoT-free objective applies normalized token-level negative log-likelihood to the current Python cell, while masking context tokens; training freezes the vision encoder and updates language-model attention projections through LoRA. Controlled ablations indicate that these choices improve results under limited LIBERO-only SFT data, though cross-simulator performance remains lower than with the full multi-source corpus."
+    },
+    {
+      "page": 16,
+      "top": 0.8718775252525253,
+      "left": 70.866,
+      "title": "Serving Lento 1.0: Real-Time Closed-Loop Execution with RUAInfer",
+      "children": [
+        {
+          "page": 17,
+          "top": 0.7188560606060607,
+          "left": 70.866,
+          "title": "Cloud Acceleration",
+          "children": [
+            {
+              "page": 17,
+              "top": 0.8243775252525253,
+              "left": 70.866,
+              "title": "Observer Co-Execution and Mid-Motion Stops",
+              "children": []
+            },
+            {
+              "page": 18,
+              "top": 0.7735871212121213,
+              "left": 70.866,
+              "title": "Prefix Context Management",
+              "children": []
+            },
+            {
+              "page": 19,
+              "top": 0.37562247474747473,
+              "left": 70.866,
+              "title": "Multi-Model Co-Acceleration",
+              "children": [],
+              "summary": "RUAInfer co-accelerates the VLM policy, Observer, and perception tools by sharing camera frames in a common buffer, co-residing the Observer on the Policy’s VLM weights, and pooling lightweight perception models in one runtime. It preserves vision-encoder precision while using low-bit language decoding, early termination, and speculative decoding over structured outputs and bounded context. In reported simulation tests, median inter-action latency was 0.93 s on 8×H100 and 0.57 s on 1×B300; on the B300, the authors report 10.3× lower latency than vanilla vLLM and 5.7× lower than PEAR-27B."
+            }
+          ],
+          "summary": "RUAInfer accelerates cloud execution by running a weight-sharing observer during motion, managing policy context with a cached prefix and replaceable current-image/state tail, and co-locating perception tools with the policy. On LIBERO-Dynamic’s 40 tasks with objects drifting at 0.03 m/s, the authors report 49.2% overall success with the observer versus 44.2% without it; physical Franka tests under human disturbance both achieve 8/10 success, while observer use reduces mean episode time from 88.3 to 78.9 s. The system also reports up to 70% KV-cache hits and sub-second simulated inter-action latency on specified hardware."
+        },
+        {
+          "page": 19,
+          "top": 0.8472436868686869,
+          "left": 70.866,
+          "title": "Cloud-Edge Acceleration",
+          "children": [],
+          "summary": "To reduce delays between physical robot actions, RUAInfer streams an early camera preview while the arm is settling, then pre-encodes visual features and warms perception tools in the background. After the arm stops, the edge sends only the final pose, allowing cloud localization and policy planning to proceed without waiting for image encoding. On physical Franka hardware, the reported observation-to-policy wait fell from 1,380 ms with synchronous post-stop upload to 97 ms with overlap, a 14.2× speedup."
+        }
+      ]
+    },
+    {
+      "page": 20,
+      "top": 0.6562121212121212,
+      "left": 70.866,
+      "title": "Limitations and Future Outlook",
+      "children": [],
+      "summary": "The authors identify limits in Lento’s kinematic, parallel-jaw interface: dexterous hands, dynamic catching, deformable-object shaping, and force-sensitive assembly may require hybrid impedance or tactile-conditioned controls. They also report residual gaps in 3D relative motion and fine contact alignment, proposing lightweight outcome-driven online RL as a next step. Current inference runs on cloud GPUs; the authors suggest on-robot inference and priority scheduling for bandwidth-constrained settings or high-frequency reactive controllers, while noting that their current overlap approach assumes wired or stable wireless links."
+    },
+    {
+      "page": 21,
+      "top": 0.3804141414141414,
+      "left": 70.866,
+      "title": "Related Work",
+      "children": [],
+      "summary": "The related-work discussion positions RUAInfer as addressing latency at both cloud serving and robot-cloud transport layers. In the cloud, it co-accelerates the VLM policy, a weight-sharing Observer for in-motion disturbance monitoring, and pooled perception tools using shared observations and managed context. Across the link, it overlaps observation transport and perception pre-warming with terminal arm settling. The excerpt presents this as a joint response to serial model-serving overhead and post-stop upload delays."
+    },
+    {
+      "page": 29,
+      "top": 0.10733080808080804,
+      "left": 70.866,
+      "title": "Lento 1.0 Model and System Card",
+      "children": [],
+      "summary": "The excerpt introduces the Lento 1.0 Model and System Card as a consolidated release reference. It says the card covers the agent-robot interface, model architecture, simulation post-training, serving runtime, benchmarks, and intended operational scope, but provides no specifications or results in the excerpt itself."
+    },
+    {
+      "page": 29,
+      "top": 0.20219949494949502,
+      "left": 70.866,
+      "title": "Curated Closed-Loop Dataset and Offline Compiled Cells Baseline",
+      "children": [
+        {
+          "page": 29,
+          "top": 0.8007083333333334,
+          "left": 70.866,
+          "title": "Construction of the Offline Compiled Cells Baseline",
+          "children": [],
+          "summary": "The Offline Compiled Cells baseline starts from 6,500 official LIBERO-130 HDF5 demonstrations and converts state-action logs into the same primitive vocabulary and Python-cell format as the curated data. Geometric segmentation identifies gripper transitions, contact phases, and velocity or curvature breakpoints before fitting primitives. Independent live replay from a single initial simulator restore, with no mid-episode restores or privileged overrides, retained 5,168 episodes that passed native task-success checks without syntax, argument, or runtime errors; 5,139 were exported after enrichment and splitting."
+        }
+      ]
+    },
+    {
+      "page": 32,
+      "top": 0.6503106060606061,
+      "left": 70.866,
+      "title": "Min ARI (I) Specification, Context Format, and Prompts",
+      "children": [
+        {
+          "page": 32,
+          "top": 0.7490492424242425,
+          "left": 70.866,
+          "title": "Primitive Signatures and Two-Phase Cell Execution",
+          "children": [],
+          "summary": "The primitive API uses world-meter coordinates, specified quaternion or rotation-vector conventions, and a unified gripper command convention: −1 opens, +1 closes, and 0 or hold preserves preload. Each turn submits one syntax- and size-validated Python cell; a persistent worker runs it synchronously and returns structured receipts, while logs are not policy feedback. Cells are limited to 32 primitive calls and 600 seconds, and episodes to 60 cells unless environment limits differ; ordinary control failures are returned as data to support recovery."
+        },
+        {
+          "page": 33,
+          "top": 0.5065037878787879,
+          "left": 70.866,
+          "title": "Semantic-Spatial Grounding via MolmoPoint and Calibrated RGB-D Deprojection",
+          "children": [],
+          "summary": "When semantic query grounding is enabled, direct absolute world-coordinate targets are rejected. Frozen MolmoPoint predicts a pixel on the current RGB observation; the runtime checks observation freshness, pixel bounds, and positive finite depth, then uses camera intrinsics and calibrated camera-to-world extrinsics to deproject the pixel into a surface point and add the requested offset. Missing targets or invalid pixels or depth cause localization_failed without motion. The unconstrained GPT-6 Astra baseline supplies pixels directly but uses the same depth lookup and deprojection."
+        },
+        {
+          "page": 33,
+          "top": 0.8555101010101009,
+          "left": 70.866,
+          "title": "Structured Execution Receipts, Compact Semantic Map, and Prefix Context Management",
+          "children": []
+        },
+        {
+          "page": 34,
+          "top": 0.6087133838383838,
+          "left": 70.866,
+          "title": "System and Environment Prompt Specifications",
+          "children": [],
+          "summary": "The unified prompt specifies one Python cell per decision, synchronous primitive calls, receipt-based feedback, and inspection of status, pose, contact information, and images after actions. It supplies complete prior cell and receipt history but only the latest images and semantic-map snapshot; map relations are explicitly estimates, and ordinary failures are recovery feedback rather than grounds to stop. Environment sections provide hardware and camera conventions, while task instructions, the generated API schema, and execution budgets complete the prompt without injecting privileged simulator state or solution recipes."
+        }
+      ],
+      "summary": "Min ARI (ℐ★) defines a synchronous Python-cell interface for robot control, with core and embodiment-specific primitives, structured execution receipts, and persistent task-local variables. Cells allow at most 32 primitive calls and 600 seconds of execution, with up to 60 cells per episode; failures normally return receipts rather than exceptions. Context combines chronological cell-and-receipt history with a current state, estimated semantic map, and current images, while prompts specify control conventions, budgets, and recovery expectations."
+    },
+    {
+      "page": 35,
+      "top": 0.5580037878787879,
+      "left": 70.866,
+      "title": "Training Hyperparameters, Optimization Recipe, and Distributed Infrastructure",
+      "children": [],
+      "summary": "Lento adapts Qwen3.8-27B with LoRA on language-model attention projections while freezing the vision tower and other listed components; explicit chain-of-thought is disabled, and loss is applied only to current Python-cell tokens. Training uses about 6,600 trajectories for five epochs, a 262,144-token context limit without truncation, AdamW, and a peak learning rate of 2×10⁻⁵ with warmup and cosine decay. The authors describe length-bucketed training and multi-node FSDP2 infrastructure; held-out validation selects checkpoints, and evaluation uses three independent seeds."
+    },
+    {
+      "page": 36,
+      "top": 0.5241792929292929,
+      "left": 70.866,
+      "title": "Evaluation Benchmarks, Diagnostic Metrics, and Per-Suite Protocols",
+      "children": [
+        {
+          "page": 36,
+          "top": 0.556895202020202,
+          "left": 70.866,
+          "title": "Simulation Benchmark Specifications and Protocols",
+          "children": [],
+          "summary": "The protocol evaluates held-out episode seeds on seen benchmarks and zero-shot generalization on suites with no training episodes, including perturbed tasks, unseen layouts and media, and novel simulators or embodiments. Simulation results use three random seeds under BF16 serving; metrics vary by task, and physical deployments additionally report action latency and episode time. LIBERO-Pro uses an eight-cell Position+Task evaluation, RoboCasa includes 18 Atomic-Seen, 16 Composite-Seen, and 16 Composite-Unseen tasks, and RoboLab evaluates 120 unseen tasks. RoboColiseum scores four tracks equally on a 0–100 scale."
+        },
+        {
+          "page": 39,
+          "top": 0.6795896464646465,
+          "left": 70.866,
+          "title": "Capability-Level Diagnostic Metrics and General VLM Evaluation",
+          "children": [],
+          "summary": "The appendix defines three diagnostic metrics with distinct scopes. Target Grounding Accuracy is scored only on uniquely identified, replay-aligned LIBERO/LIBERO-Pro lift attempts: success requires both target and end effector to rise at least 3 cm, while the target shifts no more than 2 cm in gripper-local coordinates; unscorable phases, including combined close-and-lift actions, are excluded. Relative-Motion-Only Success disables robo.move_pose and averages native benchmark scores across eight simulators. Recovered Success Rate is (S−F)/N across seven discrete-success benchmarks, measuring the unconditional fraction of episodes completed through recovery, not recovery conditional on failure."
+        }
+      ],
+      "summary": "The evaluation spans ten splits across eight simulation benchmarks, separating four held-out seen-source test splits from six zero-shot unseen suites. Turn-based simulations pause physics during inference and are evaluated over three random seeds; manipulation uses success rate, RoboPainter uses canvas Mean IoU, and RoboColiseum uses a composite 0–100 score. The excerpt also defines target-grounding accuracy as successful lift attempts over scorable attempts, with a lift requiring both object and end-effector rises of at least 3 cm and object stability within 2 cm in the gripper frame. This end-to-end metric jointly reflects grounding, grasp alignment, and control, not pixel-pointing accuracy alone."
+    },
+    {
+      "page": 41,
+      "top": 0.7063106060606061,
+      "left": 70.866,
+      "title": "RUAInfer: Cloud Acceleration and Cloud-Edge Acceleration Details",
+      "children": [
+        {
+          "page": 41,
+          "top": 0.8174709595959596,
+          "left": 70.866,
+          "title": "Cloud Acceleration",
+          "children": [
+            {
+              "page": 41,
+              "top": 0.8441553030303031,
+              "left": 70.866,
+              "title": "RUAInfer Control/Data Plane and Declarative Stack Orchestration",
+              "children": [],
+              "summary": "RUAInfer replaces ad-hoc per-model launches with a shared orchestration layer for inference backends. Its shared observation buffer deduplicates uploaded frames and serves zero-copy references; session control drops stale requests, cancels superseded work, and coordinates KV-cache eviction. Clients use a unified gateway and role manifest, allowing roles such as the Observer to share an engine. Declarative profiles validate role completeness, GPU-memory budgets, and hardware-specific precision constraints, with a supervisor handling health probes and process lifecycle; centralized telemetry is intended to support cross-model priority scheduling."
+            },
+            {
+              "page": 42,
+              "top": 0.571885101010101,
+              "left": 70.866,
+              "title": "Observer Co-Execution and Mid-Motion Stops",
+              "children": [],
+              "summary": "The Observer reuses the policy VLM and resident prompt KV blocks, while pixel-difference gating skips more than 95% of static frames. To limit false alarms, it skips warmup and selected benign motions, checks during generation and action execution, and requires two consecutive positive confirmations before interrupting on silent visual faults. A confirmed fault simultaneously terminates the Python action worker and stops the controller, returning an interrupted receipt for replanning. In the reported ten-episode physical disturbance protocol, enabling this design reduced mean episode time from 88.26 to 78.91 seconds and median edge-to-action latency from 2.026 to 1.742 seconds; these are results for that setup, not a general guarantee."
+            },
+            {
+              "page": 43,
+              "top": 0.5383371212121212,
+              "left": 70.866,
+              "title": "Prefix Context Management",
+              "children": [],
+              "summary": "Prefix context management represents scene objects and relations in a compact semantic map, then evicts transient visual-tail KV blocks and compacts older episode cells behind a monotonic watermark. The authors report KV-cache hit rates of 67.59% on LIBERO and 79.03% on RoboTwin while bounding per-turn prompt length. In an 8×H100 LIBERO-10 comparison with the Observer enabled, it reduced mean prefill time from 0.521 to 0.277 seconds and mean end-to-end turn latency from 1.705 to 1.444 seconds; episode time fell from 81.97 to 77.97 seconds. Separately, Observer checks use a history-free contrast between reference and current views with compact motion signals."
+            },
+            {
+              "page": 44,
+              "top": 0.3915694444444444,
+              "left": 70.866,
+              "title": "Multi-Model Co-Acceleration",
+              "children": [],
+              "summary": "RUAInfer serves the VLM policy, a co-hosted Observer, MolmoPoint, and semantic-map perception through shared-memory-backed RPC and HTTP endpoints. On one B300, the reported optimized configuration combines mixed-precision decoding, pooled perception, and CUDA MPS co-location: policy median tool-call latency is 117.3 ms at 1,082 tokens/s, dual-camera segmentation takes 14.9 ms, and MolmoPoint queries take 60.5 ms. MPS reduced the three-model LIBERO-Pro turn median from 701.3 to 451.1 ms. Results vary by hardware and configuration; the excerpt also reports separate A800 and H100 measurements rather than establishing a universal speedup."
+            }
+          ]
+        },
+        {
+          "page": 46,
+          "top": 0.0841085858585859,
+          "left": 70.866,
+          "title": "Cloud-Edge Acceleration",
+          "children": [],
+          "summary": "The cloud-edge setup uses authenticated virtual tunnels and pooled connections between cloud and edge pods, while dedicated macvlan interfaces isolate fixed-IP 1 kHz arm controllers from cloud traffic. Local services expose ROS and camera operations, latest-frame snapshots, and an out-of-band motion-abort counter. The Franka workstation sends an external camera view as JPEG, wrist imagery as lossless PNG, and compressed 512×512 depth grids with cached ray tables; reported per-step payload falls about threefold, from 1.46 MB to 0.41–0.50 MB. After the arm stops, syncing only its compact final pose reportedly cuts observation-to-policy wait from 1,380 ms to 97 ms."
+        }
+      ],
+      "summary": "RUAInfer coordinates cloud inference roles through shared observations, session-scoped cancellation and cache eviction, and role-based serving; the Observer can reuse the policy model while monitoring motion. Its bounded pairwise visual context supports checks overlapping robot motion, and prefix management reduces serving overhead. In a ten-episode physical disturbance protocol, the Observer configuration reduced mean episode time from 88.26 to 78.91 seconds and median edge-to-action latency from 2.026 to 1.742 seconds. Cloud-edge transport also reduced per-step payload from 1.46 MB to 0.41–0.50 MB and reported observation-to-policy wait falling from 1,380 to 97 ms after arm stoppage; these results are specific to the described system and setup."
+    },
+    {
+      "page": 46,
+      "top": 0.3395416666666667,
+      "left": 70.866,
+      "title": "Physical Robot Hardware Setup and Real-World Evaluation",
+      "children": [
+        {
+          "page": 46,
+          "top": 0.48209974747474743,
+          "left": 70.866,
+          "title": "Physical Robot Platforms and Safety Controller",
+          "children": [],
+          "summary": "The evaluated workstations comprise a 7-DoF single-arm Franka and bimanual ARX X5 and YAM ABC Box systems, each with external or overhead and wrist RGB-D cameras; they communicate with cloud serving through SSH-authenticated tunnels and execute primitives locally. On the reference Franka Research 3, an Orbbec Femto external camera provides 1280 × 720 RGB and a wrist-mounted RealSense D435 provides 640 × 480 RGB with aligned metric depth; model images are resized to 512 × 512. Franky Cartesian trajectories use the Robotiq gripper’s finger-pad center as the grasp TCP, with an 85 mm maximum opening. Reachability is checked against joint limits, and completion requires a finished trajectory, idle controller, and all joint velocities ≤0.01 rad/s; pose error is logged separately."
+        },
+        {
+          "page": 47,
+          "top": 0.45058712121212124,
+          "left": 70.866,
+          "title": "Real-World Evaluation Protocol and Failure Auditing",
+          "children": [],
+          "summary": "Base Qwen, Lento, and proprietary GPT-6 Astra are compared on the Franka under matched physical initializations and camera placements, with 10 episodes for each of four suites: multi-object target selection, colored-light perturbations, tablecloth changes, and relational instruction following. Additional demonstrations include mid-episode human disturbance recovery, bimanual tasks on ARX X5 and YAM, and Franka tasks such as drawing, equation solving, Sudoku, letter-block spelling, and gesture-conditioned object selection; these are described as evaluations, not quantified results here. Steady-state action latency excludes the first warmup action; model timing excludes image-upload jitter as specified, whereas episode duration includes planning, perception, and robot motion. Failures are categorized as timeout, grounding or depth error, grasp failure, placement or collision error, and premature termination."
+        }
+      ]
+    }
+  ]
+}

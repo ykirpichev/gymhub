@@ -1,0 +1,129 @@
+{
+  "version": "2612.15490v1",
+  "sha256": "6ea064f90ee2aa3c2f043cc3d7b08af8ae5da588763893849c32177acabf44b7",
+  "writer": "gpt-6-luna",
+  "reviewer": "gpt-6-luna",
+  "tree": [
+    {
+      "page": 2,
+      "top": 0.23956691919191914,
+      "left": 58.5,
+      "title": "Introduction",
+      "children": [],
+      "summary": "The introduction frames proactive video monitoring as a joint latency and accuracy problem: an assistant must continuously observe, notify promptly for each requested event, and avoid unsupported or duplicate alerts. StreamJIT addresses this with parallel candidate-answer preparation and temporal, request-level notification control; the proposed JIT-Respond benchmark measures complete fulfillment, including excess alerts. The authors report 38.96% request fulfillment rate (RFR), 18.18 percentage points above their strongest model baseline, and a 0.509 s mean delivery latency with 42.67% real-time RFR on a fixed subset."
+    },
+    {
+      "page": 2,
+      "top": 0.8042638888888889,
+      "left": 317.25,
+      "title": "Related Work",
+      "children": [
+        {
+          "page": 2,
+          "top": 0.8292020202020203,
+          "left": 317.25,
+          "title": "Proactive Streaming Video Models",
+          "children": []
+        },
+        {
+          "page": 3,
+          "top": 0.2673068181818182,
+          "left": 58.5,
+          "title": "Decoupled Perception and Response",
+          "children": []
+        },
+        {
+          "page": 3,
+          "top": 0.51025,
+          "left": 58.5,
+          "title": "Evaluation of Proactive Video Interaction",
+          "children": []
+        }
+      ]
+    },
+    {
+      "page": 3,
+      "top": 0.8160871212121212,
+      "left": 58.5,
+      "title": "Method",
+      "children": [
+        {
+          "page": 3,
+          "top": 0.16097348484848484,
+          "left": 317.25,
+          "title": "Low-Latency Duplex Architecture",
+          "children": []
+        },
+        {
+          "page": 4,
+          "top": 0.5640845959595959,
+          "left": 58.5,
+          "title": "Temporal Proactive Notification Module",
+          "children": []
+        },
+        {
+          "page": 5,
+          "top": 0.09090909090909091,
+          "left": 317.25,
+          "title": "Training Procedure",
+          "children": [],
+          "summary": "StreamJIT is trained in two stages while keeping the vision-language backbone frozen. Stage 1 updates the temporal network and state and event heads using a weighted joint objective; event supervision uses a request-level sequence loss or weighted binary cross-entropy depending on annotation completeness. Stage 2 freezes the base notification head and trains only a causal temporal residual branch against corrected notification probabilities."
+        }
+      ],
+      "summary": "StreamJIT uses a frozen vision-language backbone with parallel perception and reasoning streams: perception predicts notification probabilities from request-conditioned history, while reasoning prepares candidate answers on each visual update using a bounded visual KV cache. A controller delivers a candidate only when its score passes a threshold, it is ready, and request-mode rules permit it. The temporal notification module models WAIT, TRACK, and READY states with causal convolutions and a bounded residual correction; sequence training aggregates valid alert paths, with a 2 s post-onset matching window. Two training stages learn the base notification head and then the residual branch; incomplete event lists instead use weighted binary cross-entropy."
+    },
+    {
+      "page": 5,
+      "top": 0.46816035353535357,
+      "left": 317.25,
+      "title": "JIT-Respond Dataset",
+      "children": []
+    },
+    {
+      "page": 7,
+      "top": 0.28225000000000006,
+      "left": 58.5,
+      "title": "Experiments",
+      "children": [
+        {
+          "page": 7,
+          "top": 0.3793358585858586,
+          "left": 58.5,
+          "title": "Experimental Setup",
+          "children": []
+        },
+        {
+          "page": 7,
+          "top": 0.8185732323232322,
+          "left": 58.5,
+          "title": "Main Results",
+          "children": [],
+          "summary": "On JIT-Respond, StreamJIT achieves 38.96% overall RFR, 18.18 percentage points above the strongest model baseline and 11.69 points above an always-silent policy. It leads the compared methods on single-occurrence and recurring-event RFR (33.33% and 17.65%) and stays silent on 66.67% of no-event requests, though recurring-event control remains a weakness. The authors also report leading proactive-response scores on OVO-Timing, PaSBench, and SPOT-Bench, and second-place accuracy on OVO-Bench (64.32%) and StreamingBench (80.75%); RFR measures timing and alert counts, not textual correctness."
+        },
+        {
+          "page": 7,
+          "top": 0.740530303030303,
+          "left": 317.25,
+          "title": "Latency and Efficiency Analysis",
+          "children": []
+        },
+        {
+          "page": 8,
+          "top": 0.5837979797979798,
+          "left": 317.25,
+          "title": "Ablation Studies",
+          "children": [],
+          "summary": "Ablations on the 77-request evaluation set show that removing the notification head raises recall to 68.42% but lowers precision to 8.81% and RFR to 22.08%, alongside substantially more alerts. Replacing sequence supervision with weighted binary cross-entropy lowers RFR from 38.96% to 27.27%; the authors report fewer missed events and extra notifications with sequence supervision on a 29-request held-out subset. Removing state supervision reduces recall, while removing the timing window or count constraint reduces precision, supporting the authors’ claim that event supervision and control of timing and alert counts jointly matter."
+        }
+      ]
+    },
+    {
+      "page": 9,
+      "top": 0.36011868686868687,
+      "left": 58.5,
+      "title": "Conclusion",
+      "children": [],
+      "summary": "The authors present StreamJIT as combining duplex inference with temporal notification for advance answer preparation and selective delivery, and introduce JIT-Respond to evaluate fulfillment of complete monitoring requests. They report improved proactive-response results and faster answer delivery, but identify notification control across successive events as an unresolved challenge; RFR also does not measure textual correctness. They caution that the evaluation set is limited and call for validation on larger datasets, better long-context event tracking, and evaluation of content quality."
+    }
+  ]
+}

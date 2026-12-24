@@ -1,0 +1,266 @@
+{
+  "version": "2612.18226v1",
+  "sha256": "f94bf03295dab45dc01b625bdfd96df920d094c4ff903597119e6f6df697be31",
+  "writer": "gpt-6-luna",
+  "reviewer": "gpt-6-luna",
+  "tree": [
+    {
+      "page": 1,
+      "top": 0.7439095368753638,
+      "left": 70.866,
+      "title": "Introduction",
+      "children": []
+    },
+    {
+      "page": 2,
+      "top": 0.16027865873213842,
+      "left": 306.142,
+      "title": "Related Work",
+      "children": [
+        {
+          "page": 2,
+          "top": 0.18329710532254812,
+          "left": 306.142,
+          "title": "World Modeling for LLM Agents",
+          "children": [],
+          "summary": "The excerpt surveys LLM world models used for lookahead planning, action verification, experience synthesis, and updating world knowledge. Most methods predict real next observations, while others use abstract textual states, state differences, relevant information, or executable code. Some approaches apply task-guided preferences or rewards, but the authors characterize their prediction targets as predefined. CoWISE is presented as starting from diverse descriptions of real transitions and using task performance to select both the information expressed and its form."
+        },
+        {
+          "page": 2,
+          "top": 0.6204159688320326,
+          "left": 306.142,
+          "title": "Agent–World Model Joint Training",
+          "children": [],
+          "summary": "Existing agent–world-model joint training either maintains separate models or uses one shared backbone, which can let the agent internalize action-outcome prediction. The excerpt says that these approaches still supervise world models using real next states rather than the agent’s task outcome. CoWISE instead rewards predictions according to that outcome, with the stated aim of giving the agent and world model a shared sense of which information matters for the task."
+        }
+      ]
+    },
+    {
+      "page": 2,
+      "top": 0.8601266198672035,
+      "left": 306.142,
+      "title": "Preliminaries",
+      "children": [],
+      "summary": "The setup models an LLM agent as generating actions from the task and recent interaction history, receiving new observations, and earning a binary episode-success reward; GRPO normalizes rewards across sampled trajectories to train the policy. A world model predicts the outcome of an action, conventionally by generating the next observation or executable code fitted to the observed transition. CoWISE retains this predictive role but does not prescribe the prediction’s content or form: text or code predictions are shaped by the agent’s task outcome."
+    },
+    {
+      "page": 3,
+      "top": 0.8622706054235114,
+      "left": 70.866,
+      "title": "CoWISE",
+      "children": [
+        {
+          "page": 3,
+          "top": 0.32160971148249773,
+          "left": 306.142,
+          "title": "Rollout Procedure",
+          "children": [],
+          "summary": "At each step, the agent proposes a candidate action and the world model predicts its outcome, after which the agent either keeps or revises the action. Predictions may be full next states, changes, structured facts, task-relevant summaries, or other text forms; alternatively, a Python program can use a persistent JSON belief to compute a textual outcome prediction. The agent may revise up to K times, and only the final action is executed. HotpotQA answer actions bypass prediction and review; the workspace for the selected prediction carries forward."
+        },
+        {
+          "page": 4,
+          "top": 0.5563173336184062,
+          "left": 70.866,
+          "title": "Cold-Start Initialization",
+          "children": [],
+          "summary": "Cold-start initialization fine-tunes the shared backbone so it can imitate expert actions, review candidate actions, and predict transitions in multiple forms before reinforcement learning. World-model examples are derived from expert-trajectory transitions: a rewriting LLM produces five text formats and code examples for building, revising, or reusing a program, with code retained only if it runs and yields a supported prediction. The training set balances code examples, text predictions with a nonempty workspace, and text predictions from an empty workspace; agent and world-model responses are trained together by negative log-likelihood."
+        },
+        {
+          "page": 4,
+          "top": 0.6030502797277554,
+          "left": 306.142,
+          "title": "Joint Reinforcement Learning",
+          "children": []
+        }
+      ],
+      "summary": "CoWISE uses one LLM backbone for both agent and world-model roles, selected through role prompts. At each step the agent proposes an action, the world model predicts its outcome in text or through a persistent Python-program and JSON-belief workspace, and the agent keeps or revises the action; only the final action is executed, with at most K revisions. Cold-start training teaches acting, reviewing, and diverse transition prediction from expert-derived data. Joint reinforcement learning then credits both roles using task outcomes, while penalties discourage invalid outputs, rejected actions, unchanged revisions, and revisions."
+    },
+    {
+      "page": 5,
+      "top": 0.3444487997244295,
+      "left": 306.142,
+      "title": "Experiments",
+      "children": [
+        {
+          "page": 5,
+          "top": 0.3712504008837259,
+          "left": 306.142,
+          "title": "Experimental Settings",
+          "children": []
+        },
+        {
+          "page": 6,
+          "top": 0.6202271080544964,
+          "left": 70.866,
+          "title": "Main Results",
+          "children": []
+        },
+        {
+          "page": 6,
+          "top": 0.8608701849410256,
+          "left": 306.142,
+          "title": "What the Agent Learns",
+          "children": []
+        },
+        {
+          "page": 7,
+          "top": 0.7520210478803645,
+          "left": 306.142,
+          "title": "What the World Model Learns",
+          "children": [],
+          "summary": "The authors classify predictions in successful trajectories and report that joint reinforcement learning shifts the world model away from the diverse cold-start mixture: code predictions nearly disappear in most settings, which they attribute partly to program failures and their penalties. Prediction forms vary by environment—ScienceWorld favors next-state and state-change descriptions, WebShop favors structured facts and task-relevant summaries, and HotpotQA favors the full next state—while ALFWorld retains a more balanced mix. Similar preferences across the two backbones support, but do not prove, the authors' claim that task outcomes select useful forms."
+        },
+        {
+          "page": 8,
+          "top": 0.8020109515494898,
+          "left": 70.866,
+          "title": "Ablation Study",
+          "children": []
+        }
+      ],
+      "summary": "The experiments compare CoWISE with prompting, reinforcement-learning, and world-model baselines on ALFWorld, ScienceWorld, WebShop, and HotpotQA, using Qwen2.5-7B-Instruct and Qwen3.5-9B trainable backbones as well as API-called models. The reported table shows CoWISE has the highest average among listed methods for each backbone: 73.78% and 78.55%, respectively. These results cover four text-based benchmarks; the excerpt does not establish performance in other settings."
+    },
+    {
+      "page": 8,
+      "top": 0.6389302640487474,
+      "left": 306.142,
+      "title": "Conclusion",
+      "children": []
+    },
+    {
+      "page": 13,
+      "top": 0.11423107531862828,
+      "left": 70.866,
+      "title": "Workspace Scaffold",
+      "children": []
+    },
+    {
+      "page": 13,
+      "top": 0.5615377305823801,
+      "left": 70.866,
+      "title": "Cold-Start SFT Data",
+      "children": [
+        {
+          "page": 13,
+          "top": 0.6529843566261626,
+          "left": 70.866,
+          "title": "Expert Trajectories",
+          "children": [],
+          "summary": "For ALFWorld, ScienceWorld, and WebShop, the authors use ETO’s released expert trajectories from the training split. For HotpotQA, they generate trajectories by having GPT-6 Luna answer training questions through search, rather than relying on its own knowledge. They retain only trajectories whose final answer exactly matches the gold answer and that perform at least one search, thereby including examples of search behavior."
+        },
+        {
+          "page": 13,
+          "top": 0.8655109337324354,
+          "left": 70.866,
+          "title": "Agent Data",
+          "children": [],
+          "summary": "Agent examples are sampled independently by category from expert-trajectory steps; preceding expert actions are replayed to recover the state, and the prompt includes the expert reasoning and action history. Imitation targets the expert’s reasoning and action. Keep-or-revise labels compare continued candidate and expert branches using the same sampling seeds and final task scores, except invalid or environment-rejected candidates are immediately marked REVISE and expert-identical candidates KEEP; prompts omit expert actions, returns, and label reasons."
+        },
+        {
+          "page": 13,
+          "top": 0.6365392153369205,
+          "left": 306.142,
+          "title": "World-Model Data",
+          "children": [],
+          "summary": "For each transition, a rewriting LLM produces five textual next-state forms and constructs code examples in three types, including a pre-step workspace and post-step program. Examples unable to predict from pre-action information are marked text-only and used only for belief updates. Code is sandbox-tested and filtered for errors, timeouts, empty predictions, contradictions with the real next state, or use of information revealed only afterward. The authors sample 3,000 examples from each of three groups: code predictions, text predictions paired with non-empty workspaces, and text predictions from the initial empty workspace."
+        },
+        {
+          "page": 14,
+          "top": 0.6952345318271983,
+          "left": 70.866,
+          "title": "Data Examples",
+          "children": [],
+          "summary": "The section identifies Figures 10–16 as examples of the data categories, using WebShop examples for Qwen3.5-9B. The excerpt does not provide the examples’ contents or describe their individual categories."
+        }
+      ]
+    },
+    {
+      "page": 14,
+      "top": 0.7650809488175415,
+      "left": 70.866,
+      "title": "Implementation Details",
+      "children": []
+    },
+    {
+      "page": 15,
+      "top": 0.21083158132297564,
+      "left": 70.866,
+      "title": "Benchmark Details",
+      "children": []
+    },
+    {
+      "page": 15,
+      "top": 0.292740144199361,
+      "left": 70.866,
+      "title": "Training and Inference Cost",
+      "children": [
+        {
+          "page": 15,
+          "top": 0.326123365285251,
+          "left": 70.866,
+          "title": "Training Cost",
+          "children": [],
+          "summary": "In experiments on ALFWorld and WebShop, both GRPO and CoWISE ran for 150 optimization steps on four GPUs, with 16 tasks and eight rollouts per task per step. Including cold-start SFT, CoWISE took 1.04× GRPO’s training time on ALFWorld and 1.36× on WebShop, while success rates increased from 72.63% to 93.07% and from 73.44% to 88.28%, respectively. The SFT stage took under an hour and less than 4% of total cost; the authors report that CoWISE reached GRPO’s best WebShop validation rate in 4.4 hours, compared with GRPO’s 12.9 hours."
+        },
+        {
+          "page": 15,
+          "top": 0.08417489220682035,
+          "left": 306.142,
+          "title": "Inference Cost",
+          "children": [],
+          "summary": "With Qwen2.5-7B-Instruct, the Agent-only CoWISE setting used a similar or smaller number of model calls than GRPO and generated substantially fewer tokens on ALFWorld, ScienceWorld, and WebShop. The authors attribute this to better decisions requiring fewer steps and more concise reasoning. Enabling world-model predictions adds a prediction call and a keep-or-revise call per reviewed step, but token counts remain below GRPO on ALFWorld and comparable on WebShop. R3 brings further performance gains at modest extra cost; it stays close to R1 because the agent chooses KEEP after one check on over 73% of steps."
+        }
+      ],
+      "summary": "Across 150 optimization steps on four GPUs, CoWISE’s full training cost, including cold-start SFT, was 1.04× GRPO on ALFWorld and 1.36× on WebShop, while reported success rose from 72.63% to 93.07% and from 73.44% to 88.28%, respectively. The authors attribute overhead mainly to world-model prediction log-probabilities and updates; the shared backbone needs no extra parameters or GPUs. On WebShop, CoWISE reached GRPO’s best validation success rate in about 4.4 hours versus 12.9 hours for GRPO. At inference, Agent-only used similar or fewer calls and fewer tokens than GRPO on several benchmarks; reviewed predictions add calls, while R3 adds modest cost because over 73% of steps are kept after one check."
+    },
+    {
+      "page": 15,
+      "top": 0.4572046229317369,
+      "left": 306.142,
+      "title": "Baseline Methods",
+      "children": [],
+      "summary": "The baselines span direct prompting, reasoning-style prompting, reinforcement learning, and world-model methods. Direct prompting emits actions, while CoT reasons before acting, ReAct alternates reasoning and action, Reflexion reflects across up to four attempts, and Native Thinking uses Qwen3.5-9B’s built-in reasoning mode. GRPO uses group-relative trajectory advantages and GiGPO adds step-level credit at shared states; PaW, WKM, and COMAP incorporate world models in different ways. The excerpt distinguishes these world-model baselines from CoWISE because they train toward fixed targets, such as next states or predefined summaries, rather than letting task outcomes shape predictions."
+    },
+    {
+      "page": 16,
+      "top": 0.49700911045385976,
+      "left": 70.866,
+      "title": "Observation Noise Details",
+      "children": [
+        {
+          "page": 16,
+          "top": 0.5205858247514521,
+          "left": 70.866,
+          "title": "Noise Construction",
+          "children": [],
+          "summary": "Noise was designed to resemble relevant task information without helping complete the task. It was generated by rules, not an LLM, contains no explicit signal that it is irrelevant or any action syntax, and is identical across methods for a given task and step. ALFWorld receives 12 sampled descriptions of non-interactable pictures per step, drawn from 24 task-specific sentences. WebShop receives 10 similar but over-budget products per step; they have no product IDs and cannot be clicked. Input limits were enlarged so the added noise did not truncate original context."
+        },
+        {
+          "page": 17,
+          "top": 0.3490111534761073,
+          "left": 70.866,
+          "title": "Agent-Only Ablations",
+          "children": [],
+          "summary": "Agent-only ablations compare clean and noisy observation success after CoWISE training. The cold-start model without joint RL performs poorly on WebShop and loses more success under noise, suggesting that imitation and action-revision supervision alone do not teach noise filtering. Joint RL with separate models improves substantially over GRPO, while the full shared-backbone CoWISE variant improves further and has smaller noise-related drops on both benchmarks. The authors interpret this pattern as evidence that sharing parameters helps the agent internalize which information matters."
+        }
+      ],
+      "summary": "The evaluation adds rule-generated, task-related but unusable information while keeping the original context intact and otherwise preserving inference settings; all methods receive identical noise, and the world model receives it during joint inference. In ALFWorld, 12 of 24 generated picture descriptions are appended at each step, naming task objects and receptacles but not interactable instances. In WebShop, 10 similar products above the instruction’s price limit are shown at each step; they lack product IDs and cannot be clicked. These constructions test robustness to misleading observations, not arbitrary noise."
+    },
+    {
+      "page": 17,
+      "top": 0.7643884592999085,
+      "left": 70.866,
+      "title": "World-Model Prediction Analysis",
+      "children": [],
+      "summary": "On WebShop with Qwen3.5-9B, the authors held the trained CoWISE agent fixed and compared revisions prompted by either the cold-start SFT world model or the CoWISE RL world model. They assessed each revision by restarting the environment at that step and completing the episode from the initial versus revised action. With the RL world model, revisions increased success by 7.3 percentage points and task score by 4.7 points; with the SFT model, revisions reduced task score by 1.4 points. The authors take this as evidence that joint RL makes predictions more useful for guiding revisions."
+    },
+    {
+      "page": 17,
+      "top": 0.6071446388483056,
+      "left": 306.142,
+      "title": "Rollout Case Study",
+      "children": [],
+      "summary": "In a WebShop rollout using Qwen3.5-9B, the world model adapted its prediction format across four steps, moving from structured facts to task-oriented summaries while emphasizing attributes relevant to the requested shirt. It distinguished available options from selected ones and noted that material and fit could not be confirmed from later observations. Because its predictions identified no issue with the candidate actions, the agent retained all four and completed the purchase successfully."
+    }
+  ]
+}

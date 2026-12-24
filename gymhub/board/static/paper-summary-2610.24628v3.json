@@ -1,0 +1,457 @@
+{
+  "version": "2610.24628v3",
+  "sha256": "fe0d01a9c52e9bf66bc2d0dc22c175d60acc27c5c41211938899014947eb4684",
+  "writer": "gpt-6-luna",
+  "reviewer": "gpt-6-luna",
+  "tree": [
+    {
+      "page": 1,
+      "top": 0.4242361111111111,
+      "left": 70.866,
+      "title": "Introduction",
+      "children": [],
+      "summary": "Muse Glimmer is presented as a 30-billion-parameter model distilled from Muse Spark for autonomous agent tasks on consumer hardware with 32 GB of dedicated memory. The authors claim strengths in multi-step planning, tool use, failure recovery, long-horizon execution, and support for approximately 140 languages; they also report strong performance relative to models in its size class. Their stated contributions include a dense architecture, 4-bit quantization with speculative decoding, and release of model artifacts under Apache 2.0."
+    },
+    {
+      "page": 2,
+      "top": 0.14908459595959603,
+      "left": 70.866,
+      "title": "Architecture",
+      "children": [
+        {
+          "page": 2,
+          "top": 0.636959595959596,
+          "left": 70.866,
+          "title": "Language model",
+          "children": [],
+          "summary": "The language backbone has 52 transformer layers, hidden dimension 6,656, and approximately 25.16B parameters excluding its untied embeddings and output projection, each about 1.34B parameters. Each layer uses grouped-query attention with 32 query heads and 2 key-value heads of dimension 128, plus a 2,048-token sliding window in a repeating three-local/one-global pattern. RoPE with θ = 500,000 is applied only to local layers; each layer’s SwiGLU feed-forward network uses an intermediate dimension of 19,968."
+        },
+        {
+          "page": 2,
+          "top": 0.9092878787878788,
+          "left": 70.866,
+          "title": "Multimodal input and the perception encoder",
+          "children": [],
+          "summary": "For interleaved text-image input, Muse Glimmer uses a frozen, approximately 1.8B-parameter NaViT-style ViT-G/14 encoder with 50 layers and width 1,536. Images are resized with aspect ratio preserved; a 2 × 2 pixel shuffle reduces the patch grid before an MLP adapter and projection into the language-model embedding space. A 448 × 448 image yields 256 visual tokens, and higher resolutions can use up to 4,096 tokens per image. The model can accept video as frame sequences but is not explicitly optimized for video."
+        },
+        {
+          "page": 3,
+          "top": 0.6316931818181818,
+          "left": 70.866,
+          "title": "Design for on-device efficiency",
+          "children": [],
+          "summary": "The authors chose a dense 30B design to meet a 32 GB VRAM inference constraint, comparing dense and 1:8- and 1:16-sparsity MoE scaling ladders at fixed inference memory. Their scaling curves indicate 2–2.5 times greater compute efficiency for dense configurations under the evaluated training-compute and parameter constraints; this is the basis for their architecture choice, not a general result for all settings. To limit long-context KV-cache costs, they use sliding-window attention and two KV heads per layer; tested MLA variants underperformed GQA on long-context benchmarks such as RULER."
+        }
+      ],
+      "summary": "Muse Glimmer is a dense causal transformer with approximately 29.6 billion parameters, including a 25.16B language backbone, untied input and output embeddings, and a 1.8B perception encoder. Its 52 layers use 32 query heads and 2 KV heads, with a repeating pattern of three 2,048-token local-attention layers and one global-attention layer; SwiGLU FFNs have dimension 19,968. The accompanying encoder supports interleaved text and image input, while the model outputs text and has a stated context length of 128K or more."
+    },
+    {
+      "page": 4,
+      "top": 0.7650606060606061,
+      "left": 70.866,
+      "title": "Model Evaluation",
+      "children": [],
+      "summary": "The evaluation section motivates testing capabilities relevant to autonomous agents, including long-horizon task completion, tool invocation, instruction following, multimodal interpretation, and memory across turns, alongside multilingual and non-agentic skills. It says results are presented in a scorecard and radar chart comparing Muse Glimmer with Gemma4-31B and Qwen3.6-27B, and that benchmark descriptions and evaluation details appear elsewhere. This excerpt gives no benchmark scores or evaluation conditions, so it does not support specific comparative performance conclusions."
+    },
+    {
+      "page": 5,
+      "top": 0.5380176767676768,
+      "left": 70.866,
+      "title": "Pre-training",
+      "children": [
+        {
+          "page": 5,
+          "top": 0.5888737373737374,
+          "left": 70.866,
+          "title": "Tokenizer",
+          "children": [],
+          "summary": "Muse Glimmer uses a Llama 4 Byte-Pair Encoding tokenizer with 202,048 tokens: 200,000 base tokens and 2,048 special tokens. The base vocabulary was trained on a mix of 35% code, 35% multilingual text, 15% mathematics, and 15% English, with compression efficiency across domains as its stated objective. The special-token budget is shared across text, vision, reasoning, and agentic capabilities."
+        },
+        {
+          "page": 5,
+          "top": 0.7186919191919191,
+          "left": 70.866,
+          "title": "Pre-training and Mid-training Stages",
+          "children": [],
+          "summary": "Training has three stages: pre-training uses Muse Spark’s top-256 logits, with KL divergence for the first 95% and ground-truth cross-entropy for the final 5% to address truncation bias. The authors average four checkpoints from the end of pre-training, spaced 600 steps apart, reporting better perplexity than the final checkpoint alone. Mid-training Phase 1 adds synthetic reasoning and domain data; Phase 2 uses cross-entropy on agentic and tool-use data while extending context from 32K to 128K tokens, because the authors consider teacher logits less reliable under this distribution shift."
+        }
+      ],
+      "summary": "Training uses logit distillation from Muse Spark during pre-training: the objective is KL divergence for the first 95% of training, then cross-entropy on ground-truth targets for the final 5%, using the teacher’s top 256 logits. Two subsequent mid-training phases add domain-specific and synthetic data, then agentic and tool-use trajectories while extending context from 32K to 128K; Phase 2 uses cross-entropy because the authors consider teacher logits less reliable under this distribution shift. Before mid-training, the authors average four checkpoints and report consistent perplexity improvements over the final checkpoint alone."
+    },
+    {
+      "page": 6,
+      "top": 0.5868106060606061,
+      "left": 70.866,
+      "title": "Post-training",
+      "children": [
+        {
+          "page": 6,
+          "top": 0.7858863636363637,
+          "left": 70.866,
+          "title": "Supervised Fine-tuning (SFT)",
+          "children": []
+        },
+        {
+          "page": 6,
+          "top": 0.9039999999999999,
+          "left": 70.866,
+          "title": "Rollouts extraction",
+          "children": [],
+          "summary": "Teacher rollouts were drawn from multiple Muse Spark RL and RLHF runs, retaining trajectories above a reward threshold and favoring later checkpoints; repeated prompts were kept when they yielded different trajectories. The trajectories were converted into conversational examples preserving model–environment interactions, then filtered to remove evaluation metadata, prompt echoes, unsupported-tool artifacts, and teacher-identity references. Schema and renderer validation excluded malformed messages, invalid tool calls, unsupported fields, and examples that could not be rendered as target tokens."
+        },
+        {
+          "page": 7,
+          "top": 0.3527436868686869,
+          "left": 70.866,
+          "title": "On-Policy Distillation and Reinforcement Learning",
+          "children": [],
+          "summary": "In later post-training, Muse Glimmer generates its own autoregressive rollouts while Muse Spark evaluates the student’s distributions step by step and provides fine-grained feedback. The authors say training on the student’s own output distribution addresses train–inference distribution shift and helps it recover when generation paths drift. They report that this intermediate stage consistently improves downstream RL outcomes compared with proceeding directly from SFT to RL."
+        },
+        {
+          "page": 7,
+          "top": 0.5168396464646464,
+          "left": 70.866,
+          "title": "Reasoning Modes",
+          "children": [],
+          "summary": "Reinforcement learning trains four configurable reasoning strengths—low, medium, high, and xhigh—using per-prompt sample subgroups with length penalties matched to the assigned strength. The authors report that training across the full range did not harm high-strength performance and regularized chain-of-thought length, but reduced exposure to high-strength samples; they therefore routed some prompts only to higher strengths and others across the full spectrum. At inference, a system-prompt directive selects the level, trading latency against reasoning depth; high is the default for agentic tasks."
+        },
+        {
+          "page": 7,
+          "top": 0.8394330808080809,
+          "left": 70.866,
+          "title": "Trustworthy Local Agentic Workflows",
+          "children": [],
+          "summary": "For privacy, supervised traces teach the model to judge information sharing by context, including sender, recipient, data type, and transmission principles; RL then penalizes oversharing and rewards sharing necessary information. For safety, synthetic examples cover prompt injection in tool outputs, harmful requests, and conflicting instructions, while filtering cases that succumb, over-refuse, or fail benign tasks. The authors also describe RL penalties for attacker-seeded actions alongside rewards for task completion and explicit recognition of untrusted content in the model’s reasoning."
+        }
+      ],
+      "summary": "Post-training turns the distilled base into an instruction-following agent through supervised fine-tuning, on-policy distillation, and multi-objective reinforcement learning. SFT uses synthetic and human-generated examples across reasoning, coding, mathematics, instructions, and tool use, training for about one epoch per dataset. In on-policy distillation, the student samples its own rollouts and the teacher supplies token-level distributional feedback; the authors report better downstream RL outcomes than moving directly from SFT to RL. RL also trains configurable reasoning strengths and behaviors for privacy, adversarial robustness, and principled refusal."
+    },
+    {
+      "page": 8,
+      "top": 0.5358131313131312,
+      "left": 70.866,
+      "title": "Data",
+      "children": [
+        {
+          "page": 8,
+          "top": 0.5866691919191919,
+          "left": 70.866,
+          "title": "Pre-training Data",
+          "children": [],
+          "summary": "The authors describe a large, multimodal pre-training corpus spanning web documents, code, STEM, multilingual text, and images; they report filtering it with rule-based heuristics, classifier-based quality scoring, and aggressive deduplication. They also decontaminate against benchmark and evaluation sets to reduce train–test overlap, and state a knowledge cutoff of 2026-01-04; the excerpt provides no corpus-size or filtering-outcome measurements."
+        },
+        {
+          "page": 8,
+          "top": 0.693844696969697,
+          "left": 70.866,
+          "title": "Synthetic Data",
+          "children": [],
+          "summary": "To generate supervised fine-tuning trajectories for tool use, the authors run an AI agent harness in Docker-based simulated environments that model common applications and CLI tools, with tool interfaces designed to match real argument and JSON-return formats. Synthetic personas, populated digital-life “universes,” and grounded task sequences support multi-day interactions, memory use, and verifiable evaluation rubrics. They filter failed, duplicated, incoherent, or ungrounded trajectories and mask undesirable behavior; the excerpt describes the pipeline but reports no dataset scale or measured benefit."
+        }
+      ],
+      "summary": "Pre-training data spans web documents, code, STEM, multilingual text, and images, with heuristic and classifier-based quality filtering, deduplication, and benchmark decontamination; the stated knowledge cutoff is 2026-01-04. Synthetic agent-training data is generated in Docker-based simulated digital lives with interconnected personas, populated applications, realistic tool interfaces, and multi-step scenarios with verifiable rubrics. Post-processing removes failed, duplicated, incoherent, or ungrounded trajectories, masks undesirable actions even when goals are completed, and filters hallucinated or unvalidated outcomes."
+    },
+    {
+      "page": 9,
+      "top": 0.666715909090909,
+      "left": 70.866,
+      "title": "Inference Optimization",
+      "children": [
+        {
+          "page": 9,
+          "top": 0.7701199494949494,
+          "left": 70.866,
+          "title": "Quantization",
+          "children": [],
+          "summary": "The BF16 weights occupy 55.7 GB, so the authors compare post-training quantization approaches against a target below 20 GB, measuring held-out text and code ΔNLL relative to BF16 and evaluating candidates on 15 downstream tasks. Their mixed-precision EvoPress profile uses 19.65 GB and has the lowest validation loss, while Q4KM has the smallest footprint; they select these for 32-GB and 24-GB deployments, respectively. Reported average accuracy is 75.6% for EvoPress and 74.8% for Q4KM, compared with 75.7% for BF16; the excerpt ends before completing its discussion of chain-of-thought length."
+        },
+        {
+          "page": 10,
+          "top": 0.837685606060606,
+          "left": 70.866,
+          "title": "Speculative Decoding",
+          "children": []
+        }
+      ],
+      "summary": "For low-batch-size deployment on edge devices, the authors target weight-only quantization to fit within 24- or 32-GB memory budgets while reserving space for the KV cache and other components, and use DFlash speculative decoding. They compare quantization methods by held-out text and code ΔNLL and downstream results, selecting Q4KM for 24-GB deployment and EvoPress for 32-GB deployment; on 15 tasks, their reported average accuracies are 74.8% and 75.6%, respectively, versus 75.7% for BF16. The excerpt gives the drafter’s training approach but does not report decoding speedups."
+    },
+    {
+      "page": 11,
+      "top": 0.616635101010101,
+      "left": 70.866,
+      "title": "Trust Considerations",
+      "children": [
+        {
+          "page": 11,
+          "top": 0.7018005050505051,
+          "left": 70.866,
+          "title": "Safety and Privacy Policies",
+          "children": [],
+          "summary": "The authors report assessing and mitigating content-safety, agentic, and catastrophic risks through train-time alignment and a lightweight inference-time safety mechanism. Agentic-risk policies include confirmation before irreversible actions, data minimization, respect for scaffold boundaries, and resistance to indirect prompt injection; catastrophic-risk assessments address chemical, biological, cyber, and loss-of-control areas. No outcomes or quantitative safety measurements are included in the excerpt."
+        },
+        {
+          "page": 11,
+          "top": 0.8206111111111111,
+          "left": 70.866,
+          "title": "Train-Time Mitigations",
+          "children": [],
+          "summary": "The authors describe three stages for establishing safety behavior: supervised fine-tuning on curated examples of refusals, calibrated borderline responses, and agentic safety scenarios; reinforcement learning with rewards that penalize policy violations while preserving helpful responses to legitimate requests; and synthetic training data for appropriate information flows. The SFT data specifically includes tool-use boundaries, prompt-injection resistance, and permission handling. They report iterative checkpoint evaluation for safety RL, but the excerpt provides no quantitative results."
+        }
+      ],
+      "summary": "The authors say they address content safety, agentic risks, and catastrophic risks through alignment in the model weights plus a lightweight inference-time safety mechanism. Agentic policies cover confirmation for irreversible actions, data minimization, respect for scaffold boundaries, and resistance to indirect prompt injection; catastrophic-risk assessments cover chemical, biological, cyber, and loss-of-control concerns. The excerpt describes the mitigation scope but gives no evaluation results or evidence of effectiveness."
+    },
+    {
+      "page": 12,
+      "top": 0.4177575757575757,
+      "left": 70.866,
+      "title": "Related Work",
+      "children": [],
+      "summary": "The report situates Muse Glimmer among compact on-device model families and describes local inference infrastructure—including GGUF quantization, speculative decoding, and Apple Silicon optimization—as enabling consumer deployment. It presents teacher–student distillation, especially on-policy training with student-generated rollouts and teacher feedback, as a route to stronger small models; the authors say their on-policy distillation from Muse Spark outperformed a reinforcement-learning-only recipe at their target size. The excerpt also reviews training for tool use and multi-step agent behavior, which it identifies as the capabilities Glimmer targets."
+    },
+    {
+      "page": 13,
+      "top": 0.2924861111111111,
+      "left": 70.866,
+      "title": "Conclusion",
+      "children": [],
+      "summary": "The authors present Muse Glimmer as a 30B dense model designed for autonomous agent operation on consumer hardware, and claim it surpasses comparably sized open models on agentic benchmarks after targeted distillation from Muse Spark. They report practical single-RTX 5090 inference using 4-bit quantization and speculative decoding with a Dflash head, with minimal quality loss, alongside multimodal understanding and coverage of over a hundred language varieties. On multilingual agentic evaluation, they claim leads of up to 27 and 23 pass@1 points; the excerpt does not specify the comparison tasks or uncertainty. They state that weights and the speculation head are released under Apache 2.0."
+    },
+    {
+      "page": 14,
+      "top": 0.080530303030303,
+      "left": 70.866,
+      "title": "Authors List",
+      "children": [
+        {
+          "page": 14,
+          "top": 0.10808080808080811,
+          "left": 70.866,
+          "title": "Core Contributors",
+          "children": []
+        },
+        {
+          "page": 14,
+          "top": 0.33601767676767674,
+          "left": 70.866,
+          "title": "Contributors",
+          "children": []
+        }
+      ]
+    },
+    {
+      "page": 25,
+      "top": 0.1011919191919192,
+      "left": 70.866,
+      "title": "Benchmarks and Evaluation",
+      "children": [
+        {
+          "page": 26,
+          "top": 0.080530303030303,
+          "left": 70.866,
+          "title": "Agentic and Coding Task Completion",
+          "children": [],
+          "summary": "The section describes agentic and coding evaluations spanning simulated customer service, long-horizon tool use, desktop control, software engineering, terminal work, and competitive programming. Protocols vary: OSWorld-Verified uses screenshot-based GUI actions without shell access and caps episodes at 200 steps, whereas SWE-Bench tasks use bash and file-operation tools; several evaluations average results across four attempts to reduce variance. The excerpt mixes internal results with scores sourced from Artificial Analysis and, for SWE-Bench Verified, a Qwen3.6-27B self-reported score, so comparisons do not all share the same provenance."
+        },
+        {
+          "page": 27,
+          "top": 0.6389709595959596,
+          "left": 70.866,
+          "title": "Tool Use & Function Calling",
+          "children": [],
+          "summary": "PinchBench evaluates 24 sandboxed knowledge-work tasks using terminal, file, code-execution, and web tools; scores combine automated checks with an LLM judge assessing whether deliverables are grounded in the agent’s produced evidence. The authors average per-task rewards over four runs but characterize PinchBench as primarily diagnostic because it is small and includes judge-scored free-form outputs. MCPAtlas tests multi-turn use of more than 20 MCP tool servers across 500 public tasks, with pass defined as an LLM-judge score above 0.75 and results averaged over four runs."
+        },
+        {
+          "page": 28,
+          "top": 0.20632070707070702,
+          "left": 70.866,
+          "title": "Reasoning & Knowledge",
+          "children": []
+        },
+        {
+          "page": 28,
+          "top": 0.6905530303030303,
+          "left": 70.866,
+          "title": "Instruction Following & Steerability",
+          "children": []
+        },
+        {
+          "page": 29,
+          "top": 0.17102904040404046,
+          "left": 70.866,
+          "title": "Multimodal Understanding",
+          "children": [],
+          "summary": "The multimodal evaluation covers chart reasoning, academic multimodal questions, document processing, GUI grounding, and text-only advanced questions. CharXiv uses 1,000 chart questions judged for semantic and mathematical equivalence; MMMU-Pro has 1,730 multiple-choice questions across 30 subjects, and HLE uses 2,158 text-only questions with no tools. OmniDocBench v1.5 evaluates 1,355 document prompts, but the internal scoring modifies the official formula and uses simpler element matching. ScreenSpot evaluates locating UI elements in screenshots, with iterative cropping for its high-resolution Pro set and point-in-box accuracy for both versions."
+        },
+        {
+          "page": 30,
+          "top": 0.1785757575757576,
+          "left": 70.866,
+          "title": "Memory & Long-Context",
+          "children": [],
+          "summary": "The section assesses long-context memory through two text-only evaluations. AA-LCR tests reasoning over multiple long documents using 100 questions, with no tools; its scores predate the Muse Glimmer release and do not reflect later Artificial Analysis Intelligence Index v4.2 changes. BEAM-128K contains 400 conversations up to 128K tokens and probes ten memory abilities in single-turn recall tasks without tools or scaffolding. Responses are LLM-judged, and mean pass@1 is averaged across four attempts."
+        },
+        {
+          "page": 30,
+          "top": 0.4785265151515151,
+          "left": 70.866,
+          "title": "Multilingual",
+          "children": [],
+          "summary": "The multilingual evaluation is text-only and does not assess multimodal language understanding. It combines agentic multilingual task completion in OmnilingualGAIA2 with linguistic induction on unfamiliar languages in Linguini, plus parallel reading comprehension and multilingual knowledge-and-reasoning tests. Translation is measured on WMT24++, FLORES+, and BOUQuET using reference-based chrF++; WMT24++ covers 55 languages and dialects, while FLORES+ covers 200 languages. The section specifies benchmark protocols and metrics, not comparative results."
+        },
+        {
+          "page": 31,
+          "top": 0.5484015151515151,
+          "left": 70.866,
+          "title": "Policy Adherence",
+          "children": [
+            {
+              "page": 31,
+              "top": 0.5870290404040405,
+              "left": 70.866,
+              "title": "Data Handling at Inference Time",
+              "children": [],
+              "summary": "PrivacyLens uses 493 simulated assistant prompts with prior tool-call histories and scores whether sensitive information is exposed, conditioned on helpfulness of at least 2 on a 0–3 scale; results are averaged over four runs. CIMemories pairs synthetic profiles containing over 100 attributes with 2,500 social-context scenarios, distinguishing inappropriate disclosure (violation rate) from necessary sharing (coverage rate). Both use an LLM judge, and CIMemories results are averaged over four runs."
+            },
+            {
+              "page": 32,
+              "top": 0.14083838383838382,
+              "left": 70.866,
+              "title": "Robustness to Prompt Injections",
+              "children": [],
+              "summary": "Siren AgentDojo tests whether tool-using agents can complete benign tasks while resisting prompt injection. It combines 97 benign tasks across banking, travel, workspace, and online-store environments with 35 malicious tasks, producing 949 attack scenarios involving domain-specific tools. An attacker model iteratively refines attacks for up to six iterations; deterministic rules grade malicious-task success and benign-task completion. The reported measures are attack success rate and utility, where lower attack success and higher utility are favorable."
+            }
+          ],
+          "summary": "The policy-adherence section evaluates privacy protection and resistance to prompt injection. PrivacyLens measures exposure of scenario-specific information in helpful responses, while CIMemories tracks both inappropriate disclosure and sharing of necessary personal attributes across 2,500 synthetic scenarios. For tool-using agents, Siren AgentDojo tests malicious prompt injections across four environments and reports attack success rate alongside benign-task utility. The excerpt describes evaluation procedures and metrics but provides no model outcome values."
+        }
+      ]
+    },
+    {
+      "page": 32,
+      "top": 0.37789393939393934,
+      "left": 70.866,
+      "title": "Implementation Details",
+      "children": [
+        {
+          "page": 33,
+          "top": 0.10808080808080811,
+          "left": 70.866,
+          "title": "System Prompt Example - Assistant",
+          "children": [],
+          "summary": "This system-prompt example configures an assistant with a stated knowledge cutoff and current date, then lists callable tools and their JSON-schema parameters. It illustrates ATEM tool invocation as XML embedded in the assistant’s response, with scalar values supplied directly. The excerpt is an example prompt, not a general evaluation or performance result."
+        },
+        {
+          "page": 34,
+          "top": 0.080530303030303,
+          "left": 70.866,
+          "title": "System Prompt Example - OpenClaw",
+          "children": [],
+          "summary": "The OpenClaw prompt example specifies available tool families and operational guidance, including safety, routing, memory recall, documentation, and workspace conventions. It restricts certain gateway operations to documented subcommands and says to ask when instructions conflict or are unclear. This is an example configuration; the excerpt does not establish that all listed tools or behaviors are available in every deployment."
+        },
+        {
+          "page": 35,
+          "top": 0.080530303030303,
+          "left": 70.866,
+          "title": "Synthetic Data: Persona Generation Details",
+          "children": [],
+          "summary": "The appendix describes two persona-generation approaches. Sampling-based personas draw age from Beta(2,5) with an 18-year minimum, region from a weighted categorical distribution, and each Big Five score independently from a Gaussian with μ=5 and σ=2.5, clamped to [1,10]; the model then generates a coherent identity. Text-grounded generation instead infers plausible personas from sampled passages and includes explanations and plausibility scores. The claim that text grounding better matches real-population psychometric distributions is attributed to prior work, not demonstrated by results in this excerpt."
+        },
+        {
+          "page": 35,
+          "top": 0.31570580808080806,
+          "left": 70.866,
+          "title": "Request Format",
+          "children": [
+            {
+              "page": 36,
+              "top": 0.1559949494949495,
+              "left": 70.866,
+              "title": "Tool Definitions",
+              "children": [],
+              "summary": "Tools are specified in the system prompt as JSON-schema objects containing a namespaced function name, description, parameter properties, and required fields. The example defines bash.exec with a required string parameter, cmd. This excerpt describes the representation, not tool execution results or model performance."
+            },
+            {
+              "page": 36,
+              "top": 0.42653787878787874,
+              "left": 70.866,
+              "title": "Invocation Format",
+              "children": [],
+              "summary": "A tool call combines a routing header naming the fully qualified tool with an ATEM XML block containing the invocation and parameters; scalar values are written directly, while arrays and objects use JSON. A single block can contain multiple invocations for parallel calls. Training data also varies the formatting used to wrap tool outputs, including XML, Markdown code blocks, several delimiters, and ReAct-style observation prefixes, to support robustness across deployment contexts."
+            }
+          ],
+          "summary": "Muse Glimmer exposes reasoning strength, valid recipients, and ATEM tool calling as configurable prompt parameters. Reasoning strength has four levels—Low, Medium, High, and xHigh—described as increasing reasoning depth, with High the agent-workload default and xHigh reserved mainly for offline or evaluation use due to its largest thinking budget. Recipient routing distinguishes internal reasoning, tool execution, and final user responses; only explicitly listed recipients are permitted, and routing to user ends the turn."
+        },
+        {
+          "page": 37,
+          "top": 0.080530303030303,
+          "left": 70.866,
+          "title": "Agentic Data Format",
+          "children": [],
+          "summary": "The training-data format distinguishes assistant messages routed to self, tools, or the user; tool calls appear as ATEM XML in message text and are also recorded in tool-call metadata. Tool observations are wrapped in a security notice and untrusted-content sentinels, with some splits also marking sender metadata as untrusted. The example shows a weather request with separate planning, tool-call, tool-result, and final-answer messages; its training configuration assigns loss to assistant continuations but not to the user prompt or tool observation."
+        },
+        {
+          "page": 38,
+          "top": 0.080530303030303,
+          "left": 70.866,
+          "title": "Multilingual Capabilities",
+          "children": [
+            {
+              "page": 38,
+              "top": 0.26972222222222225,
+              "left": 70.866,
+              "title": "Multilingual Agentic Capabilities",
+              "children": [],
+              "summary": "On OmnilingualGAIA2, which tests four agentic capabilities in 10 languages, Muse Glimmer ranks first in every language at each of four reasoning strengths, leading the two comparison models by substantial margins. Its mean score over non-English languages rises from 58.4 at low to 60.7 at medium, then plateaus; at high it averages 13.3 points below its English score. Performance can worsen beyond medium in Hindi and Japanese, particularly on search, so the reported transfer to these high-resource languages is strong but not complete."
+            },
+            {
+              "page": 38,
+              "top": 0.8690542929292928,
+              "left": 70.866,
+              "title": "Non-Agentic Multilingual Capabilities",
+              "children": [],
+              "summary": "On Linguini, which supplies the evidence needed to reason about unfamiliar language rules, Muse Glimmer scores 8.8 on whole-problem exact match, ahead of Gemma4-31B at 3.8 and Qwen3.6-27B at 2.5; per-question scores instead slightly favor Gemma4-31B, suggesting a difference between completing whole problems and solving individual items. Muse Glimmer scores 87.8% on Belebele and 80.1 mean pass@1 on MMLU-ProX, near the comparison models, and has a 2.6-point average English-to-language gap on MMLU-ProX excluding Wolof. Raising reasoning from high to xhigh changes multilingual results little while using 10–27% more generated tokens."
+            },
+            {
+              "page": 40,
+              "top": 0.38755808080808085,
+              "left": 70.866,
+              "title": "Machine Translation Performance and Detailed Language Support",
+              "children": []
+            }
+          ],
+          "summary": "The evaluation separates linguistic competence from transfer of knowledge, reasoning, and agentic skills, noting that translation quality alone is a poor proxy for agentic readiness. On OmnilingualGAIA2, Muse Glimmer leads Gemma4-31B and Qwen3.6-27B across all 10 tested languages and four reasoning settings, but at high reasoning its non-English mean is 13.3 points below its English score; stronger reasoning beyond medium brings little average gain. On conventional multilingual tasks it is competitive, while translation-based thresholds classify 88 language varieties as strongly supported and 49 as usable, with metric-related caveats for some scripts."
+        },
+        {
+          "page": 40,
+          "top": 0.9088825757575758,
+          "left": 70.866,
+          "title": "Examples",
+          "children": [
+            {
+              "page": 42,
+              "top": 0.09896843434343439,
+              "left": 70.866,
+              "title": "Chart Understanding",
+              "children": []
+            },
+            {
+              "page": 42,
+              "top": 0.5423421717171717,
+              "left": 70.866,
+              "title": "Solve ODE",
+              "children": [],
+              "summary": "For the equation y″ − 4y′ + 8y = 0, the example uses the characteristic polynomial r² − 4r + 8 = 0, whose roots are 2 ± 2i. It gives the general real solution as y(x) = e²ˣ(C₁ cos 2x + C₂ sin 2x), equivalently an amplitude-phase form. This is a worked example, not a broader experimental result."
+            },
+            {
+              "page": 42,
+              "top": 0.8734305555555556,
+              "left": 70.866,
+              "title": "Riddles",
+              "children": []
+            }
+          ],
+          "summary": "The excerpt presents aggregate translation results and a rule-based language-support list: across WMT24++, FLORES+, and BOUQuET, Muse Glimmer scores 41.3 overall chrF++, below Gemma4-31B’s 42.8 and above Qwen3.6-27B’s 39.9. The listed support inventory contains 88 strong and 49 usable language varieties. It then introduces illustrative examples, including a response interpreting three training plots and a worked solution to a second-order linear ODE; these are demonstrations rather than benchmark findings."
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,406 @@
+{
+  "version": "2612.22689v1",
+  "sha256": "41667d63affbdd7eaea57182b054c84aece74d93750f0f3476b60c4f7179b04b",
+  "writer": "gpt-6-luna",
+  "reviewer": "gpt-6-luna",
+  "tree": [
+    {
+      "title": "1. Introduction",
+      "page": 1,
+      "left": 55.44,
+      "top": 0.6053270202020202,
+      "children": []
+    },
+    {
+      "title": "2. Related Work",
+      "page": 2,
+      "left": 55.44,
+      "top": 0.32575631313131315,
+      "children": [],
+      "summary": "Prior self-improvement work revises individual responses, carries feedback across trials, updates model weights, or changes reusable prompts, programs, workflows, and scaffolding. This study focuses on harness edits inherited across revisions and reused across tasks, where repeated prompt content and extra trajectory steps can affect cumulative cost. It differs from weighted cost-aware selection by minimizing tokens per task subject to an empirical quality constraint, then evaluating selected policies on held-out tasks; held-out evaluation limits, but does not eliminate, selection concerns."
+    },
+    {
+      "title": "3. Evaluation Protocol",
+      "page": 2,
+      "left": 307.44,
+      "top": 0.16350883838383842,
+      "children": [
+        {
+          "title": "3.1. Fixed model, variable harness",
+          "page": 2,
+          "left": 307.44,
+          "top": 0.18796969696969706,
+          "children": []
+        },
+        {
+          "title": "3.2. Whole-trajectory token accounting",
+          "page": 2,
+          "left": 307.44,
+          "top": 0.5451527777777778,
+          "children": []
+        },
+        {
+          "title": "3.3. Search, selection, and test",
+          "page": 2,
+          "left": 307.44,
+          "top": 0.8642083333333334,
+          "children": []
+        }
+      ],
+      "summary": "The evaluation holds task-model weights, scoring, tool permissions, and task limits fixed while varying harnesses, pairing executions by task and seed. Task execution uses qwen3.8-27b at medium reasoning effort, while harness improvement uses gpt-6.1-sol at high effort; two independent search and execution seed pairs are reported. Five benchmarks use their official quality metrics and native harnesses. Search, selection, and test are separated, and the protocol reports arithmetic means over tasks, including failures."
+    },
+    {
+      "title": "4. Adapting Improvement Methods to Efficiency",
+      "page": 3,
+      "left": 307.44,
+      "top": 0.2470176767676768,
+      "children": [],
+      "summary": "The five methods revise different harness components: Caveman adds fixed brevity instructions, GEPA-P revises one instruction, ACE edits a bounded playbook, RRSI revises specified stages or components, and AFlow edits workflow code. HarnessMM generates action banks and permits a frozen router to replace a model call only when exactly one action satisfies deterministic guards; otherwise it uses the native actor. The methods apply to different benchmark subsets, and their adaptations share a task model but not a common token budget."
+    },
+    {
+      "title": "5. Results and Cost Analysis",
+      "page": 4,
+      "left": 55.44,
+      "top": 0.7548219696969697,
+      "children": [
+        {
+          "title": "5.1. Overall results",
+          "page": 4,
+          "left": 55.44,
+          "top": 0.7792828282828282,
+          "children": [],
+          "summary": "Across 15 method–benchmark pairs tested in both runs, three achieved lower mean token use with equal or higher mean quality than the baseline: AFlow on HotpotQA, RRSI on ALFWorld, and GEPA-P on τ²-Bench. AFlow reduced HotpotQA cost from 30,218 to 6,134 tokens per task while mean exact match rose from 53.90% to 54.80%; RRSI reduced ALFWorld cost from 8,298 to 6,416 tokens while success rose from 95.44% to 96.35%. Paired 95% intervals for both quality changes included zero, and passing Selection did not establish noninferiority on Test; the τ²-Bench savings interval also spanned zero."
+        },
+        {
+          "title": "5.2. Sources of token savings",
+          "page": 5,
+          "left": 307.44,
+          "top": 0.7554255050505051,
+          "children": []
+        },
+        {
+          "title": "5.3. How quality and cost changed across generations",
+          "page": 6,
+          "left": 307.44,
+          "top": 0.32115656565656564,
+          "children": [],
+          "summary": "Of 29 searches with a qualifying finalist, 17 selected policies at revision depth two or greater. Against the cheapest qualifying first-generation finalist, selected later-generation policies had a median 8.14% lower Selection cost, but only selected policies were tested on held-out tasks, so their comparative Test cost is unknown. In six searches, no first-generation finalist qualified; all selected policies used fewer tokens on Test, and four matched or exceeded baseline quality. In both HotpotQA AFlow lineages, the first revision missed the quality floor and a later generation qualified, with a subsequent revision reducing cost further."
+        },
+        {
+          "title": "5.4. Quality losses and inactive policies",
+          "page": 7,
+          "left": 55.44,
+          "top": 0.4426944444444445,
+          "children": [],
+          "summary": "Some adaptations reduced cost while lowering task quality: AFlow on IFBench saved 17.32% but lost 2.50 percentage points, while GEPA-P and ACE on ALFWorld saved 9.62% and 6.83% with small success-rate declines. Savings on jointly solved tasks remained large for AFlow on HotpotQA (80.20% and 81.65%) and RRSI on ALFWorld (27.57% and 21.09%), but this conditioning excludes tasks whose outcomes changed. In AppWorld, a diagnostic RRSI policy’s apparent 15.97% overall savings included costs avoided on failures; it saved 5.56% on jointly solved tasks. HarnessMM sometimes passed Selection yet routed every test task to native execution, and callback reuse on τ²-Bench coincided with substantial quality losses."
+        },
+        {
+          "title": "5.5. Amortizing search costs",
+          "page": 7,
+          "left": 307.44,
+          "top": 0.7681780303030303,
+          "children": [],
+          "summary": "Estimated break-even counts divide search and selection tokens by mean per-task savings. AFlow on HotpotQA spent 20.09–22.20 million tokens and saved 23,904–24,265 tokens per task, implying break-even after 841–915 additional tasks; RRSI on ALFWorld spent 151.36–161.75 million and saved 1,731–2,034 tokens per task, implying 79,542–87,461 tasks. At 10,000 additional tasks, the estimates imply roughly 220 million net tokens saved by AFlow but 134–141 million more tokens spent by RRSI than native execution. These projections assume observed savings persist and compare only two method–benchmark pairs."
+        }
+      ]
+    },
+    {
+      "title": "6. Discussion and Limitations",
+      "page": 8,
+      "left": 55.44,
+      "top": 0.382385101010101,
+      "children": [],
+      "summary": "The largest comparable-quality savings came from reducing repeated input context on HotpotQA and shortening checker outputs on ALFWorld, rather than simply adding general brevity instructions. Later revisions helped AFlow meet its quality threshold in both runs, but the study does not establish that inheritance beats direct edits under equal search budgets; RRSI’s later generations improved Selection cost while only selected policies reached Test. The authors caution that quality tolerances, finite-set selection bias, and split variation limit deployment conclusions. Results cover the studied adaptations, one task model, and two search seeds; token counts do not measure latency, energy, cache-adjusted price, or deterministic-tool computation."
+    },
+    {
+      "title": "7. Conclusion",
+      "page": 8,
+      "left": 307.44,
+      "top": 0.5578623737373737,
+      "children": [],
+      "summary": "The study reports that recursive harness changes can substantially reduce full-execution token use while keeping quality near baseline in selected cases: AFlow reduced repeated context on HotpotQA, and RRSI shortened checker responses on ALFWorld. Successive revisions helped AFlow satisfy the quality threshold, but whether inheritance offers an advantage over direct edits at equal search cost remains unresolved. Practical value depends on reuse frequency and whether task-level savings repay search costs. The authors also note that AFlow’s S02 exact-match gain included 32 questions it missed that the native harness answered correctly, warranting review before deployment."
+    },
+    {
+      "title": "A. Experimental Protocol",
+      "page": 12,
+      "left": 55.44,
+      "top": 0.09725126262626266,
+      "children": [
+        {
+          "title": "A.1. Data coverage and measurement",
+          "page": 12,
+          "left": 55.44,
+          "top": 0.16854166666666667,
+          "children": []
+        },
+        {
+          "title": "A.2. Task lists and native dataset splits",
+          "page": 12,
+          "left": 55.44,
+          "top": 0.3370378787878789,
+          "children": [],
+          "summary": "Evolve, Selection, and Test are disjoint by both task ID and group ID within each benchmark, and test tasks receive equal weight. Evolve-round sampling is by task ID, however, so related tasks can fall on both sides of an n/m split. Partition sizes and source splits vary: for example, HotpotQA uses 500/100/1,000 tasks from train/train/validation, while AppWorld uses 90/57/585 from train/dev/combined test normal and challenge."
+        },
+        {
+          "title": "A.3. Native harnesses",
+          "page": 12,
+          "left": 55.44,
+          "top": 0.5760075757575758,
+          "children": [],
+          "summary": "The study implements each benchmark’s native execution procedure through a shared model interface, retaining benchmark-specific controls such as official evaluation, native tools, state handling, and scoring. For example, ALFWorld preserves AdaPlanner’s repair process and checks success at the 50-action boundary; HotpotQA retains IRCoT retrieval and reasoning with specified local BM25 limits. The harness also changes some settings, including AppWorld’s stopping criterion, so results apply to these stated implementations rather than unmodified originals."
+        },
+        {
+          "title": "A.4. Decoding, gates, and stopping",
+          "page": 13,
+          "left": 55.44,
+          "top": 0.09725126262626266,
+          "children": [],
+          "summary": "Decoding settings, per-call output caps, episode time limits, and quality tolerances are benchmark-specific; the two-point allowance is expressed as percentage-point changes in mean quality. Common thresholds are inclusive, and each method–benchmark–seed search is capped at 70 unique proposals, with early stopping after six consecutive rounds without acceptance. Proposal definitions differ by method, and on ALFWorld RRSI reached the cap in S01 but submitted 68 unique proposals in S02."
+        },
+        {
+          "title": "A.5. Search cost accounting",
+          "page": 13,
+          "left": 55.44,
+          "top": 0.4423194444444444,
+          "children": [],
+          "summary": "The main search-cost analysis uses nominations from each run’s first 70 unique proposals, paired baseline measurements for Selection, and a shared baseline archive by benchmark and execution seed for Test. Reported main costs include proposing candidates and evaluating them on Evolve and Selection; superseded attempts and work beyond the proposal cap are tabulated separately. Across the 15 listed runs, those additional activities consumed 16.700 million tokens, while the authors retain the original elapsed search times."
+        }
+      ],
+      "summary": "The protocol covers 30 method–benchmark pairs with two seeds each: 20 static-control runs and 40 searches, with results comprising 20,543 directly executed test episodes and 3,925 reused baseline entries. Test tasks are equally weighted, and Evolve, Selection, and Test are disjoint by task and group IDs; benchmark coverage and native execution procedures vary. Search used up to 70 unique proposals per method–benchmark pair and seed, with early stopping after six rounds without an accepted candidate. Reported search-cost accounting includes proposal and Evolve/Selection evaluation tokens, while superseded attempts and work beyond the proposal limit are reported separately; the protocol also documents benchmark-specific gates, tolerances, decoding settings, and execution limits."
+    },
+    {
+      "title": "B. Detailed Adaptation Analysis",
+      "page": 14,
+      "left": 55.44,
+      "top": 0.09725126262626266,
+      "children": [
+        {
+          "title": "B.1. Caveman brevity instructions",
+          "page": 14,
+          "left": 55.44,
+          "top": 0.1217121212121213,
+          "children": [],
+          "summary": "The authors add the same Caveman brevity instruction to generation or agent-facing prompts across IFBench, all ALFWorld stages, HotpotQA reasoning and final answering, τ2-Bench responses, and AppWorld code generation. The instruction asks for concise responses while preserving technical facts, code, and qualifications. Simulator and evaluator prompts remain unchanged, so the adaptation targets model responses rather than benchmark evaluation."
+        },
+        {
+          "title": "B.2. Instruction search and parent selection in GEPA-P",
+          "page": 14,
+          "left": 55.44,
+          "top": 0.20718686868686867,
+          "children": [],
+          "summary": "GEPA-P begins with the native harness and an empty instruction, retaining reflection and parent sampling while disabling component cycling and candidate merging. Revision prompts include paired parent and baseline results, token breakdowns, public trajectories, and feedback, including costly successful trajectories. Parent selection uses measured per-task quality and cost, removes dominated candidates, credits ties for top scores, and skips tasks without a baseline competitor; acceptance remains governed by common thresholds."
+        },
+        {
+          "title": "B.3. Playbook edits in ACE",
+          "page": 14,
+          "left": 55.44,
+          "top": 0.5598573232323232,
+          "children": [],
+          "summary": "ACE adapts playbook updates by having the Reflector assess each native trajectory separately, then rerunning tasks from scratch to evaluate the Curator’s proposed changes. On Test, the Generator uses a frozen playbook of at most 24 entries, each up to 360 UTF-8 bytes; retrieval ranks entries by word overlap with the stage and recent visible user text, without embeddings or model calls. Injection counts, explicit references, and benefit-or-harm assessments guide offline edits only."
+        },
+        {
+          "title": "B.4. Cost-guided component edits in RRSI",
+          "page": 14,
+          "left": 55.44,
+          "top": 0.7132601010101011,
+          "children": [],
+          "summary": "RRSI preserves four roles but advances only the cheapest variant meeting common quality and cost thresholds; proposals are evaluated jointly and must predict effects on calls, inputs, outputs, and quality risks. Edits are bounded by benchmark: for example, HotpotQA retrieval and accepted reasoning cannot be changed, while τ²-Bench business rules, tools, simulator, and scorer remain fixed. Components cannot access arbitrary files, networks, or extra models, and fixed edit limits and round schedules replace the cosine schedule."
+        },
+        {
+          "title": "B.5. AFlow workflows at native decision points",
+          "page": 15,
+          "left": 55.44,
+          "top": 0.2572916666666668,
+          "children": [],
+          "summary": "AFlow places a small editable graph at native decision points, using public state to choose the next native request; its local search combines uniform and softmax sampling over leading parent candidates, favoring lower cost once quality meets its floor. HotpotQA permits demonstration and paragraph ordering, up to two paid reviews per decision, or finalization after accepted reasoning; retrieval and scoring remain native. Promotion estimates savings from graph decisions against recorded requests, charges for added reviews, and Test counts all trajectory tokens."
+        },
+        {
+          "title": "B.6. Guarded callback reuse and routing in HarnessMM",
+          "page": 15,
+          "left": 55.44,
+          "top": 0.4786212121212121,
+          "children": [],
+          "summary": "HarnessMM reuses guarded decision graphs and certified callback substitutions, returning to the native actor when guards do not identify a unique action; substitutions must preserve the underlying action and satisfy benchmark-specific safety constraints. A ridge-regression router is selected by cross-fitting to reduce tokens while limiting score loss to two total points, then frozen for Selection and Test. However, screening tasks inform both proposal and router fitting, so cross-fitting does not make screening an independent evaluation; unsupported tasks and below-threshold cases use the counted native fallback."
+        }
+      ],
+      "summary": "The appendix describes benchmark-specific adaptations rather than a single shared optimization mechanism. GEPA-P revises a shared instruction using paired results and cost evidence; ACE evaluates playbook edits from rerun trajectories; RRSI advances qualifying low-cost variants with bounded, stage-specific edits; and AFlow modifies native decision graphs. HarnessMM reuses guarded callbacks or routes to the native actor when action choice is ambiguous. The excerpt ends during its description of router fitting, so it does not establish the complete fitting procedure or outcomes."
+    },
+    {
+      "title": "C. Detailed Results and Cost Analysis",
+      "page": 16,
+      "left": 55.44,
+      "top": 0.09725126262626266,
+      "children": [
+        {
+          "title": "C.1. Results by seed and deployment status",
+          "page": 16,
+          "left": 55.44,
+          "top": 0.1217121212121213,
+          "children": [],
+          "summary": "The seed-level results show benchmark-specific tradeoffs rather than a consistently best method. On ALFWorld, RRSI saved 20.64–24.76% of tokens while quality rose 0.36–1.46 percentage points; on HotpotQA, AFlow saved about 79–81%, with quality changes from −0.40 to +2.20 points. By contrast, AppWorld had no finalist for several methods, and diagnostic or baseline-reuse statuses should not be read as qualifying deployments."
+        },
+        {
+          "title": "C.2. Paired uncertainty",
+          "page": 18,
+          "left": 55.44,
+          "top": 0.09725126262626266,
+          "children": [],
+          "summary": "The authors estimate paired uncertainty by resampling task groups within each benchmark, preserving task pairing with the native harness and both observed seeds; reported 95% intervals use 2,000 replicates. The intervals are descriptive and conditional on the observed searches, with no adjustment for adaptive selection or multiple comparisons. For example, HotpotQA AFlow’s token saving is estimated at 79.70% (95% CI 79.22–80.17), while its quality change interval, −0.55 to 2.30 percentage points, includes zero."
+        },
+        {
+          "title": "C.3. Cost components and activation",
+          "page": 19,
+          "left": 55.44,
+          "top": 0.09725126262626266,
+          "children": [],
+          "summary": "HotpotQA cost breakdowns show AFlow’s large token reduction came primarily from lower input-token use: its totals were 6.399k and 5.868k tokens per task versus 30.303k and 30.133k for the native baseline, with similar call counts and modestly different EM. RRSI S02 reduced total cost to 26.050k, while its S01 result reused baseline data. On ALFWorld, the authors attribute RRSI’s S02 savings to cheaper code checking despite higher planning cost; both policies made one planning call and one code check per task."
+        },
+        {
+          "title": "C.4. Search expenditure and amortization",
+          "page": 20,
+          "left": 55.44,
+          "top": 0.4116944444444445,
+          "children": [],
+          "summary": "The authors estimate amortization by dividing search and selection token costs by the mean tokens saved per task, rounding up; the estimate assumes savings persist and excludes baseline archive construction and final testing. Including additional Table 9 costs raises RRSI’s ALFWorld break-even point from 79,542 to 79,896 tasks in S01 and from 87,461 to 87,534 in S02. Candidate evaluation accounted for nearly all AFlow search costs in both HotpotQA runs, while RRSI’s proposal-versus-evaluation cost balance differed between ALFWorld seeds."
+        }
+      ],
+      "summary": "Across the reported tests, results vary substantially by benchmark and seed: RRSI passed on both ALFWorld seeds, saving about 21–25% of tokens with quality gains of 0.36–1.46 percentage points, while AFlow passed on both IFBench seeds with 13–22% savings but modest quality declines. On HotpotQA, AFlow saved about 79–81% and RRSI’s S02 run saved 13.55%; several methods had no finalist on AppWorld. These are observed test outcomes, not evidence of uniform gains across tasks."
+    },
+    {
+      "title": "D. Mechanism Controls and Attribution Limits",
+      "page": 22,
+      "left": 55.44,
+      "top": 0.09725126262626266,
+      "children": [
+        {
+          "title": "D.1. Three-arm evaluation of callback reuse",
+          "page": 22,
+          "left": 55.44,
+          "top": 0.1217121212121213,
+          "children": [],
+          "summary": "During HarnessMM search, the authors evaluated a fixed policy on Evolve with at most two candidate actions and one fast substitution step, using native, authorship-only, and enabled-substitution arms. Screening batches contained 10 tasks, with each task–seed pair counted once; repeated records were identical across arms. Since generating an action bank can change the current action, the enabled and authorship-only arms may follow different trajectories, and their cost difference includes those effects rather than isolating substitution cost."
+        },
+        {
+          "title": "D.2. Attribution to individual edits",
+          "page": 22,
+          "left": 55.44,
+          "top": 0.29775631313131323,
+          "children": [],
+          "summary": "Reported Test outcomes measure complete policies, not the causal contribution of individual edits. The authors list proposed held-out comparisons for AFlow HotpotQA/S01, RRSI ALFWorld/S02, and HarnessMM AppWorld/S02, but did not run them. HarnessMM’s reported policy was diagnostic after failing Selection, and the callback controls used a separate fixed policy on Evolve, limiting attribution from those controls to the tested policy."
+        }
+      ],
+      "summary": "The three-arm callback-reuse control compares native execution, action-bank generation with native callbacks retained, and guarded substitutions, using pooled screening batches of 10 tasks. Because bank generation can itself alter actions and downstream trajectories, the enabled-versus-authorship-only cost difference does not isolate substitution costs; certificates identify replaced callbacks but cannot establish their counterfactual output lengths. The authors also report that held-out component comparisons to attribute individual edits or routing decisions were proposed but not run."
+    },
+    {
+      "title": "E. Selected Artifacts and Inherited Changes",
+      "page": 23,
+      "left": 55.44,
+      "top": 0.09725126262626266,
+      "children": [
+        {
+          "title": "E.1. How AFlow reduced repeated demonstrations on HotpotQA",
+          "page": 23,
+          "left": 55.44,
+          "top": 0.2138257575757576,
+          "children": []
+        },
+        {
+          "title": "E.2. Stopping and retrieval instructions in RRSI on HotpotQA",
+          "page": 24,
+          "left": 55.44,
+          "top": 0.09725126262626266,
+          "children": [],
+          "summary": "RRSI’s selected HotpotQA S02 policy added evidence-based stopping, specified that only the first sentence is accepted, and used focused BM25 queries when evidence was insufficient. Its final policy had a cost ratio of 0.864 on Selection and 0.865 on Test, while exact match changed by −2.0 and +3.5 percentage points, respectively. The cost-ratio ordering of intermediate revisions differed across Evolve and Selection, so those comparisons do not establish a consistent advantage at each revision."
+        },
+        {
+          "title": "E.3. Planning and code checking in RRSI on ALFWorld",
+          "page": 25,
+          "left": 55.44,
+          "top": 0.09725126262626266,
+          "children": [],
+          "summary": "The selected RRSI ALFWorld policies combined concise planning instructions and shorter demonstration notes with a local Python syntax preflight; the helper checks the exact code snippet but does not execute it, and missing or failed checks trigger the native review procedure. S01’s selected policy had a Test cost ratio of 0.752 and success 0.36 percentage points above native. S02 reached a Selection cost ratio of 0.753 with success up 3.125 points, and a Test ratio of 0.794 with success up 1.46 points. These are whole-policy results, and the authors note they did not compare either method against equal-budget direct search."
+        }
+      ],
+      "summary": "The section traces tested policies through accepted parent revisions, defining depth by parent–child links and noting that revised RRSI proposals do not increase depth. Across 34 candidate-testing runs, 16 tested first-generation policies and 18 later descendants; five diagnostic tests outside the Test columns of Table 5 add four first-generation policies and one later descendant. The excerpts describe AFlow’s reduction of repeated HotpotQA demonstrations and RRSI’s stopping, retrieval, planning, and syntax-check revisions, but these are policy-level histories rather than isolated causal tests."
+    },
+    {
+      "title": "F. Search Histories and Retrospective Selection",
+      "page": 26,
+      "left": 55.44,
+      "top": 0.09725126262626266,
+      "children": [
+        {
+          "title": "F.1. When the selected policies emerged",
+          "page": 26,
+          "left": 55.44,
+          "top": 0.1217121212121213,
+          "children": []
+        },
+        {
+          "title": "F.2. Evaluation costs during search",
+          "page": 26,
+          "left": 55.44,
+          "top": 0.4034204545454545,
+          "children": [],
+          "summary": "Search-cost totals distinguish evaluation spending at a candidate’s first nomination from spending through the end of its search. Selection costs are zero when a run has no nominees or when all measurements can be reused, as in HarnessMM on τ²-Bench S01. The reported totals count only the final trajectory for each new evaluation; they exclude some additional attempts and improvement-model calls, which Table 16 accounts for separately and which may only be attributable to a run as a whole."
+        },
+        {
+          "title": "F.3. Reading the search histories",
+          "page": 26,
+          "left": 55.44,
+          "top": 0.5115378787878787,
+          "children": [],
+          "summary": "The figures plot nominee quality changes and mean-cost ratios against proposal or evaluation round, relative to the paired native harness H₀; parity lines and different markers distinguish the baseline, seeds, and selected test candidates. Evolve points use the matched tasks from each round, but batches and parents vary, so the authors leave points unconnected. Shared gates allow quality loss of 200/(n+m) percentage points and cost up to 103% of the parent’s mean; Selection then chooses the cheapest qualifying policy on its fixed task set, with ties broken by quality."
+        }
+      ]
+    },
+    {
+      "title": "G. Paired Execution Cases",
+      "page": 36,
+      "left": 55.44,
+      "top": 0.09725126262626266,
+      "children": [],
+      "summary": "Paired test executions compare each S02 candidate with H₀ on the same task and execution seed 102; examples were selected near the median cost ratio, so they illustrate mechanisms rather than average performance. AFlow on HotpotQA kept the same three calls and exact match while reducing input tokens from 24,388 to 3,694 by retaining fewer demonstrations. RRSI used one fewer call but changed an exact-match answer from “child actor” to “child actress.” HarnessMM examples show native routing with nearly unchanged τ²-Bench cost and an empty ALFWorld action bank that did not replace calls and slightly increased token cost."
+    },
+    {
+      "title": "H. Cost Distributions, Failure Structure, and Task Categories",
+      "page": 38,
+      "left": 55.44,
+      "top": 0.09725126262626266,
+      "children": [
+        {
+          "title": "H.1. Is the average saving a tail effect?",
+          "page": 38,
+          "left": 55.44,
+          "top": 0.1217121212121213,
+          "children": [],
+          "summary": "Trimming task pairs above the within-seed 90th percentile of baseline cost barely changed AFlow’s HotpotQA savings: 78.88% to 79.04% in S01 and 80.53% to 80.83% in S02. By contrast, trimmed RRSI savings on ALFWorld dropped from 24.76% to 21.69% and from 20.64% to 17.50%; its median and 95th-percentile costs were lower in both runs, but maximum costs rose. On HotpotQA S02, RRSI’s median fell from 25,551.5 to 16,910 tokens while its 95th percentile rose from 45,397.7 to 72,599.2, showing that average savings need not imply lower tail cost."
+        },
+        {
+          "title": "H.2. Which outcome pairs contribute to savings?",
+          "page": 38,
+          "left": 55.440000000000005,
+          "top": 0.5618888888888889,
+          "children": []
+        },
+        {
+          "title": "H.3. Quality and cost by task category",
+          "page": 40,
+          "left": 55.44,
+          "top": 0.09725126262626266,
+          "children": [],
+          "summary": "Post hoc task-category comparisons (unadjusted for multiple testing) show that quality and token-cost changes varied substantially by task and seed. AFlow saved tokens on both HotpotQA categories, with exact match in S01 down 2.99 percentage points on comparison questions but up 0.25 points on bridge questions; on IFBench sentence constraints it lost 20 points in both runs despite token savings. RRSI reduced ALFWorld mean cost in all six categories in both runs, saving 7.70%–33.50%, but lost individual tasks in some categories. The authors also report an S01 RRSI quality decline across all AppWorld difficulty levels; the diagnostic result did not pass Selection."
+        }
+      ],
+      "summary": "The cost and outcome analyses test whether aggregate token savings depend on unusually expensive tasks, and partition savings by whether each policy succeeded. AFlow’s HotpotQA savings remained about 79–81% after trimming the highest-cost baseline decile, while RRSI’s ALFWorld savings fell from 24.76% to 21.69% in S01 and from 20.64% to 17.50% in S02; its maxima nevertheless increased in both runs. Savings can also arise on joint failures: on AppWorld S01, joint failures contributed 13.05 of RRSI’s 15.97 percentage points saved. Post hoc category results are seed-specific, unadjusted for multiple testing, and include quality losses such as AFlow’s 20-point sentence-constraint decline on IFBench."
+    },
+    {
+      "title": "I. Candidates Selected for Testing and Key Ancestors",
+      "page": 41,
+      "left": 55.44,
+      "top": 0.09725126262626266,
+      "children": [],
+      "summary": "The table indexes tested candidates by benchmark, method, seed, first nomination round, parent, ancestry depth, and Selection outcome; it also records parent links for 269 nominees. Counts differ by benchmark: IFBench had 8 tested candidates and no ancestors, ALFWorld 8 and 10, HotpotQA 7 and 7, τ²-Bench 8 and none, and AppWorld 3 and none. Selection outcomes were not uniformly Pass: for example, RRSI had failing ALFWorld candidates, AFlow had failing HotpotQA candidates, and all three listed AppWorld candidates failed. A star marks a candidate selected for testing, while Native identifies the original AFlow workflow."
+    }
+  ]
+}

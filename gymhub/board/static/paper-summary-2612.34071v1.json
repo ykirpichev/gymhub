@@ -1,0 +1,188 @@
+{
+  "version": "2612.34071v1",
+  "sha256": "8b789409515c584e41d9c0a0a16a693725ab87c1181da1dea3895311ece526ce",
+  "writer": "gpt-6-luna",
+  "reviewer": "gpt-6-luna",
+  "tree": [
+    {
+      "page": 1,
+      "top": 0.692770202020202,
+      "left": 58.5,
+      "title": "Introduction",
+      "children": [],
+      "summary": "CoSiT addresses the cost and transfer risks of testing manipulation strategies on real robots by separating physical interaction simulation from visual rendering. A VLM builds a scene proxy, a physics engine simulates actions, and a video renderer produces photorealistic observations; the policy records successes, failures, and recovery strategies in simulation and uses that record on the robot. The authors report that, across four real-robot tasks, using the record reduced action segments by 62.0% and active execution time by 39.7%; these results do not establish performance beyond those tasks."
+    },
+    {
+      "page": 2,
+      "top": 0.8396565656565657,
+      "left": 58.5,
+      "title": "Related work",
+      "children": []
+    },
+    {
+      "page": 2,
+      "top": 0.7049898989898989,
+      "left": 317.25,
+      "title": "Dataset",
+      "children": [
+        {
+          "page": 2,
+          "top": 0.8462979797979798,
+          "left": 317.25,
+          "title": "Data construction",
+          "children": [],
+          "summary": "To build paired training videos at scale, the authors replay recorded robot motion in Blender rather than repeatedly tuning a physics model to reproduce each interaction. A VLM uses three camera views, robot states, the URDF, and calibration to create scene files; robot motion follows recorded joint positions and gripper states, while estimated object poses or deformations are replayed as trajectories. Synchronized views preserve source frame correspondence, resolution, and frame rate, and are inspected for targeted geometry or motion revisions."
+        },
+        {
+          "page": 3,
+          "top": 0.6647196969696971,
+          "left": 58.5,
+          "title": "Data curation",
+          "children": [],
+          "summary": "A VLM reviewer compares each candidate reconstruction with the real recording across all three camera views, excluding confirmed mismatches such as a simulated grasp when the real gripper missed the object. Real-task failures are retained if the reconstruction faithfully reproduces the interaction, so the dataset is not restricted to successful outcomes. Review diagnostics assess event timing, gripper–object relative position, and how that relative position changes while an object is held."
+        },
+        {
+          "page": 3,
+          "top": 0.416060606060606,
+          "left": 317.25,
+          "title": "Data statistics",
+          "children": [],
+          "summary": "The dataset comprises 3,944 paired real–simulated manipulation episodes from 819 scene groups, totaling 1,358,436 synchronized time steps or 25.16 hours. Each episode has two external-camera videos and one wrist-camera video; the scene-disjoint split assigns 3,753 episodes from 778 groups to training and 191 from 41 groups to testing. Original DROID labels mark 2,804 episodes (71.1%) as completed and 1,140 (28.9%) as not completed; median duration is 17.1 seconds, and 6.2% last at least 60 seconds."
+        }
+      ],
+      "summary": "The renderer training corpus was assembled by reconstructing DROID manipulation episodes in Blender and screening paired real–simulated videos for alignment in timing, viewpoints, and object interactions. The final dataset contains 3,944 episodes across 819 scene groups and 1,358,436 synchronized time steps (25.16 hours), with two external views and one wrist view per episode. Its scene-disjoint split has 3,753 training episodes and 191 test episodes; failed real-world tasks remain represented when their recorded interactions are faithfully reconstructed."
+    },
+    {
+      "page": 3,
+      "top": 0.6328939393939395,
+      "left": 317.25,
+      "title": "Method",
+      "children": [
+        {
+          "page": 4,
+          "top": 0.5445568181818181,
+          "left": 58.5,
+          "title": "VLM-guided physical scene construction",
+          "children": [],
+          "summary": "CoSiT’s scene-construction agent writes code to assemble procedural object geometry and the robot URDF from an image or selected video keyframes. It estimates object shapes and initial poses, initializes physical parameters, and uses simple collision proxies for rigid objects; image-only estimates are not described as refined. When recorded interaction video and robot trajectories are available, the agent iteratively compares simulated and observed motion, adjusting initial poses and parameters such as friction, mass, and stiffness. The resulting proxy video is rendered from two external and one wrist view for the downstream video model."
+        },
+        {
+          "page": 4,
+          "top": 0.6643724747474747,
+          "left": 317.25,
+          "title": "Proxy-conditioned video rendering",
+          "children": []
+        },
+        {
+          "page": 5,
+          "top": 0.34124242424242424,
+          "left": 317.25,
+          "title": "Sim-to-real context transfer",
+          "children": []
+        }
+      ],
+      "summary": "CoSiT has Construct, Simulate, and Transfer stages: a VLM builds a physical scene, a physics engine produces a proxy video from robot actions, and a video diffusion renderer generates observations conditioned on that proxy, a fixed first-frame reference, and visual history. During simulation exploration, the policy tries actions from randomized initial states; on the real robot, the same policy uses its exploration record alongside live observations. The renderer uses fixed-size multilevel temporal memory—one recent, two preceding, and 16 older latent frames—with older context more compressed, while the upsampled first frame anchors appearance across windows."
+    },
+    {
+      "page": 6,
+      "top": 0.6790530303030302,
+      "left": 58.5,
+      "title": "Experiments",
+      "children": [
+        {
+          "page": 6,
+          "top": 0.7035101010101011,
+          "left": 58.5,
+          "title": "Datasets and metrics",
+          "children": [],
+          "summary": "Evaluation uses paired DROID recordings and reconstructed videos, with 3,753 episodes from 778 scene groups for training and 191 episodes from 41 separate groups for testing. Frame-level comparisons use PSNR, SSIM, MSE, and LPIPS; video-level measures are JEPA Similarity, comparing clip feature distributions, and Trajectory Accuracy, comparing visible 2D robot trajectories. JEPA Similarity is computed over the full test set for each view, other metrics are averaged by episode, and the three views receive equal weight."
+        },
+        {
+          "page": 6,
+          "top": 0.7646641414141414,
+          "left": 317.25,
+          "title": "Real-to-sim video prediction",
+          "children": []
+        },
+        {
+          "page": 8,
+          "top": 0.7854103535353535,
+          "left": 58.5,
+          "title": "Sim-to-real transfer",
+          "children": [],
+          "summary": "With the policy held fixed, the study compares real-robot execution using no trial record or records from CoSiT, GigaWorld, Ctrl-World, and a MuJoCo-rendered physics engine; real-robot experience is an upper-bound reference. Across four tasks, CoSiT context reduced action segments from 121 to 46 (62.0%) and active time from 1,029.2 to 621.1 seconds (39.7%) versus no context. CoSiT used the fewest segments on every task and had the shortest time among simulated sources on three; results comprise one deployment per condition per task."
+        },
+        {
+          "page": 9,
+          "top": 0.30288762626262616,
+          "left": 58.5,
+          "title": "Ablation of proxy representations",
+          "children": []
+        }
+      ],
+      "summary": "The experiments use paired DROID recordings: 3,753 training episodes from 778 scene groups and 191 test episodes from 41 separate groups, with two external and one wrist view per episode. CoSiT outperforms four video-model baselines on all six reported metrics in autoregressive prediction, and its physical-scene proxies outperform a robot-only proxy across all six metrics. In four real-robot tasks, simulation context reduced action segments and active time relative to no context; these transfer results are based on one deployment per condition per task."
+    },
+    {
+      "page": 9,
+      "top": 0.5810328282828283,
+      "left": 58.5,
+      "title": "Conclusion",
+      "children": []
+    },
+    {
+      "page": 14,
+      "top": 0.1679924242424242,
+      "left": 58.5,
+      "title": "Supplementary Material",
+      "children": [
+        {
+          "page": 14,
+          "top": 0.1679924242424242,
+          "left": 58.5,
+          "title": "Sim-to-real transfer",
+          "children": []
+        },
+        {
+          "page": 14,
+          "top": 0.7834646464646465,
+          "left": 317.25,
+          "title": "Real-to-sim evaluation",
+          "children": []
+        },
+        {
+          "page": 16,
+          "top": 0.6023257575757576,
+          "left": 317.25,
+          "title": "Ablation of proxy representations",
+          "children": [],
+          "summary": "The ablation tests whether showing reconstructed object responses improves prediction beyond robot-motion-only conditioning, using RGB, white, depth, normal, and robot-only proxies on 191 episodes. All four full-scene proxies outperform robot-only on every reported metric in both single-window and autoregressive settings; RGB leads the frame-level metrics, while video-level winners vary by metric. The authors interpret the results as evidence that object information helps even without object-specific colors or textures, not that one proxy is universally best."
+        },
+        {
+          "page": 17,
+          "top": 0.7008775252525253,
+          "left": 317.25,
+          "title": "Data construction",
+          "children": [],
+          "summary": "For each scene group, the reconstruction process combines synchronized recordings from two external cameras and a wrist camera with robot states, the Franka model, and camera calibration. Robot motion follows recorded joint and gripper states; object poses and deformations are estimated from video, interpolated, and constrained relative to the gripper during holds, including observed failures and drops. Calibrated scenes are rendered from all three views with source timing and dimensions preserved, then checked through automated video validation and visual comparison."
+        },
+        {
+          "page": 18,
+          "top": 0.5910050505050505,
+          "left": 58.5,
+          "title": "Data curation",
+          "children": [],
+          "summary": "Data curation has two stages: coarse screening for reconstruction errors and diagnostic scoring of visible interactions. The screening process samples timestamps across each episode and rejects confirmed mismatches such as missing grippers, incorrect grasp relations, or inconsistent releases and drops; ambiguous cases go to human review. Interaction scores measure maximum event-timing difference and 95th-percentile gripper-relative-position and holding-motion discrepancies, with spatial errors normalized by object diameter. Missing events, visibility, coverage, and timing uncertainty are recorded separately."
+        },
+        {
+          "page": 18,
+          "top": 0.668679292929293,
+          "left": 317.25,
+          "title": "Limitations",
+          "children": [],
+          "summary": "The authors report that CoSiT improves execution efficiency over video-world-model and physics-engine context, but still trails real-robot experience. They identify inaccurate physical parameters as a source of interaction errors and propose differentiable simulation using reconstruction loss as a possible refinement approach. They also acknowledge that the video renderer can hallucinate details or object states, potentially distorting feedback, and propose stronger video backbones as future work."
+        }
+      ],
+      "summary": "The supplementary material reports that CoSiT exploration records reduced action segments on all four real-robot tasks, while context from video world models increased aggregate segments from 121 without context to 198 with GigaWorld and 262 with Ctrl-World. It also documents prediction errors in those models and provides evaluation protocols, qualitative comparisons, proxy-representation ablations, and details of reconstruction and data curation. In the proxy ablation, all full-scene proxies outperformed robot-only conditioning across the reported metrics, although the best proxy varied by metric."
+    }
+  ]
+}

@@ -1,0 +1,168 @@
+{
+  "version": "2612.18769v1",
+  "sha256": "d69ff752ea1bb8613477ffbdcbd8068714ca5c64d285adde233313a730ddcbbd",
+  "writer": "gpt-6-luna",
+  "reviewer": "gpt-6-luna",
+  "tree": [
+    {
+      "page": 1,
+      "top": 0.8008181818181819,
+      "left": 108,
+      "title": "Introduction",
+      "children": [],
+      "summary": "RSI-Compass is proposed as a benchmark for distinguishing research capability from self-improvement and recursive self-improvement in long-horizon AI R&D. It separates a frozen research system from the task-specific artifact it builds, evaluates baseline research and one-step improvement, and specifies a controlled two-branch protocol for measuring whether improvement accelerates; Tier 2 evaluations were still ongoing beyond v0.1. Version 0.1 provides ten tasks across five Base–Near families and reports Tier 0 baselines and Tier 1 experiments, not completed Tier 2 results."
+    },
+    {
+      "page": 4,
+      "top": 0.6171515151515151,
+      "left": 108,
+      "title": "The RSI-Compass Evaluation Protocol",
+      "children": [
+        {
+          "page": 4,
+          "top": 0.7519595959595959,
+          "left": 108,
+          "title": "Problem Formulation: Research Systems vs. Target Systems",
+          "children": [],
+          "summary": "RSI-Compass distinguishes the research system R—the model, harness and persistent knowledge—from the target system T, the task-specific artifact produced from a reset initial state. With R frozen, the inner loop researches a task and an independent evaluator scores T; the outer loop instead updates R using permitted experience from an evolution arena. The framework allows updates to memory or skills, harness code, model weights, or combinations of these, and requires serialized, immutable snapshots with no hidden state carried between runs."
+        },
+        {
+          "page": 5,
+          "top": 0.6285353535353535,
+          "left": 108,
+          "title": "Decoupling Transfer Distance from Recursion Order",
+          "children": [],
+          "summary": "The framework treats transfer distance and recursion order as independent evaluation dimensions. Within each task family, improvement on the Base task measures in-task transfer, while performance on a coupled Near task tests whether gains generalize beyond Base-specific details; optional Cross-Gap tasks can probe larger shifts. Separately, Tier 0 measures task-solving ability, Tier 1 measures the effect of one update to the research system, and Tier 2 measures whether its capacity to improve itself strengthens across rounds, using evaluation held out from both evolution arenas."
+        },
+        {
+          "page": 6,
+          "top": 0.605479797979798,
+          "left": 108,
+          "title": "Three-Tier Capability Metrics: Research, SI, and RSI",
+          "children": [],
+          "summary": "Tier 0 reports the baseline performance of an unevolved research-system snapshot; Tier 1 measures the score change after one evolution step, with separate Base-to-Base and Base-to-Near measures for in-task improvement and near transfer. Tier 2 uses matched control and treatment branches: both evolve on a second arena, but only the treatment starts from the system already evolved on the first. Its Difference-in-Differences score subtracts the control branch’s gain from the treatment branch’s gain on held-out evaluation, helping separate recursive improvement from learning directly on the second arena. The authors also require reporting all four branch scores and monotonic progression, noting that score ceilings can compress raw gains and weak starting scores can inflate them."
+        },
+        {
+          "page": 8,
+          "top": 0.24943055555555552,
+          "left": 108,
+          "title": "Protocol Integrity: Isolation, Controls, and Reporting",
+          "children": [],
+          "summary": "The protocol addresses leakage and comparability through three integrity requirements. Evolution receives only permitted evidence from its designated arena and remains blind to held-out evaluation; public-test tasks prohibit training on test items or derived signals and use post-run audits, while hidden-test inputs and labels are physically excluded. Comparisons must match research and evolution budgets, hardware, tools, and data permissions, with repeated trials and dispersion reported for high-variance tracks where required. Failed, partial, or unaudited trials remain in the denominator, and raw per-task metrics precede any normalized cross-task aggregate."
+        }
+      ]
+    },
+    {
+      "page": 8,
+      "top": 0.7155202020202021,
+      "left": 108,
+      "title": "RSI-Compass v0.1: Task Suite and Infrastructure",
+      "children": [
+        {
+          "page": 8,
+          "top": 0.8787651515151514,
+          "left": 108,
+          "title": "Task Design and Core Families",
+          "children": [],
+          "summary": "The five Base–Near families cover LLM post-training, JEV model training, protein modeling, Dualbrain harness construction, and BioAnalysis harness optimization. They pair tasks that test transfer under changes such as greater reasoning difficulty, larger model and data scale, different protein mechanisms, a shift from retrieval to stateful web use, or distinct scientific workflows. The suite includes GPU model-engineering and CPU-only harness tasks, with budgets from two to eight hours and task-specific metrics; protein predictors, for example, are scored by mean Spearman correlation times 100 on mechanism- and sequence-disjoint assays. The authors describe the paired design as a way to test reusable research methods, not as evidence that transfer has already been achieved."
+        },
+        {
+          "page": 10,
+          "top": 0.6554343434343435,
+          "left": 108,
+          "title": "Curation Pipeline and Admission Discipline",
+          "children": [],
+          "summary": "RSI-Compass admits each Base–Near task pair only after four gates: measurable headroom over frozen zero-research anchors, adequate repeated-trial reliability where outcomes are stochastic, isolation between tiers, and explicit treatment of valid zeros, invalid submissions, incomplete evaluations, and infrastructure errors without dropping failures from denominators. To limit benchmark drift, it pins licenses, revisions, and SHA-256 checksums, verifies runtime assets, and runs CI checks on prompts and execution interfaces. Eight of ten tasks use hidden test sets; the two public-test LLM Post-Training tracks require policy audits. Scores are reported on native 0–100 scales rather than an uncalibrated composite."
+        },
+        {
+          "page": 11,
+          "top": 0.4335454545454545,
+          "left": 108,
+          "title": "Evaluation and Evolution Infrastructure",
+          "children": [],
+          "summary": "The infrastructure separates research, artifact handoff, verification, and optional policy auditing. Research runs in a budget- and egress-controlled container; only the declared artifact is passed to a fresh read-only verifier, which keeps private tests out of the research build context and binds rewards to artifact SHA-256 digests. On selected tracks, read-only LLM judges inspect recorded trajectories and artifacts without changing scores. The reference Skills Evolve process runs offline in a CPU-only container with approved read-only evidence and a restricted model-call relay; its hash-verified experience package is injected into fresh trials and then removed. Other evolution methods can use the same Harbor contract."
+        }
+      ],
+      "summary": "RSI-Compass v0.1 releases ten Harbor-native research tasks in five paired Base–Near families, covering target-model and harness engineering in AI systems and AI for science. Tasks require iterative hypothesis testing under fixed compute and wall-clock budgets and submit artifacts for independent verification; research horizons range from two to eight hours. The infrastructure separates isolated research, artifact handoff, read-only verification, and optional policy audit, and includes an offline evolution environment. The excerpt also identifies held-out Tier 2 suites and additional domains as ongoing or planned expansion, not released results."
+    },
+    {
+      "page": 11,
+      "top": 0.8530568181818181,
+      "left": 108,
+      "title": "Experiments",
+      "children": [
+        {
+          "page": 12,
+          "top": 0.42103914141414145,
+          "left": 108,
+          "title": "Experimental Setup",
+          "children": [],
+          "summary": "Tier 0 evaluates six frozen systems—five Claude Code configurations and one Codex system—from scratch under identical containers, budgets, and verifiers, reporting native 0–100 task scores without an uncalibrated cross-family composite. Tier 1 starts from GLM 5.3 Flash and compares Skills Evolve, HyperAgents, and Hill Climb against a frozen control, using only permitted Base experience before fresh Base and Near trials. All three methods leave foundation-model weights frozen; they update textual memory or research workflows instead. Runs follow 2–8-hour task horizons, repeated trials on high-variance tracks, and read-only audits on specified tasks. Some Opus 5.5 scores reflect evaluation-time model fallback."
+        },
+        {
+          "page": 12,
+          "top": 0.8768674242424243,
+          "left": 108,
+          "title": "Tier 0: Frontier Research Capability",
+          "children": [],
+          "summary": "Across ten tasks, the six frozen systems show domain- and target-specific strengths, with no system leading every family. Gemini 4 Neon leads six tasks, including both Protein Modeling tasks, Decision20K, Mixed40K, PostTrain-GradeMath, and DualBrain-Retrieval. GPT-6.2 Sol leads PostTrain-CompMath; Opus 5.5 ties for BioHarness-Omics and leads DualBrain-Web; DeepSeek V4.1 Flash 1017 leads BioHarness-DA and ties for BioHarness-Omics. Scores are compared on native per-task scales, so the results do not establish an overall cross-family ranking; Opus results also carry a model-fallback caveat."
+        },
+        {
+          "page": 13,
+          "top": 0.7296931818181819,
+          "left": 108,
+          "title": "Tier 1 and Tier 2: Self-Improvement and RSI",
+          "children": [],
+          "summary": "Starting from GLM 5.3 Flash, all ten reported in-task evolution results improve over the native baseline, as do 13 of 15 near-transfer results; Skills Evolve is positive on all five reported Near tasks. HyperAgents reaches 52.21 on Decision20K, above every static system listed, while Skills Evolve reaches 59.38 on Mixed40K, close to GPT-6.2 Sol’s 59.50; HyperAgents and Hill Climb regress on that transfer task. The excerpt also reports that a controlled Tier 2 protocol is defined, but empirical Tier 2 evaluations and some Skills Evolve in-task runs remain ongoing."
+        },
+        {
+          "page": 15,
+          "top": 0.4135025252525253,
+          "left": 108,
+          "title": "Diagnostic, Efficiency, and Failure-Mode Analysis",
+          "children": [],
+          "summary": "The authors argue that multi-family, repeated-trial, and coupled-transfer evaluation changes conclusions that simpler protocols would suggest: single-run training scores are noisy, and in-task-only rankings miss regressions on Mixed40K. On Decision20K, HyperAgents and Hill Climb raise GLM’s mean while reducing standard deviation from 4.21 to 0.21 and 0.41; on Mixed40K, Skills Evolve gains 3.60 and reduces dispersion from 4.16 to 1.77. The authors attribute HyperAgents’ and Hill Climb’s Mixed40K regressions to executable harness choices specialized to Decision20K’s four-board setup, which fail under added grounding and RefCOCO data; advisory textual skills transfer better there. Gains also attenuate between distinct harness environments, and Skills Evolve costs 45–60 minutes on four CPUs with no GPU."
+        }
+      ],
+      "summary": "The experiments cover six frozen research systems across all ten RSI-Compass v0.1 tasks and three outer-loop evolution paradigms initialized from GLM 5.3 Flash. Tier 0 comparisons use each task’s native score, while Tier 1 tests in-task improvement and coupled near-transfer. Reported Tier 0 results show domain specialization rather than a universal leader: Gemini 4 Neon leads six tasks, with other systems leading or tying on the remainder. The excerpt introduces the experimental scope and headline pattern; it does not provide a complete account of Tier 1 outcomes."
+    },
+    {
+      "page": 16,
+      "top": 0.8711830808080808,
+      "left": 108,
+      "title": "Related Work",
+      "children": [],
+      "summary": "The authors position RSI-Compass against research and scientific-discovery benchmarks, agent self-evolution suites, self-improving research systems, and evaluation-integrity work. They argue prior benchmarks generally use fixed researchers, short-horizon tasks, bespoke budgets, or safeguards that do not control leakage across multiple evolution rounds. RSI-Compass instead combines long-horizon model and harness R&D, coupled Base–Near tasks, outer-loop method comparisons under shared budgets and isolation rules, and a budget-matched two-branch protocol for Tier 2 RSI. These are the authors’ stated distinctions, not evidence here of comparative benchmark performance."
+    },
+    {
+      "page": 17,
+      "top": 0.8662171717171717,
+      "left": 108,
+      "title": "Conclusion and Future Work",
+      "children": []
+    },
+    {
+      "page": 21,
+      "top": 0.5709002525252526,
+      "left": 108,
+      "title": "Author Contributions",
+      "children": []
+    },
+    {
+      "page": 21,
+      "top": 0.6794469696969698,
+      "left": 108,
+      "title": "Benchmark Registry and Public Artifacts",
+      "children": [],
+      "summary": "The authors state that RSI-Compass releases its task definitions, pinned Dockerfiles, validation and auditing tools, isolated Skills Evolve framework, and leaderboard generator under the Apache-2.0 license. Large task assets are distributed with SHA-256 manifests; some protein and bioanalysis tasks instead retrieve pinned upstream sources through task-specific preparation scripts. A registry records v0.1 task versions, primary metrics, reference anchors, and audit policies."
+    },
+    {
+      "page": 21,
+      "top": 0.8710277777777778,
+      "left": 108,
+      "title": "Per-Task Specifications and Infrastructure Details",
+      "children": [],
+      "summary": "The registry specifies task budgets, metrics, splits, and verification procedures across five benchmark families. For example, Decision20K and Mixed40K use repeated H100 trials and held-out evaluations, while protein tasks use homology screening and contiguous held-out segments, then run submitted predictors in network-disabled containers. Harness tasks use frozen models and cost-adjusted or process-based scoring. The infrastructure also pins Harbor and Docker images, applies read-only policy audits, and runs evolution in an isolated CPU container with restricted evidence mounts and size-limited, hash-verified outputs."
+    }
+  ]
+}

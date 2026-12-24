@@ -1,0 +1,448 @@
+{
+  "version": "2609.19969v1",
+  "sha256": "0cfdda19c8e1691b5226dd0d4949e2397051268e8a823c2fb61db94ea20c4ac0",
+  "writer": "gpt-6-luna",
+  "reviewer": "gpt-6-luna",
+  "tree": [
+    {
+      "page": 4,
+      "top": 0.10101082089109024,
+      "left": 70.866,
+      "title": "Introduction",
+      "children": [],
+      "summary": "The authors present DeepSeek-V4.1-Flash as a 552B-parameter multimodal MoE model with a one-million-token context, designed to reduce long-context KV storage and serving costs. They report roughly one-quarter the runtime KV cache and one-eighth the persistent KV cache of DeepSeek-V4-Flash at the same sequence length, attributing the reductions to architecture, cache precision, and deployment changes. The introduction also reports nearly constant decode FLOPs across context lengths: a 256-fold increase from 4K to 1M tokens raises FLOPs by only one-quarter. These are author-reported results; bounded SWA replay is described as causing negligible, not zero, performance degradation."
+    },
+    {
+      "page": 7,
+      "top": 0.6239544358526647,
+      "left": 70.866,
+      "title": "Architecture",
+      "children": [
+        {
+          "page": 7,
+          "top": 0.674033424794213,
+          "left": 70.866,
+          "title": "Overview",
+          "children": [
+            {
+              "page": 8,
+              "top": 0.36713466129779426,
+              "left": 70.866,
+              "title": "Multimodal Architecture",
+              "children": [],
+              "summary": "The image pathway encodes each image into spatial features, applies a 3 × 3 pixel-unshuffle, and uses an MLP projector to map the result to the language backbone’s hidden dimension for joint processing with text. DeepSeek-ViT is trained from scratch and uses 2D-RoPE for variable-resolution inputs, linear patch projection, RMSNorm, and SwiGLU; the pixel-unshuffle reduces visual-token count ninefold and is reported to support resolutions up to about 1344 × 1344 pixels. To address differing text and image routing patterns, the authors maintain separate expert-wise correction biases and update them independently by modality, while retaining original routing scores to weight expert outputs."
+            }
+          ],
+          "summary": "The model processes text and images jointly: a vision encoder and MLP projector map image features into the language-model embedding sequence. Its 40 layers comprise a 20-layer causal encoder and decoder, with global attention and sliding-window attention (SWA) except in the first two SWA-only layers. CED lets most prompt tokens avoid full decoder computation, which the authors say nearly halves prefill computation; CSA2 shares global KV and sparse selections to reduce cache and indexing costs. Main KV is also compressed to FP4, and DSpark is trained separately after backbone pre-training."
+        },
+        {
+          "page": 8,
+          "top": 0.9007245602157052,
+          "left": 70.866,
+          "title": "Causal Encoder-Decoder (CED)",
+          "children": [],
+          "summary": "CED targets prefill overhead in agentic workflows with frequent tool calls and KV-cache misses. The bottom half of the layers forms a causal encoder; for global attention, decoder KV entries are projected from the encoder’s final hidden states using layer-specific weights, so the decoder need not process the full prompt to construct global KV. SWA remains layer-specific, requiring replay, but Decoder SWA Bounded Replay processes only the last n_win prompt tokens. The authors report nearly half the baseline prefill computation with comparable performance; for sequence length N much greater than n_win, the stated complexity is approximately O(NL/2), rather than O(NL)."
+        },
+        {
+          "page": 9,
+          "top": 0.6712254570074475,
+          "left": 70.866,
+          "title": "Compressed Sparse Attention 2 (CSA2)",
+          "children": [
+            {
+              "page": 10,
+              "top": 0.7349297414151493,
+              "left": 70.866,
+              "title": "Cross-Layer KV and Index Reuse",
+              "children": [],
+              "summary": "CSA2 assigns each layer a Full, Reindex, or Reuse mode; all modes compute their own query and SWA KV, but differ in global KV and index production. Full computes its own main KV, indexer query and keys, and fresh Top-K indices. Reindex reuses the latest available main KV and indexer keys but scores them with its own query to generate fresh selections; Reuse also takes the latest available Top-K indices and performs no index scoring. Thus, the design shares cache storage across layers while allowing some layers to refresh sparse selections, or to avoid that computation entirely."
+            },
+            {
+              "page": 11,
+              "top": 0.6931558754706671,
+              "left": 70.866,
+              "title": "Hierarchical Sparse Indexer",
+              "children": [],
+              "summary": "The decoder’s Hierarchical Sparse Indexer uses the first Full Mode layer to score the full causally visible range and build a shared candidate pool through blockwise selection; later Reindex layers score only positions in that pool and can still produce distinct Top-K selections. For example, selecting 2,048 blocks of 8 positions creates 16,384 candidate positions. With a fixed pool size, later indexers’ per-query scoring is bounded independently of context length, but the initial Full Mode pass remains linear in the visible range. The candidate restriction is applied during both post-training and inference so the deeper indexers are optimized for the same search domain."
+            }
+          ],
+          "summary": "CSA2 reduces long-context attention costs by sharing main KV and indexer keys across layers and optionally reusing Top-K selections, while each layer still computes its own query and SWA KV. Its Full, Reindex, and Reuse modes trade off fresh KV and index computation against reuse; Reindex permits new selections using shared keys, whereas Reuse skips index scoring. CSA2 also removes overlapping source entries and absolute positional embeddings from the earlier CSA compressor, and derives indexer keys from main KV. A decoder-only hierarchical indexer further limits later searches, though the first Full Mode layer still scores the entire causally visible context."
+        },
+        {
+          "page": 12,
+          "top": 0.41541650334366725,
+          "left": 70.866,
+          "title": "Efficient Architectural Extensions",
+          "children": [
+            {
+              "page": 12,
+              "top": 0.458116856121346,
+              "left": 70.866,
+              "title": "Single-Pass mHC",
+              "children": [],
+              "summary": "mHC maintains n residual streams, but its original three-kernel implementation incurs (4n + 4)d activation traffic, twice the ideal lower bound. Single-Pass mHC uses the previous block’s input-mixing coefficients, removing the dependency that forced a second read; the authors report negligible performance degradation. Mega-mHC fuses residual update, mixing, coefficient prediction, pre-normalization, and FP8 conversion, achieving the ideal (n + 1)d reads and writes—half the original traffic—in deployment; pre-training retains the existing implementation."
+            },
+            {
+              "page": 13,
+              "top": 0.5058261768164487,
+              "left": 70.866,
+              "title": "Engram",
+              "children": [],
+              "summary": "Engram adds conditional memory intended to separate memorization from computation, using tokenizer compression, multi-head hashing, context-aware gating, and multi-branch integration. The implementation omits short causal convolution and uses momentum updates followed by Sinkhorn balancing; its 196B parameters are split evenly across two modules, placed at zero-indexed layers 1 and 14. Each module uses 2-, 3-, and 4-gram orders, eight hash heads, and FP8 tables and projections. Deterministic addressing supports background RDMA prefetch from host memory during inference."
+            },
+            {
+              "page": 13,
+              "top": 0.8147061967715498,
+              "left": 70.866,
+              "title": "DSpark",
+              "children": [],
+              "summary": "DSpark performs speculative decoding with a three-block drafter using a 128-token sliding window; one pass produces logits for five draft positions, with a Markov head modeling token dependencies. A confidence head estimates prefix survival, and a scheduler combines those estimates with profiled engine throughput to choose verification length dynamically, aiming to maximize system-wide throughput under current load. DSpark is trained after pre-training with the backbone frozen, then alongside it during post-training without sending DSpark-objective gradients into the backbone."
+            },
+            {
+              "page": 14,
+              "top": 0.3188540070555535,
+              "left": 70.866,
+              "title": "FP4 Main KV Cache",
+              "children": [],
+              "summary": "The system applies post-training quantization-aware training to store the main KV cache in FP4, using E2M1 values and one E4M3 scale per 16 channels, without a second-level global scale. The authors report that the format’s range exceeds the cache’s expected magnitude and that omitting the global scale causes no measurable accuracy loss; quantization occurs after RoPE. The sliding-window-attention KV cache remains FP8 because of quantization sensitivity. Relative to DeepSeek-V4’s FP8 main cache, FP4 nearly halves storage in HBM and SSD offload."
+            }
+          ],
+          "summary": "The chapter describes four deployment-oriented extensions: Single-Pass mHC shifts input-mixing coefficients by one block so residual updates, input mixing, and coefficient prediction can be fused; the authors report negligible performance degradation and half the activation traffic of the original implementation. Engram adds 196B conditional-memory parameters across two FP8 modules with deterministic host-memory prefetch. DSpark uses confidence-based draft verification scheduling. FP4 main-KV storage, enabled by post-training QAT, nearly halves cache footprint; the sliding-window KV cache remains FP8."
+        },
+        {
+          "page": 14,
+          "top": 0.7952084001472876,
+          "left": 70.866,
+          "title": "Optimization",
+          "children": [],
+          "summary": "The optimization configuration uses head-wise Muon for Query and Key weights; the authors report it outperforms vanilla Muon, attributing the benefit to separate preconditioning for heterogeneous attention heads. To limit optimizer-state memory for Engram tables, token embeddings, and the prediction head, they use momentum followed by Sinkhorn balancing, which approximately equalizes update RMS across rows and columns; they report better empirical performance than Adam with only a momentum buffer. AdamW remains for normalization weights and other non-matrix parameters, while Muon is used for backbone and projection matrices."
+        }
+      ],
+      "summary": "DeepSeek-V4.1-Flash is a multimodal MoE Transformer with a 20-layer causal encoder and 20-layer decoder; its 552B backbone and 196B Engram parameters activate 8B parameters per token during prefill and 16B during decode. Its main long-context mechanisms are CED, which derives decoder global KV from encoder states to reduce prefill computation, and CSA2, which shares KV and sparse selections across layers. A hierarchical indexer limits later searches, while Single-Pass mHC and DSpark target execution efficiency and speculative decoding. The excerpt describes these designs but gives no overall quantitative comparison for all components."
+    },
+    {
+      "page": 16,
+      "top": 0.5699604461390443,
+      "left": 70.866,
+      "title": "General Infrastructures",
+      "children": [
+        {
+          "page": 16,
+          "top": 0.6190939433892789,
+          "left": 70.866,
+          "title": "Training Infrastructure",
+          "children": [
+            {
+              "page": 16,
+              "top": 0.6467852094691705,
+              "left": 70.866,
+              "title": "Multimodal Training Infrastructure",
+              "children": [],
+              "summary": "The training system overlaps contrastive-learning all-gathers with useful computation: visual features are gathered during the text forward pass, and text features during text backpropagation, exploiting the fact that each modality’s feature gradient depends on the gathered features of the other. The vision encoder is disaggregated from the LLM into separate forward and backward phases, preserving the LLM’s text-only parallel strategy. For ultra-long multimodal sequences, images are load-balanced across context-parallel ranks and loaded once; the authors’ bandwidth criterion says I/O is hidden when per-token image bytes divided by I/O bandwidth are below per-token compute divided by GPU bandwidth. Rollout image transfer is incremental, with preprocessing cached for reuse."
+            },
+            {
+              "page": 17,
+              "top": 0.6943983180700566,
+              "left": 70.866,
+              "title": "Attention Sharing Training for CSA2",
+              "children": [],
+              "summary": "CSA2 components shared across layers can cross pipeline-stage boundaries, so direct module reuse is incompatible with ordinary stage-local execution. The system uses lightweight shadow indexers on participating stages while retaining one logical parameter owner for optimization and checkpointing; synchronization and gradient aggregation keep replicas consistent. It extends pipeline payloads to carry intermediate states and sparse routing information, partitioned consistently with context parallelism, and tracks shared-state lifetimes across micro-batches, recomputation, and backpropagation. The authors report that these mechanisms integrate CSA2 with existing pipeline schedules while limiting replication and memory overhead."
+            },
+            {
+              "page": 18,
+              "top": 0.41541650334366725,
+              "left": 70.866,
+              "title": "Engram",
+              "children": [],
+              "summary": "Engram tables are row-sharded across dedicated process groups, trading per-device memory against lookup communication scope, while optimizer states are sharded across table replicas. Since lookup indices depend only on input tokens, the system prefetches embeddings for the local batch before pipeline micro-batches begin, buffers gradients until backbone backpropagation ends, and overlaps transfers with vision-encoder computation. Embeddings are stored and fetched in FP8 with scaling factors passed to the following GEMM. Sinkhorn updates retain scaling vectors and fuse row normalization with partial column-statistic accumulation to reduce writes and memory traffic; tables stay in GPU memory during RL rollouts to reduce host-memory pressure."
+            }
+          ],
+          "summary": "The training system overlaps all-gathers of visual and text features with the other modality’s forward or backward computation, and separates vision-encoder execution from LLM forward/backward to avoid interference. For multimodal sequences up to one million tokens, images are sharded across context-parallel ranks and loaded once; incremental transfer and cached preprocessing outputs reduce repeated rollout work. CSA2 uses synchronized shadow indexers, pipeline payload extensions, and micro-batch state tracking to support cross-stage sharing. Engram tables are row-partitioned, prefetched before microbatches, and updated with fused Sinkhorn operations; transfers overlap vision computation."
+        },
+        {
+          "page": 18,
+          "top": 0.7357196308306311,
+          "left": 70.866,
+          "title": "Inference System",
+          "children": [
+            {
+              "page": 19,
+              "top": 0.1901032201356471,
+              "left": 70.866,
+              "title": "Persistent KV Cache Management",
+              "children": [],
+              "summary": "V4.1 reduces persistent KV-cache footprint to one-eighth of V4’s under identical workloads: it removes SWA KV from persistent storage and compresses retained global KV to one-quarter of V4’s footprint. Global KV remains in the SSD-backed persistent cache with a guaranteed lifetime of at least 72 hours, while SWA KV moves to a distributed pool provisioned from 10% of each machine’s host DRAM and retained for only minutes. The authors say high turnover serves most concurrent active sessions. On SWA misses when global KV is available, bounded replay reconstructs state from only the most recent n_win tokens rather than the exact L × n_win-token computation."
+            },
+            {
+              "page": 19,
+              "top": 0.8573079618477474,
+              "left": 70.866,
+              "title": "SWA Bounded Replay",
+              "children": [],
+              "summary": "Exact reconstruction of SWA KV across L layers would require replaying L × n_win tokens; bounded replay instead recomputes only the latest n_win tokens and truncates attention to the replay segment, producing approximate states. For encoder misses, replayed prefix tokens regenerate SWA KV while reusing cached global KV, and uncached suffix tokens generate both; the authors report little response-quality impact, while noting suffix states can vary with the cache-hit position. Decoder replay similarly limits prefill work by reconstructing SWA KV from the final n_win prompt tokens for decoding, not prefix caching. These reconstructed states are not mathematically equivalent to full-forward states, but the authors report negligible quality impact."
+            }
+          ],
+          "summary": "Inference uses fused kernels to pipeline operations, including fused RoPE-attention-RoPE-cast and Mega-MoE; the authors report that Transformer layers using CSA2 Reuse Mode execute with 15 kernels during prefill and 11 during decode. Encoder, prefill, and decode are disaggregated so these components can scale independently and overlap. Persistent KV storage is reduced to one-eighth of V4’s footprint by removing SWA KV from the persistent cache and compressing retained global KV to one-quarter of its prior footprint. SWA KV instead resides in a short-lived distributed memory pool, with bounded replay used when it is missing."
+        }
+      ],
+      "summary": "The infrastructure section describes overlapping contrastive-learning all-gathers with text computation, and separating vision-encoder and LLM phases to preserve text-only parallel execution. For sequences up to one million tokens, images are load-balanced across context-parallel ranks and read once; the authors’ bandwidth criterion predicts production-scale training remains compute-bound, while low-compute ablations may be I/O-limited. The excerpt also describes persistent-cache changes: V4.1 reduces footprint to one-eighth of V4 by dropping persistent SWA KV and compressing global KV, using bounded replay to regenerate approximate SWA states; the authors report little response-quality impact for encoder replay."
+    },
+    {
+      "page": 20,
+      "top": 0.6793512216560358,
+      "left": 70.866,
+      "title": "Pre-Training",
+      "children": [
+        {
+          "page": 20,
+          "top": 0.7294290227939516,
+          "left": 70.866,
+          "title": "Data Construction",
+          "children": [],
+          "summary": "The data pipeline combines text-only and multimodal corpora, replacing overlapping text-only samples with multimodal versions and using the larger configured epoch count; the resulting corpus has a 7:1 text-only-to-multimodal token ratio. Multimodal sources include image-alt-text pairs, interleaved webpage and PDF content, and domain-specific data for visual grounding, OCR, long-tail knowledge, image-code tasks, and computer-use trajectories. The pipeline stages expensive interleaved-data processing after filtering and deduplication, with final image-aware quality scoring. Ultra-long documents are deterministically split before mixing, samples are jointly assigned to reduce overlap, and improved best-fit packing yields a reported padding rate of at most 10^-4."
+        },
+        {
+          "page": 21,
+          "top": 0.7959959139555048,
+          "left": 70.866,
+          "title": "Pre-Training Setups",
+          "children": [
+            {
+              "page": 21,
+              "top": 0.8370761025787217,
+              "left": 70.866,
+              "title": "Model Setups",
+              "children": [],
+              "summary": "The model has 40 Transformer layers with hidden dimension 5,120, split evenly between a causal encoder and decoder. The encoder uses sliding-window attention in its first two layers and CSA2 (compression rate 2) in the remaining 18; the decoder uses CSA2 at rate 1, grouped into Full, Reuse, and Reindex modes. Every Transformer block uses MoE with one shared expert and 384 routed experts, six routed experts active per token. The configuration totals 552B backbone parameters, with 8B active per token during prefill and 16B during decode."
+            },
+            {
+              "page": 22,
+              "top": 0.48783807860884437,
+              "left": 70.866,
+              "title": "Training Setups",
+              "children": [],
+              "summary": "Training uses Muon for linear transformations, AdamW for RMSNorm and other non-matrix parameters, and Sinkhorn-balanced updates for embeddings and the prediction head. The authors report training on 45T multimodal tokens without instability, using a fixed 100.6-million-token batch; sequence length increased from 64K to 1M at 34T tokens, while the learning rate followed a warmup, plateau, and cosine-decay schedule. The vision encoder was separately contrastively pretrained on about 47B image–text pairs at up to 224 × 224 resolution, then fine-tuned with a 4B MoE language model on 236B tokens at 544–1,344-pixel resolutions; the language model was discarded afterward."
+            }
+          ],
+          "summary": "DeepSeek-V4.1-Flash uses a 40-layer causal encoder–decoder with hidden dimension 5,120: the encoder combines sliding-window attention with CSA2 at compression rate 2, while the decoder uses CSA2 at rate 1, with Full, Reuse, and Reindex modes arranged in groups. All Transformer blocks use MoE layers with one shared and 384 routed experts, of which six are activated per token. The model has 552B backbone parameters, with 8B activated per token during prefill and 16B during decode; the excerpt also describes a 32-layer vision encoder and its projector."
+        },
+        {
+          "page": 23,
+          "top": 0.35571274156956373,
+          "left": 70.866,
+          "title": "Evaluations",
+          "children": [
+            {
+              "page": 23,
+              "top": 0.40196225160056537,
+              "left": 70.866,
+              "title": "Evaluation Benchmarks",
+              "children": [],
+              "summary": "The evaluation suite compares DeepSeek-V4.1-Flash-Base with earlier base models across five areas: world knowledge, language understanding and reasoning, coding and mathematics, long-context ability, and multimodal performance. It includes benchmarks such as MMLU-Pro, BBH, HumanEval, GSM8K, LongBench-V2, MMMU-Pro, DocVQA, CVBench, and RefCOCO variants. The excerpt specifies the benchmark coverage, but gives no results or evidence about relative performance."
+            },
+            {
+              "page": 23,
+              "top": 0.7491715069664684,
+              "left": 70.866,
+              "title": "Evaluation Results",
+              "children": []
+            }
+          ],
+          "summary": "The authors compare DeepSeek-V4.1-Flash-Base with DeepSeek-V4-Flash-Base and DeepSeek-V4-Pro-Base across world knowledge, language and reasoning, coding and mathematics, long context, and multimodal benchmarks. Their internal, controlled evaluation reports that V4.1-Flash uses fewer activated parameters than V4-Pro while achieving broadly comparable results, with some coding and mathematics scores higher and others lower. The excerpt also reports multimodal benchmark scores for V4.1-Flash, but provides no corresponding predecessor scores on those tasks, limiting direct comparison."
+        }
+      ],
+      "summary": "The pretraining recipe first optimizes the vision encoder with SigLIP sigmoid contrastive loss on approximately 47 billion image-text pairs, limiting resolution to 224 × 224 pixels; the authors say higher resolution adds substantial compute but contributes little to final quality. It then connects the encoder to a 4B MoE language model for autoregressive training on 236B tokens, using 544 × 544 to 1344 × 1344 inputs, before retaining the optimized encoder for later training. The excerpt specifies a 552B-parameter backbone with 8B/16B activated per token in prefill/decode and reports benchmark scores, but does not establish that the training choices caused those results."
+    },
+    {
+      "page": 24,
+      "top": 0.8244485621637031,
+      "left": 70.866,
+      "title": "Post-Training",
+      "children": [
+        {
+          "page": 25,
+          "top": 0.4081839670265711,
+          "left": 70.866,
+          "title": "Post-Training Pipeline",
+          "children": [
+            {
+              "page": 25,
+              "top": 0.6841546995450711,
+              "left": 70.866,
+              "title": "Large-Scale Agent Task Synthesis",
+              "children": [],
+              "summary": "The authors formalize each training task as a problem, environment, and verification system, and train the model to improve task difficulty and correctness using both as reward signals. They re-audit tasks using trajectories from subsequent RL runs. General-agent environments reconstruct real tool interfaces and observed workflow failures; coding environments are built from filtered agent sessions and qualifying public GitHub repositories, then constructed, tested, attempted, inspected, and repaired by specialized agents. The authors report that these pipelines support batch production of controllable RL tasks, while emphasizing ongoing quality monitoring."
+            },
+            {
+              "page": 26,
+              "top": 0.7211987314257207,
+              "left": 70.866,
+              "title": "RL in Synthesized Tasks ",
+              "children": [],
+              "summary": "The authors report that performance improves with cumulative RL steps across individual, related, and heterogeneous scaffolds, and that extending context to 1M tokens further helps extremely long-horizon tasks such as Terminal-Bench v3.0. Their rollout system separates scaffold execution from a scaffold-agnostic worker that normalizes trajectories and communicates with the trainer; rollouts can be suspended and resumed around training preemption. They also merge checkpoints across runs to combine gains from different optimization paths, though the reported curves include successive runs after model reinitialization."
+            },
+            {
+              "page": 27,
+              "top": 0.7323130100131847,
+              "left": 70.866,
+              "title": "Running Agents at Massive Scale: DSec",
+              "children": [],
+              "summary": "DSec is the authors’ sandbox platform for large-scale agent training and evaluation, designed to support heterogeneous environments, isolation, dense resource use, logging, and preemption-safe resumption. It shards compute and uses independently operating placement replicas with eventual consistency, while each node enforces local admission limits; the authors say this avoids central coordination bottlenecks at millions of containers. Sub-NUMA worker VMs raise supported density from roughly 1,000 to over 2,500 live containers per physical node before measurable end-to-end degradation, but workload interference can distort latency-sensitive evaluations. AppArmor and eBPF policies constrain agent behavior, and environment crashes are treated as failed trajectories with a repercussion signal."
+            },
+            {
+              "page": 29,
+              "top": 0.28329116630438655,
+              "left": 70.866,
+              "title": "Controllable Reasoning Effort in RL",
+              "children": [],
+              "summary": "The authors condition RL on a scalar reasoning-effort request b from 1 to 100, grouping responses by prompt and effort so that group-relative advantages do not compare different effort levels directly. Instead, a capped length penalty discourages long reasoning, with its coefficient decaying exponentially as requested effort rises; parameters control overall brevity pressure and separation between effort settings. At deployment, they claim one checkpoint can trade token cost against solution quality by varying b, including interpolated settings; their API maps max, high, and low tiers to b=100, 75, and 50."
+            }
+          ]
+        },
+        {
+          "page": 30,
+          "top": 0.43689436862297926,
+          "left": 70.866,
+          "title": "Asynchronous Post-training Infrastructure",
+          "children": [
+            {
+              "page": 30,
+              "top": 0.5827115181318224,
+              "left": 70.866,
+              "title": "Overall Workflow",
+              "children": [],
+              "summary": "Rollout and training share physical devices through time-sharing, with each task setting a maximum number of in-flight samples. The authors select sample-level dispatch: when enough newly completed samples accumulate to fill the next prompt’s GRPO group, that prompt is launched, helping sustain concurrency. Batch-level dispatch caused oscillations in training metrics, while prompt-level dispatch stalled on long-tail samples within groups. Training preempts ongoing rollouts once enough samples are available; routing information spanning checkpoints is replayed by concatenating the expert routing from each segment."
+            },
+            {
+              "page": 31,
+              "top": 0.14986874769863046,
+              "left": 70.866,
+              "title": "Mitigating Length Bias and Off-Policy Effects",
+              "children": []
+            },
+            {
+              "page": 31,
+              "top": 0.5023589780137547,
+              "left": 70.866,
+              "title": "Performance Optimization",
+              "children": [],
+              "summary": "To switch from rollout to training quickly, the authors support interruption at token boundaries once enough samples have accumulated. They persist rollout state, including KV cache and expert routing, at token granularity and reuse it after a checkpoint switch, avoiding re-prefill; completed samples’ state is released through sample-level garbage collection. The same interruption and resumption mechanism lets jobs respond to cluster preemption without losing rollout progress, which the authors say improves cluster utilization."
+            },
+            {
+              "page": 31,
+              "top": 0.8146159236954947,
+              "left": 70.866,
+              "title": "Large-Scale On-Policy Distillation",
+              "children": [],
+              "summary": "The final full-vocabulary on-policy distillation stage combines data from all domains and uses more than 40 teacher models, with asynchronous generation to improve rollout efficiency. Teachers may come from different development stages and have architectures that differ from one another and from the student. The infrastructure supports switching among these teachers and making mid-training changes to datasets, concurrency limits, and active teachers while keeping asynchronously generated samples consistent across configuration transitions."
+            }
+          ],
+          "summary": "The authors use asynchronous sample generation to reduce RL rollout tail delays while maintaining bounded in-flight concurrency, and report that the approach is enabled for nearly all RL and OPD tasks. Rollouts and training share physical devices; sample-level dispatch maintains concurrency, while token-level interruption and persisted rollout state support checkpoint changes and cluster preemption. The system addresses early short-sample bias through dataset concurrency limits and optional sample discarding, and limits off-policy effects through dispatch controls and stale-token loss masking. The final OPD stage supports over 40 heterogeneous teachers and configuration changes while samples are in flight."
+        },
+        {
+          "page": 32,
+          "top": 0.3188540070555535,
+          "left": 70.866,
+          "title": "Evaluation",
+          "children": [
+            {
+              "page": 32,
+              "top": 0.3609568946061837,
+              "left": 70.866,
+              "title": "Evaluation Setup",
+              "children": [],
+              "summary": "Post-training evaluation emphasizes reasoning and agentic capabilities; knowledge-intensive performance is treated as primarily determined by pretraining. The authors test reasoning on GPQA Diamond, Humanity’s Last Exam, Codeforces, and MathArena Apex, and agent tasks across code, cybersecurity, general, and visual categories. Setups use different harnesses and context limits, including 1 million tokens for code agents and 512,000 for visual agents; internet access, Git histories, and transient caches are restricted or removed to reduce reward hacking, though exploit-seeking behavior was still observed."
+            },
+            {
+              "page": 33,
+              "top": 0.14986874769863046,
+              "left": 70.866,
+              "title": "Evaluation Results",
+              "children": []
+            },
+            {
+              "page": 34,
+              "top": 0.399322951929587,
+              "left": 70.866,
+              "title": "Performance across reasoning efforts",
+              "children": [],
+              "summary": "The authors report that increasing scalar reasoning effort produces longer traces and monotonically higher accuracy on reasoning-intensive benchmarks and software-engineering tasks, with the largest gains at low-to-mid effort and diminishing returns later. They present the scalar setting as interpolated control over response length, allowing a quality, latency, and token-cost tradeoff, while noting that their reinforcement-learning training used only a limited number of effort levels. The public API presets map low, high, and max to effort values 50, 75, and 100."
+            },
+            {
+              "page": 34,
+              "top": 0.6228188955801828,
+              "left": 70.866,
+              "title": "Performance across agent scaffolds",
+              "children": [],
+              "summary": "To test dependence on agent harnesses, the authors compare the same checkpoint, decoding settings, and task sets across eight configurations drawn from six scaffold families, changing only the surrounding harness and its prompts, tools, and interaction logic. At maximum reasoning effort, DeepSWE v1.1 resolved rates range from 65.5% to 74.2%, and Terminal-Bench 2.1 Pass@1 ranges from 84.1% to 90.6%. They interpret this as evidence of transfer across scaffolds, while attributing it in part to varied interaction formats in training data."
+            },
+            {
+              "page": 35,
+              "top": 0.6166316264595136,
+              "left": 70.866,
+              "title": "Multi-Agent",
+              "children": []
+            }
+          ]
+        }
+      ],
+      "summary": "The authors report that DeepSeek-V4.1-Flash-Base achieves the lowest bits-per-byte on all of their held-out internal R&D evaluation sets, where lower is better; those sets include internal documentation, proprietary code, and academic materials. The excerpt gives no numerical BPB values, so the size of the differences cannot be assessed. It then describes a post-training recipe of supervised fine-tuning, reinforcement learning, and on-policy distillation, emphasizing synthesized verifiable tasks and scalable agent environments rather than new optimization algorithms."
+    },
+    {
+      "page": 36,
+      "top": 0.8902326907315682,
+      "left": 70.866,
+      "title": "Conclusion, Limitations, and Future Directions",
+      "children": [],
+      "summary": "The conclusion presents DeepSeek-V4.1-Flash as a multimodal Mixture-of-Experts model supporting contexts up to one million tokens, with architecture and cache changes aimed at reducing inference cost and memory use. The authors state that its Causal Encoder-Decoder activates 8B parameters per token during prefill versus 16B during decode, and that CSA2 with FP4 KV caching reduces global KV-cache footprint to 890 bytes per token, about one quarter of DeepSeek-V4-Flash at equal sequence lengths. SWA Bounded Replay is reported to reduce persistent KV-cache footprint to about one eighth of the predecessor’s; the excerpt does not include the remainder of the limitations discussion."
+    },
+    {
+      "page": 46,
+      "top": 0.1329615507964223,
+      "left": 70.866,
+      "title": "Author List",
+      "children": []
+    },
+    {
+      "page": 47,
+      "top": 0.7533858342538812,
+      "left": 70.866,
+      "title": "Evaluation Details",
+      "children": [
+        {
+          "page": 47,
+          "top": 0.8034648231954293,
+          "left": 70.866,
+          "title": "Scaffold Configurations",
+          "children": [],
+          "summary": "All scaffolds ran in Linux task containers under shared evaluation settings, starting from benchmark task descriptions and using prompts, templates, and tool definitions supplied by their runtime or integration; no experimental system prompt was added. The configurations included native Claude Agent SDK tools, Codex app-server mode with adapted schemas, OpenCode’s build agent, Pi’s RPC mode with search tools, mini-SWE with a single bash tool and submission marker, and three DeepSeek Harness modes with differing tool access."
+        },
+        {
+          "page": 48,
+          "top": 0.4515993775908967,
+          "left": 70.866,
+          "title": "Reasoning Efforts across Scaffolds",
+          "children": [],
+          "summary": "Across six scaffold–benchmark comparisons, increasing reasoning effort monotonically raised mean output tokens per trajectory, but Pass@1 followed that increase only loosely, with plateaus and intermediate dips. On DeepSWE v1.1, Claude Code used comparatively few additional tokens and had the flattest performance curve, while DeepSeek Harness Minimal began lowest and gained most at the largest token cost; on Terminal-Bench v2.1, results occupied a narrower band, with maximum-effort ordering favoring DeepSeek Harness Minimal, then mini-SWE, then Claude Code."
+        },
+        {
+          "page": 48,
+          "top": 0.6585587190725629,
+          "left": 70.866,
+          "title": "Detailed Results of Reasoning Benchmarks across Reasoning Efforts",
+          "children": [],
+          "summary": "The authors report that raising reasoning effort from 25 to 100 increased average response length by 2.0–3.1× across eight benchmarks, including AIME 2026 (4.6k to 11.4k tokens) and MathArena Apex 2025 (29.1k to 86.1k). They report accuracy gains on every benchmark, including +40.3 points on MathArena Apex 2025 (25.3% to 65.6%) and a 100% result on AIME 2026, while already high-scoring benchmarks remained stable. These are reported benchmark outcomes, not a guarantee that higher effort improves accuracy in other settings."
+        }
+      ],
+      "summary": "Scaffolds were evaluated in Linux task containers with shared settings, using each scaffold’s supplied prompts, task templates, and tools; the authors added no experimental system prompt. The appendix lists implementations and versions, and reports that Claude Code’s four tested versions averaged 68.9 resolved on DeepSWE v1.1 and 87.8 Pass@1 on Terminal-Bench v2.1 at maximum reasoning effort. Across coding scaffold comparisons, higher effort consistently increased output tokens, while Pass@1 generally improved but showed intermediate plateaus and dips."
+    },
+    {
+      "page": 49,
+      "top": 0.5523821401845846,
+      "left": 70.866,
+      "title": "Exponential Token Penalty in Reasoning Effort Control",
+      "children": [],
+      "summary": "The proposed training mechanism applies a length deduction capped at C_max, with an effort-dependent token-penalty coefficient that decays exponentially as requested effort rises. Under a simplified model where the marginal solve-probability benefit of extra reasoning decays exponentially with length, the preferred reasoning length is approximately affine in effort: k₀ sets overall pressure toward shorter reasoning, while τ sets sensitivity to effort. This is a local approximation assuming an interior optimum and an inactive cap; the authors explicitly caution that realized lengths need not be linear or pointwise monotonic."
+    }
+  ]
+}

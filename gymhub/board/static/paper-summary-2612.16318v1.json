@@ -1,0 +1,332 @@
+{
+  "version": "2612.16318v1",
+  "sha256": "0faa9220ab12a75149cb7f1e262e1755f5ff932896c9e6ac364a51e7cd480b97",
+  "writer": "gpt-6-luna",
+  "reviewer": "gpt-6-luna",
+  "tree": [
+    {
+      "page": 4,
+      "top": 0.06037878787878794,
+      "left": 83.69,
+      "title": "Introduction",
+      "children": [],
+      "summary": "The authors introduce LingSante-3.1-flash, an open-weight mixture-of-experts model with 560B total parameters and 25B activated per token, trained to combine medical reasoning, evidence search, and task execution. Its pipeline progresses from medical and general pretraining through reasoning- and agent-trajectory-focused mid-training, specialist reinforcement learning, and multi-teacher on-policy distillation; exploratory distillation is intended to preserve successful student solutions even when their wording differs from a teacher’s. The introduction reports broad benchmark strengths, but these are the authors’ evaluation claims."
+    },
+    {
+      "page": 5,
+      "top": 0.06037878787878794,
+      "left": 83.69,
+      "title": "Overview of Model and Training",
+      "children": [
+        {
+          "page": 5,
+          "top": 0.5603914141414141,
+          "left": 83.69,
+          "title": "Pretraining & Midtraining",
+          "children": []
+        },
+        {
+          "page": 6,
+          "top": 0.38749999999999996,
+          "left": 83.69,
+          "title": "Post-Training",
+          "children": [],
+          "summary": "Supervised fine-tuning supplies the initial policy for reinforcement learning, using model-generated trajectories, multi-stage verification, and human-in-the-loop annotation across general and medical tasks. Medical data includes case reports, exams, de-identified records, and guidelines; the shared policy is then specialized for clinical judgment, healthcare workflows, and general agents. The resulting specialists act as teachers in multi-teacher on-policy distillation, with evaluation focused on which capabilities a single student retains."
+        },
+        {
+          "page": 6,
+          "top": 0.712689393939394,
+          "left": 83.69,
+          "title": "Overall Evaluation",
+          "children": [],
+          "summary": "In the reported release comparison, LingSante-3.1-flash ranks first on EHR-Complex and PatientAgentBench and second on PhysicianBench and CHI-Bench; it also has the highest reported scores on HealthBench Professional and the three public search benchmarks shown. The authors note that several models score higher on MedXpertQA-Text and both coding benchmarks. Rankings for DeepSearchQA and tool-enabled HLE use the model’s multi-agent scores, so they are not single-agent comparisons; the cited appendices contain benchmark protocols and score provenance."
+        }
+      ],
+      "summary": "LingSante-3.1-flash uses a hybrid-linear mixture-of-experts backbone with 560B total parameters, 25B active per token, and a 1M-token context window; its architecture includes 63 KDA layers, 9 gated MLA layers, 4 dense layers, and 512 routed experts. Training comprises pretraining and mid-training, supervised fine-tuning, domain-specialized reinforcement learning, and multi-teacher on-policy distillation, in which specialist models teach a single student. The account describes the architecture and pipeline but does not provide further hyperparameter details here."
+    },
+    {
+      "page": 8,
+      "top": 0.06037878787878794,
+      "left": 83.69,
+      "title": "Complex Reasoning and Professional Judgment",
+      "children": [
+        {
+          "page": 8,
+          "top": 0.1702777777777778,
+          "left": 83.69,
+          "title": "Complex Reasoning",
+          "children": [],
+          "summary": "Evidence-to-Capability Matching builds reasoning items by defining task requirements, selecting sources that support the needed judgments, generating and aligning items to documented evidence, and reviewing medical fidelity and answer correctness. In fixed-budget MedXpertQA-Text experiments, full MEDPAR guidance achieved 59.59% accuracy versus 52.16% without guidance; removing reasoning-operation or evidence-structure guidance lowered accuracy by 5.55 and 4.45 percentage points, respectively. The authors also report that their reasoning expert exceeded baseline scores in every context-length bin, including inputs over 128K tokens, with the largest gains at 16K–64K; these are reported experimental results, not general guarantees."
+        },
+        {
+          "page": 11,
+          "top": 0.3180176767676768,
+          "left": 83.69,
+          "title": "Professional Behavior Alignment",
+          "children": [],
+          "summary": "The authors train professional behavior using clinician-defined response principles crossed with consultation and writing query types to create reviewed query–rubric pairs for reinforcement learning; online feedback and offline evaluation guide matrix revisions and example allocation. Expanding the training set from 1,700 to 8,476 examples coincided with an HB-Pro score increase from 41.53 to 59.00. Their pairwise length control favors shorter outputs only among full-credit responses to the same prompt, with bounded adjustments intended to preserve rubric-based advantages. In reported runs, the pairwise run’s length-adjusted HB-Pro score rose from 61.90 to 64.87 as outputs shortened; diagnostic results on 312 cases also showed fewer unsupported diagnoses, though these findings are specific to the reported evaluations."
+        }
+      ],
+      "summary": "The authors frame clinical reasoning as identifying which facts alter a decision: decisive evidence should distinguish plausible answers, while missing information may call for a follow-up rather than an unsupported recommendation. Their Evidence-to-Capability Matching process profiles the knowledge and judgment a task requires, selects supporting source material, aligns generated items to that evidence, and reviews fidelity and answerability; MEDPAR supplies six revision-guidance families. In a fixed-budget MedXpertQA-Text ablation, full guidance scored 59.59% versus 52.16% without guidance, with reasoning-operation and evidence-structure guidance producing the largest individual drops when removed."
+    },
+    {
+      "page": 13,
+      "top": 0.6875,
+      "left": 83.69,
+      "title": "Healthcare Agents for Patients, Physicians, and Health Systems",
+      "children": [
+        {
+          "page": 14,
+          "top": 0.31140151515151515,
+          "left": 83.69,
+          "title": "Interactive Clinical Consultations",
+          "children": [],
+          "summary": "Interactive consultations are modeled as partially observable decisions: the agent can ask a question, consult a record, or recommend care, and should seek more information when different answers could change the decision. Tasks vary illness or medication history, user-simulator role, and record-release timing; trajectories preserve what the agent actually learned so recommendations can be judged against evidence available at that turn. This separates dialogue quality from management correctness and excludes recommendations relying on unseen facts. LingSante-3.1-flash meets all TeleMedBench requirements in 18.89% of cases, a whole-encounter rate that does not isolate follow-up-question quality."
+        },
+        {
+          "page": 14,
+          "top": 0.7029419191919192,
+          "left": 83.69,
+          "title": "Clinical Data Querying and Analysis",
+          "children": [],
+          "summary": "EHR-Complex tests whether an agent can connect events within the correct patient, admission, and time period, and count each qualifying patient once. The tasks are generated by sampling clinical-event paths in MIMIC-IV, compiling them into SQL, executing queries for reference answers, and retaining successful query-and-result trajectories for supervised fine-tuning. Overall success rose from 66.4% before fine-tuning to 74.2% at the SFT checkpoint (74.4% for the released model); population-query success rose from 50.0% to 62.0%, while single-patient success rose from 82.8% to 86.4%. These are final-answer scores, so a correct count does not prove the right patients were selected."
+        },
+        {
+          "page": 15,
+          "top": 0.5238762626262626,
+          "left": 83.69,
+          "title": "Clinical and Administrative Workflow Execution",
+          "children": [],
+          "summary": "Clinical and administrative workflows are evaluated on both evidence-based decisions and the actions needed to implement them. Clinical tasks reconstruct a decision-time chart from 200,000 de-identified records and guidelines, while authorization tasks use policy dependency graphs to link criteria, evidence, and required review steps; sandbox checks require no-action states to score zero and reference solutions to earn full credit. Verified demonstrations support fine-tuning, and reinforcement learning combines requirement-level credit with full-task completion. From SFT to the healthcare RL teacher, full-case Pass@1 increased from 51.0% to 58.33% on PhysicianBench and from 25.4% to 27.1% on CHI-Bench."
+        }
+      ]
+    },
+    {
+      "page": 17,
+      "top": 0.06037878787878794,
+      "left": 83.69,
+      "title": "Constructing Tasks and Environments for Long-Horizon Agents",
+      "children": [
+        {
+          "page": 17,
+          "top": 0.3238005050505051,
+          "left": 83.69,
+          "title": "Tool Use and Search",
+          "children": [],
+          "summary": "Tool-use tasks are synthesized in executable environments whose tools, workflows, initial states, and rules can be varied; search tasks are generated from knowledge-graph subgraphs or adapted competition problems, with solvability and verifiability checked. The tool pipeline combines real MCP calls for feedback, mock MCP implementations for repeatable large-scale training, and a world model for rare corner cases and simulated high-risk operations. Environment blueprints encode tool and entity dependencies, then vary scenarios and distribute constraints and distractors across resources. The authors report generally better benchmark performance with more training environments and rising failure-based task difficulty across evolution steps, while retaining feasible solutions and verifiable outcomes."
+        },
+        {
+          "page": 19,
+          "top": 0.2683585858585858,
+          "left": 83.69,
+          "title": "Software Engineering and Terminal",
+          "children": [],
+          "summary": "Software-engineering tasks are drawn from public GitHub repositories across seven programming languages, including medical-domain code, and link issues and merged pull requests to base commits, golden patches, and test patches. Verification runs tests before and after fixes, discards failed golden patches, and controls overlapping test files; refinement clarifies specifications, improves tests, or increases difficulty while preserving task semantics and the original grader. Terminal tasks similarly require a passing reference solution, zero credit for an untouched workspace, and tests that catch representative violations. Rollouts are used to detect missing prerequisites or unchecked requirements, and revised tasks are validated in a sandbox."
+        },
+        {
+          "page": 19,
+          "top": 0.8062752525252525,
+          "left": 83.69,
+          "title": "Professional Workflow",
+          "children": [],
+          "summary": "Cowork tasks are built backward from a deliverable and its review requirements, identifying needed intermediate results and workspace inputs before replaying a reference solution. The CT reconstruction example shows why artifact checks must test consistency: checking that an image and parameter file merely exist can accept mismatched files, so the revised check reconstructs the image from the submitted parameters and compares the result. Execution traces and evaluations then guide iterative revisions to task validity checks, output requirements, and task variants; each variant is replayed with a reference solution to confirm feasibility."
+        }
+      ],
+      "summary": "The task-construction approach makes long-horizon steps consequential: agents must consult changing records before acting, and final deliverables must depend on intermediate results. Tasks are checked for solvability with the supplied tools and information, and evaluation criteria are revised when an agent can pass while leaving a required condition unmet. Tool environments are built with varied tools, states, rules, and cross-resource dependencies; real MCP, coded mock tools, and a learned world model support direct feedback, repeatable scale, and simulation of rare or high-risk cases. The authors report that benchmark performance generally improves with more training environments, while successive environment revisions increase task difficulty."
+    },
+    {
+      "page": 20,
+      "top": 0.7534722222222222,
+      "left": 83.69,
+      "title": "Training Strategies for Long-Horizon Execution",
+      "children": [
+        {
+          "page": 21,
+          "top": 0.06037878787878794,
+          "left": 83.69,
+          "title": "Training Data Selection",
+          "children": [],
+          "summary": "Supervised fine-tuning data is curated to preserve evidence and context: reviewers discard unsupported answers, prune redundant tool calls while retaining dependencies, and mask loss when exported context differs from the agent’s actual history. Cowork tasks are retained when eight attempts have score standard deviation above 0.2, while MixRL increases sampling for groups with lower recent valid-attempt rewards, subject to minimum proportions. On SWE-Bench Pro, cumulative curation raised resolved rate from 50.48% to 63.20%; the authors report a 6.49 percentage-point gain over random sampling."
+        },
+        {
+          "page": 22,
+          "top": 0.5732954545454546,
+          "left": 83.69,
+          "title": "Reward Design for Execution Trajectories",
+          "children": [],
+          "summary": "The reward design adapts to task outcomes: terminal failures can earn progress credit for consecutive checks passed, successful terminal runs can be favored for efficiency, and search efficiency is compared only among correct answers to the same question. Cowork rewards combine requirement-level rubric scores with comparisons against reference deliverables. On TB4.0, the full terminal RL recipe increased pass rate from 25.92% at SFT initialization to 30.16%. Cowork gains reached 140 Elo on GDPVal, 8.00 percentage points on CHI-Bench, and 9.90 on ALE-CLI v1.0, but tasks, checks, and training changed together, so component effects are not isolated."
+        },
+        {
+          "page": 24,
+          "top": 0.47393939393939394,
+          "left": 83.69,
+          "title": "Credit Assignment in Multi-Agent Training",
+          "children": [],
+          "summary": "In joint multi-agent training, the team receives reward only for final-answer correctness, while an independent judge labels each sub-agent report helpful, harmful, or neutral using its relevance, factual accuracy, and tool evidence. A gate modifies the shared team advantage so helpful reports are not reinforced negatively and harmful reports are not reinforced positively; the judge provides no separate reward or counterfactual estimate. The reported contribution-aware method improved accuracy by 2.49 percentage points and reduced critical-path steps by 24.5% versus accuracy-reward-only joint RL, without an explicit step or time penalty."
+        }
+      ],
+      "summary": "The chapter improves long-horizon agent training by selecting trajectories whose decisions are supported by the observations available at each step, auditing task checks for reward-hacking opportunities, and assigning partial credit to verified progress. It also uses report-quality gates for multi-agent credit assignment. In SWE-Bench Pro, removing 104 audited seeds reduced the training pool from 987 to 883 and raised the held-out score from 64.29 to 67.17, although reward grew more slowly; the authors interpret this as evidence that shortcuts inflated earlier reward growth."
+    },
+    {
+      "page": 25,
+      "top": 0.548939393939394,
+      "left": 83.69,
+      "title": "Integrating Capabilities from Domain-Specialized Teachers",
+      "children": [
+        {
+          "page": 25,
+          "top": 0.8281818181818181,
+          "left": 83.69,
+          "title": "Outcome-Conditioned Supervision in E-MOPD",
+          "children": [],
+          "summary": "Standard multi-teacher on-policy distillation can penalize tokens in a successful student trajectory when the teacher assigns them lower probability than the student. For configured tasks, E-MOPD conditions supervision on whole-trajectory success: it clips negative token coefficients to zero on successful rollouts but leaves positive coefficients unchanged. Failed rollouts and all rollouts on ungated tasks retain standard signed coefficients. Because success does not identify which individual tokens caused the outcome, this gate avoids suppressing negatively scored tokens in successful trajectories without claiming those tokens were individually correct."
+        },
+        {
+          "page": 26,
+          "top": 0.659229797979798,
+          "left": 83.69,
+          "title": "Balancing Supervision Across Tasks",
+          "children": [],
+          "summary": "The authors measure each task’s share of total absolute token-level supervision after teacher routing, distillation weighting, and outcome gating; they treat this as an allocation diagnostic, not a direct measure of parameter-gradient norms. Sampling ratios and distillation weights are adjusted jointly using KL, supervision shares, and validation curves to align task progress. At a shared middle stage, MCP-Atlas rose from 78.40 to 83.40, HealthBench Professional from 59.45 to 65.72, and HLE from 43.10 to 44.07. MCP-Atlas’s coefficient share fell from 2.38% to 1.27%, so the score change cannot be attributed to that share alone."
+        },
+        {
+          "page": 28,
+          "top": 0.06037878787878794,
+          "left": 83.69,
+          "title": "Performance at a Shared Training Stage",
+          "children": [],
+          "summary": "At a matched training stage, the full E-MOPD configuration scored higher than standard MOPD on 11 of 15 reported evaluations, tied on one, and scored lower on three. Its gains over specialist teachers were uneven: it surpassed the corresponding teacher on TeleMedBench, DeepSearchQA, and MCP-Atlas, while remaining below the teachers on HealthBench Professional and SWE-Bench Pro. The authors also report that it substantially narrowed the healthcare-teacher gap on PhysicianBench and edged past the search teacher on DeepSearchQA."
+        }
+      ],
+      "summary": "The authors train one student from independently trained domain specialists using on-policy trajectories scored by the task-assigned teacher. Their E-MOPD configuration clips negative teacher–student token coefficients to zero only on successful rollouts for selected tasks, while tuning task sampling ratios and distillation weights to balance supervision. The schedule is adjusted using task KL divergence, coefficient shares, and validation curves because task capabilities peak at different stages. At a matched training stage, full E-MOPD scored higher than standard MOPD on 11 of 15 evaluations, tied on one, and scored lower on three; specialist-level performance remained task-dependent."
+    },
+    {
+      "page": 28,
+      "top": 0.24723484848484842,
+      "left": 83.69,
+      "title": "Cross-Task Generalization and Transfer",
+      "children": [
+        {
+          "page": 28,
+          "top": 0.39847222222222217,
+          "left": 83.69,
+          "title": "Transfer Results on Reasoning, Search, and Clinical Tasks",
+          "children": [],
+          "summary": "In the reported comparisons, coding-task reinforcement learning improved performance beyond coding: relative to the starting model for each evaluation, Code RL gained 5.6 percentage points on GPQA-Diamond and 1.38 points averaged across five medical reasoning benchmarks, while using 26.7% and 12.1% fewer tokens, respectively. It also gained 2.01 points on BrowseComp with 29.8% fewer tool calls, and gained 2.0 points in PhysicianBench full-case success with 21.3% fewer tokens and 22.2% fewer calls. These are benchmark-specific comparisons, not evidence that transfer generalizes to all tasks."
+        },
+        {
+          "page": 28,
+          "top": 0.7477272727272728,
+          "left": 83.69,
+          "title": "How Evidence Changes an Answer",
+          "children": [],
+          "summary": "The authors find that the starting and Code RL models often followed the same broad strategy, but differed in evidence checking and answer selection. In a tuberculosis question, the starting model speculated about an expected exam answer, whereas Code RL tested options against the stated age and prevalence criterion and selected the reference answer, using 78% fewer tokens. In a search example, Code RL cross-checked passenger counts, passenger identities, and recovery timing for one aircraft crash; it returned the registration in 46 calls, while the starting model ran out of context after 321 calls. These examples illustrate, but do not establish universally, more efficient evidence verification."
+        },
+        {
+          "page": 29,
+          "top": 0.6545833333333334,
+          "left": 83.69,
+          "title": "How General Training Changes Clinical Workflows",
+          "children": [],
+          "summary": "On the same 100 PhysicianBench cases, the shared starting model passed 52, Code RL passed 54, and Search RL passed 51, with a pass requiring all actions in one attempt. The authors report contrasting workflow changes relative to the starting model: Search RL improved retrieval and calculation requirements but reduced execution and delivery, while Code RL showed the reverse pattern. Of 40 additional execution and delivery requirements missed by Search RL, 32 involved missing files, and one omitted file could leave multiple requirements unmet. The similar overall pass totals therefore conceal differences in which workflow steps succeed."
+        }
+      ],
+      "summary": "The authors report that coding-focused reinforcement learning (Code RL) transferred to reasoning, search, and clinical evaluations: relative to the starting models, it improved GPQA-Diamond by 5.6 percentage points and five medical benchmarks by 1.38 points, while reducing token use; it also improved BrowseComp and PhysicianBench results with fewer tool calls. Paired examples suggest the model more consistently checked candidate answers against evidence and combined search clues. On 100 PhysicianBench cases, Code RL and Search RL had similar full-case totals, but changed retrieval, calculation, execution, and delivery performance in opposite directions, showing that transfer depends on workflow step."
+    },
+    {
+      "page": 30,
+      "top": 0.23977272727272725,
+      "left": 83.69,
+      "title": "Future Work",
+      "children": [],
+      "summary": "The authors describe strong performance by LingSante-3.1-flash across the healthcare evaluations in the report, while noting remaining gaps versus frontier models in expert-level medical reasoning and professional outputs. Proposed work includes more targeted supervision based on clinically grounded decision points in authorized, de-identified longitudinal records, and evaluation of care continuity across encounters under realistic information and permission constraints. They also propose improving specialty reasoning, execution reliability, clinical research support, and integration of reinforcement learning with specialist capabilities; the excerpt does not report results from these future efforts."
+    },
+    {
+      "page": 36,
+      "top": 0.06037878787878794,
+      "left": 83.69,
+      "title": "Appendix",
+      "children": [
+        {
+          "page": 36,
+          "top": 0.08782828282828276,
+          "left": 83.69,
+          "title": "Contributors",
+          "children": []
+        },
+        {
+          "page": 36,
+          "top": 0.3435227272727273,
+          "left": 83.69,
+          "title": "Benchmark Coverage",
+          "children": [],
+          "summary": "The report’s benchmark suite spans medical reasoning and professional behavior, general reasoning and long-context understanding, healthcare agents, search and research agents, professional knowledge work, general tool-use agents, and coding agents. It combines public benchmarks with internal evaluations of diagnostic reasoning, consultation behavior, longitudinal-record evidence integration, medication understanding, ethics, safety, and evidence-grounded search. Some measures impose joint requirements—for example, TeleMedBench requires clinical decisions, consultation quality, and tool use to pass in one encounter, while AFUMED-LCR requires both factual accuracy and evidence completeness."
+        },
+        {
+          "page": 37,
+          "top": 0.5219823232323233,
+          "left": 83.69,
+          "title": "Evaluation Setup",
+          "children": [],
+          "summary": "The evaluation uses LingSante-3.1-flash at temperature 1.0 and top_p 0.95 unless otherwise specified; comparison models use their highest available reasoning effort. Benchmarks follow the listed official splits and harnesses, with task-specific limits, including up to 50 rounds for Automation Public and eight hours per Terminal-Bench 4.0 task. Several tool benchmarks use a 1M-token context window, while DeepSearchQA and tool-enabled text-only HLE do so without context management; the excerpt specifies datasets and procedures but reports no results."
+        },
+        {
+          "page": 38,
+          "top": 0.3955681818181818,
+          "left": 83.69,
+          "title": "MEDPAR Guidance Families",
+          "children": [],
+          "summary": "MEDPAR organizes guidance for item design into six families: the knowledge target, the decision boundary, the evidence structure, the reasoning operation, option differentiation, and the assessment interface. Together, these describe what medical knowledge an item tests, when a clinical choice changes, which findings must be integrated, what inference is required, how alternatives can be distinguished, and how the capability is elicited. The excerpt defines these categories but gives no performance results."
+        },
+        {
+          "page": 38,
+          "top": 0.5604040404040403,
+          "left": 83.69,
+          "title": "Tool Task Examples and Repository Audits",
+          "children": []
+        },
+        {
+          "page": 39,
+          "top": 0.15494949494949498,
+          "left": 83.69,
+          "title": "Examples of Cowork Audit Revisions",
+          "children": [],
+          "summary": "Cowork task audits revise checks at three levels. Correctness checks now compare a CT image with the parameters used to reconstruct it, rather than merely checking that files exist; difficulty checks require later steps to use earlier results; and diversity checks detect semantic duplicates even when tasks are reworded. The revised rules are applied both to screen candidate tasks and to select training trajectories, with checks retained, repaired, or added after each audit round."
+        },
+        {
+          "page": 39,
+          "top": 0.630239898989899,
+          "left": 83.69,
+          "title": "Training Details for Long-Horizon Policies",
+          "children": [],
+          "summary": "MixRL allocates more rollout sampling to groups with lower exponentially smoothed mean reward, while a minimum share protects each group; if a group has no valid reward, the mixture is unchanged. Repository screening retained 987 tasks initially and 883 after trajectory audits, including checks for leakage and reward hacking. The terminal-training ablation on TB2.1 rose from 40.50% pass rate for SFT to 58.17% after adding GRPO, filtering, reward shaping, and reasoning data; this is a successive-recipe comparison, not an isolated estimate for each component. The appendix also describes asynchronous updates, curated demonstrations, and a Cowork reward combining rubric scores and comparisons to reference artifacts."
+        },
+        {
+          "page": 41,
+          "top": 0.4554545454545455,
+          "left": 83.69,
+          "title": "Healthcare Agent Training Details",
+          "children": [],
+          "summary": "Healthcare training cases draw on examination materials, literature, and outpatient records; later outcomes and unsupported facts are excluded, medication exposure is tracked, and disclosure rules are specified. SFT trajectories are standardized, deduplicated, clinically screened, and checked for evaluation overlap, while RL samples case types and difficult decisions. Workflow tasks built from 200,000 de-identified EHRs and clinical guidelines specify tools, dependencies, deliverables, rubrics, and reference solutions; programmatic checks and independent review precede sandbox replay. Verified-task rollouts yielded over 3,000 policy samples and 80,000 clinical samples."
+        },
+        {
+          "page": 41,
+          "top": 0.7459722222222221,
+          "left": 83.69,
+          "title": "Paired Results for Reasoning Teachers and Clinical Cases",
+          "children": [],
+          "summary": "Paired reasoning-teacher results vary by benchmark: the general teacher leads on HLE biomedical (31.08% versus 29.73%) and MedQA (94.89% versus 93.79%), while the medical teacher leads on MedMCQA, DiagnosisArena, and MedXpertQA (59.63% versus 52.49%). Correct answers are not interchangeable: on 222 HLE biomedical questions, 22 were answered correctly only by the general teacher and 19 only by the medical teacher; on MedXpertQA, the general teacher alone answered 162 correctly. The teachers had different starting checkpoints and training mixes, so the comparisons do not isolate a training cause. On PhysicianBench, across 100 cases and three attempts, the coding specialist passed more often on 21 cases, less often on 17, and equally often on 62."
+        },
+        {
+          "page": 42,
+          "top": 0.6291035353535354,
+          "left": 83.69,
+          "title": "Additional Transfer Comparisons and Behavioral Measures",
+          "children": [],
+          "summary": "Transfer and behavior measures show mixed tradeoffs. On jointly solved reverse-transfer tasks, the search specialist averaged 17.4 minutes and 45.6 commands versus 24.7 minutes and 56.0 commands for its reference, but took longer on tasks both policies failed; after PatientAgentBench training, a policy also improved on held-out single-turn HealthBench Professional, without separating clinical-content from interaction-feedback effects. In paired BrowseComp attempts, the coding teacher answered 215 of 298 correctly versus 209 for the student, and used fewer total tool calls on average (83.2 versus 118.5), while issuing more multi-constraint queries. Reasoning RL increased the number of questions rewarded on all eight attempts from 819 to 1,692 in one run, but a separate process-feedback comparison differed from outcome-only feedback by only 0.126 percentage points at step 100; these findings are specific to the reported samples and settings."
+        }
+      ],
+      "summary": "The appendix provides supplementary evaluation and training details, including benchmark coverage, PhysicianBench settings, task-audit procedures, and examples of reward calculation. It reports that audits of repository tasks screened out reward-hacking opportunities, including access to hidden tests, and describes training-time detection of a case where compiled files exposed hidden-test content. Supplementary comparisons also show that general and medical reasoning teachers had complementary correct answers on several benchmarks, while the excerpt’s workflow notes describe cases where correct clinical decisions were not enough to satisfy all requested actions."
+    }
+  ]
+}

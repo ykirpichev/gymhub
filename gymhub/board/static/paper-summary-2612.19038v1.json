@@ -1,0 +1,177 @@
+{
+  "version": "2612.19038v1",
+  "sha256": "15d8b35eb8902fcbc49f9aa0565692e03424d9c1c416fb742cd37d7d51e2199e",
+  "writer": "gpt-6-luna",
+  "reviewer": "gpt-6-luna",
+  "tree": [
+    {
+      "page": 1,
+      "top": 0.7271679292929293,
+      "left": 70.866,
+      "title": "Introduction",
+      "children": []
+    },
+    {
+      "page": 3,
+      "top": 0.4757285353535353,
+      "left": 70.866,
+      "title": "Related Work",
+      "children": [],
+      "summary": "The related-work review distinguishes conventional and open-vocabulary monocular 3D detectors, instruction-guided grounding systems, general MLLMs, and spatial foundation models. It identifies a gap: existing methods often support category or 2D-prompt grounding, or provide language reasoning without precise metric boxes, rather than integrating both capabilities. ArcheOne-3D is presented as combining instruction-guided supervision with direct 3D box prediction. The excerpt also compares dataset scale: its 8.50M instructions span 858K images and 13.5K categories, while noting that Cube-LLM’s data and code were not publicly released according to the authors."
+    },
+    {
+      "page": 4,
+      "top": 0.44194191919191916,
+      "left": 70.866,
+      "title": "ArcheOne-3D-Data Dataset",
+      "children": [
+        {
+          "page": 4,
+          "top": 0.6236603535353535,
+          "left": 70.866,
+          "title": "Diverse 3D Grounding Tasks",
+          "children": [],
+          "summary": "The dataset defines seven grounding tasks in a shared instruction-response format. Label prompts request all instances of a category, while 2D box and point prompts specify particular image-plane instances; four language-guided tasks cover category-aware descriptions, category-free descriptions, implicit user-intent or knowledge reasoning, and relationships defined in metric 3D space. Of 8.50M examples, the largest groups are 2D-box prompts (2.45M, 28.8%) and label prompts (2.01M, 23.7%); knowledge-guided examples are 313K (3.7%)."
+        },
+        {
+          "page": 5,
+          "top": 0.4051666666666667,
+          "left": 70.866,
+          "title": "Dataset Construction",
+          "children": [],
+          "summary": "The construction pipeline first filters objects from in-the-wild image datasets for geometric validity and visibility, aiming to retain reliable 3D supervision. MLLMs then generate descriptions based on appearance or functional knowledge, and 3D annotations are used to form spatial-relation instructions; conventional tasks use templates populated with category labels or normalized 2D prompts. Quality control combines MLLM assessment of instruction-target correspondence with rule-based checks for unique identification, task assignment, malformed samples, and duplicates."
+        }
+      ],
+      "summary": "ArcheOne-3D-Data provides 858K in-the-wild images with depth maps, 4.69M 3D boxes across 13.5K categories, and 8.50M instruction-response pairs. Its seven task types comprise label, 2D-box, and 2D-point prompts plus category-aware, category-free, knowledge-guided, and spatially guided language instructions. The dataset is intended to unite geometric coverage with varied instruction following; the excerpt presents it as addressing the limited scale and instruction diversity of prior grounding datasets."
+    },
+    {
+      "page": 5,
+      "top": 0.6095151515151515,
+      "left": 70.866,
+      "title": "ArcheOne-3D ",
+      "children": [
+        {
+          "page": 5,
+          "top": 0.7308535353535354,
+          "left": 70.866,
+          "title": "Multimodal Input Encoding",
+          "children": [],
+          "summary": "RGB features provide appearance and scene context, while an optional Lingbot-Depth branch extracts spatial features from RGB-D input, aligns them to visual tokens, and projects them into the language-model embedding space. Depth is kept as separate input tokens so the model can use it adaptively and still learn from RGB-only observations. Instructions and camera parameters are text-tokenized, but 2D points and boxes use a SAM2-based prompt encoder and separate aligners to preserve coordinate continuity and spatial precision."
+        },
+        {
+          "page": 6,
+          "top": 0.736844696969697,
+          "left": 70.866,
+          "title": "Output Construction",
+          "children": [],
+          "summary": "For each referred object, the model emits a JSON-formatted prediction containing a 3D center, physical dimensions, orientation, and object label. The authors distinguish this direct metric-world output from pipelines that first predict image-plane coordinates and subsequently recover 3D geometry. They attribute the learned mapping between instruction semantics and metric coordinates to large-scale training; the excerpt does not specify further output-validation or box-optimization mechanisms."
+        },
+        {
+          "page": 6,
+          "top": 0.9105227272727273,
+          "left": 70.866,
+          "title": "Training Strategy",
+          "children": [],
+          "summary": "ArcheOne-3D is trained in a single stage on all seven grounding tasks, sharing one structured 3D output format and the standard autoregressive language-modeling objective rather than task-specific heads or geometric losses. Depth is randomly omitted for some training samples, and the spatial branch is bypassed for those examples; the authors say this encourages metric 3D estimation from RGB while retaining the option to use depth. At transfer, depth and 2D-prompt encoders can be removed."
+        }
+      ],
+      "summary": "ArcheOne-3D casts monocular grounding as multimodal question answering and builds on Qwen3.5, using RGB features, optional depth tokens, text instructions, and dedicated encoders for 2D point and box prompts. It directly generates labeled metric 3D boxes in structured textual form. Training jointly covers all seven tasks with an autoregressive language-model objective, without task-specific heads or geometric losses; depth is supplied only for a subset of training examples. The authors report 27.3% overall AP from RGB alone and 66.4% with depth on their evaluation set."
+    },
+    {
+      "page": 7,
+      "top": 0.5617171717171717,
+      "left": 70.866,
+      "title": "Experiments",
+      "children": [
+        {
+          "page": 7,
+          "top": 0.6016174242424243,
+          "left": 70.866,
+          "title": "Implementation Details",
+          "children": [],
+          "summary": "ArcheOne-3D is initialized from Qwen3.5-4B. Training updates all LLM parameters and newly added aligners while freezing the vision and Lingbot-Depth encoders; SAM2.1 Hiera-L encodes continuous 2D point and box prompts into 256-dimensional features, which are projected into the LLM embedding space. The authors randomly remove spatial tokens from half the samples and train for two epochs on the full instruction set using bf16 full-parameter fine-tuning, AdamW, a peak learning rate of 1 × 10⁻⁵, 5% warmup, and cosine decay."
+        },
+        {
+          "page": 7,
+          "top": 0.7442916666666667,
+          "left": 70.866,
+          "title": "Benchmarks and Metrics",
+          "children": [],
+          "summary": "The in-domain test set is built from WildDet3D-Bench images and annotations, with samples from coco_train excluded because approximately 44.9% of that benchmark’s images originate there, creating a potential leakage risk. Generalization is tested on ScanNet, Stereo4D, and SUNRefer, which respectively provide unseen indoor RGB-D scenes, real-world stereo video, and natural-language referring expressions in SUN-RGBD scenes. Monocular grounding uses AP I averaged over 3D-IoU thresholds 0.05–0.50 and AP D averaged over normalized center-distance thresholds 0.50–1.00; the former assesses full box geometry, while the latter emphasizes center localization."
+        },
+        {
+          "page": 8,
+          "top": 0.7779999999999999,
+          "left": 70.866,
+          "title": "In-domain Evaluation",
+          "children": [],
+          "summary": "On seven in-domain grounding tasks, ArcheOne-3D without depth achieves overall AP I of 11.2% and AP D of 27.3%, exceeding the reported specialist detectors and spatial-aware MLLMs. The authors report that this 4B model reaches 1.75× the AP I and 1.55× the AP D of 9B RynnBrain1.1, with absolute gains of 4.8 and 9.7 percentage points, respectively. Adding depth raises overall AP I/AP D to 34.9%/66.4%; the reported gains over depth-equipped WildDet3D are 17.6 and 29.6 percentage points."
+        },
+        {
+          "page": 9,
+          "top": 0.5108232323232323,
+          "left": 70.866,
+          "title": "Out-of-domain Evaluation",
+          "children": [],
+          "summary": "Across the three out-of-domain benchmarks, ArcheOne-3D with depth scores 59.9% AP D on ScanNet and 47.7% on Stereo4D; the reported gains from adding depth are 23.5 and 41.7 percentage points, respectively. On SUNRefer, it reaches Acc 0.5 of 37.4% and Acc 0.25 of 62.4%, outperforming the next-best reported results by 1.5 and 12.8 points. The authors emphasize that SUNRefer evaluation uses no task-specific fine-tuning and that their training data contain no natural-language instructions paired with SUN-RGBD images."
+        },
+        {
+          "page": 9,
+          "top": 0.8283838383838384,
+          "left": 70.866,
+          "title": "Ablation Study",
+          "children": [],
+          "summary": "In ablations trained on 10% of the data, replacing independent spatial tokens with 3D positional embeddings fused into visual tokens lowers performance with and without depth. Alternative depth encoders also reduce depth-enabled results, which the authors interpret as evidence that combining RGB semantics with metric geometry matters; DepthAnything3 gives nearly identical scores with and without depth. Textual 2D prompts and focal-length-based intrinsic normalization generally lower scores. Increasing training-data scale improves AP I and AP D in both depth settings, with diminishing gains at larger scales."
+        },
+        {
+          "page": 10,
+          "top": 0.6166010101010101,
+          "left": 70.866,
+          "title": "Embodied Manipulation Transfer",
+          "children": [],
+          "summary": "The authors compare VLA policies initialized from ArcheOne-3D or Qwen3.5-4B under the same StarVLA-OFT training and evaluation settings, on LIBERO and the clean-to-clean RoboTwin2.0 setting. ArcheOne-3D initialization yields scores of 97.5 on LIBERO and 56.3 on RoboTwin2.0, compared with 97.3 and 52.1 for Qwen3.5-4B. The authors describe these as gains of 0.2 and 4.2 percentage points and suggest that grounding pretraining can benefit manipulation, despite using no embodied data during pretraining."
+        }
+      ],
+      "summary": "The experiments evaluate ArcheOne-3D on seven in-domain grounding tasks and on ScanNet, Stereo4D, and SUNRefer, with AP based on 3D IoU and normalized center distance for monocular grounding. Without depth, the model reports overall in-domain AP I/AP D of 11.2%/27.3%; with depth, these rise to 34.9%/66.4%. Out-of-domain results vary by benchmark, and the authors note a potential leakage risk in WildDet3D-Bench, excluding images originating from coco_train from their in-domain test set."
+    },
+    {
+      "page": 10,
+      "top": 0.8435921717171717,
+      "left": 70.866,
+      "title": "Conclusion",
+      "children": [],
+      "summary": "The authors introduce ArcheOne-3D, a model that predicts metric 3D object locations directly from natural-language instructions and visual prompts, and a dataset covering seven grounding tasks. They report that unified training supports precise localization, optional depth improves geometric accuracy, and the model outperforms specialist detectors and spatially aware MLLMs, with reported transfer to embodied manipulation. These are the authors’ claims; the conclusion excerpt does not provide quantitative results or detail the limits of the manipulation transfer."
+    },
+    {
+      "page": 14,
+      "top": 0.11914646464646468,
+      "left": 70.866,
+      "title": "Dialogue Templates",
+      "children": [],
+      "summary": "The seven tasks use a shared dialogue format: an observation and instruction are followed by a structured JSON answer containing 3D boxes in camera coordinates. The schema specifies metric centers and sizes, category labels, and roll, pitch, and yaw normalized by π; camera axes point right, down, and forward. Tasks vary in instruction and whether exactly one object or all matching objects are requested. Optional depth tokens and learned prompt tokens represent depth input and 2D box or point prompts, respectively."
+    },
+    {
+      "page": 15,
+      "top": 0.4119734848484849,
+      "left": 70.866,
+      "title": "More Experiments",
+      "children": [
+        {
+          "page": 15,
+          "top": 0.45187373737373737,
+          "left": 70.866,
+          "title": "Result on Omni3D",
+          "children": []
+        },
+        {
+          "page": 15,
+          "top": 0.6020959595959596,
+          "left": 70.866,
+          "title": "Qualitative Results",
+          "children": [],
+          "summary": "The qualitative comparisons show examples across label, 2D box and point prompts, free-form descriptions, knowledge questions, and spatial-relation tasks; the authors say ArcheOne-3D better identifies targets and estimates metric 3D boxes than the displayed alternatives. Additional visualizations on ScanNet and other out-of-domain benchmarks illustrate localization from unseen scenes and descriptions. These are qualitative claims based on figures, not quantitative evidence of generalization."
+        }
+      ]
+    }
+  ]
+}

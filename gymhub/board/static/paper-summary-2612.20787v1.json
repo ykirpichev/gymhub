@@ -1,0 +1,297 @@
+{
+  "version": "2612.20787v1",
+  "sha256": "d998ffa51341a46494c41d29ac13ef6ab564b4ce91e226fb9006fe2fb8648637",
+  "writer": "gpt-6-luna",
+  "reviewer": "gpt-6-luna",
+  "tree": [
+    {
+      "page": 1,
+      "top": 0.6759772727272727,
+      "left": 55.44,
+      "title": "Introduction",
+      "children": [],
+      "summary": "ICAD is a 2.7M-parameter transformer trained only on synthetic reference–query pairs; at inference it uses a declared-normal reference to score each query point, rather than fitting weights to a target series. The authors report the highest mean VUS-PR on four of five benchmark tracks with one frozen configuration, while identifying a failure on short tests preceded by a separate recording. They attribute that failure to windows crossing the recording join and report that two post-hoc rules improve results on new datasets, without retraining."
+    },
+    {
+      "page": 2,
+      "top": 0.5949646464646464,
+      "left": 307.44,
+      "title": "Related Work",
+      "children": []
+    },
+    {
+      "page": 3,
+      "top": 0.3222121212121212,
+      "left": 307.44,
+      "title": "Method",
+      "children": [
+        {
+          "page": 3,
+          "top": 0.4413030303030303,
+          "left": 307.44,
+          "title": "Detection as a Comparison",
+          "children": [],
+          "summary": "The task treats the first n₀ points of a series as a benchmark-declared anomaly-free prefix, which may be the series beginning or a separate training recording. A zero-shot detector is defined as one with no parameters fitted to that series; ICAD uses the prefix as inference-time context instead. For one channel, it compares a reference window cut from the prefix with a query window, each 512 points long, and outputs a per-point probability of an anomaly label conditional on both windows."
+        },
+        {
+          "page": 3,
+          "top": 0.8211275252525252,
+          "left": 307.44,
+          "title": "The Synthetic Prior",
+          "children": []
+        },
+        {
+          "page": 4,
+          "top": 0.5744292929292929,
+          "left": 55.44,
+          "title": "The Model Is a Posterior under the Prior",
+          "children": [],
+          "summary": "Both windows are normalized using only the reference’s mean and standard deviation, preserving query level or spread changes relative to normal while making the output invariant to a shared positive affine transformation. A six-layer, width-192 transformer processes 8-point patches from both windows and predicts a label probability for each query point; it has 2.69M parameters and is trained on 16.4M generated triples in a reported 0.37 GPU-hours. The authors’ cross-entropy argument establishes that the population-risk minimizer is the posterior under their synthetic prior, not necessarily the true anomaly probability on real data."
+        },
+        {
+          "page": 4,
+          "top": 0.6530555555555556,
+          "left": 307.44,
+          "title": "From a Window to a Series",
+          "children": [],
+          "summary": "The series-level pipeline scores each query against 16 random prefix references and keeps the lowest score, calibrates each channel by subtracting its 95th-percentile score on normal prefix windows, and combines channels by root mean square. It repeats scoring at resolutions k = 1, 2, 4, 8, 16 and 32, using block means and extremes, then averages resolution scores and assigns the prefix the series’ minimum score. The authors motivate these rules for multiple normal states, channel comparability, sparse and long anomalies, and the declared-normal prefix; the pipeline’s key limitation is its assumption that prefix and test are one recording of one process."
+        }
+      ],
+      "summary": "ICAD compares 512-point reference and query windows from one channel, then applies fixed rules to combine comparisons into series-level scores. Its synthetic prior generates trends, seasonality and noise, adds point or segment interventions, and models annotation ranges; a transformer trained on these examples is intended to estimate the probability that a query point is labelled anomalous given the reference and query. Inference uses multiple references, per-channel calibration, channel aggregation, multiple resolutions, and a trusted-prefix rule. These rules assume the prefix and test belong to one process, an assumption the authors say can fail when the prefix is a separate recording."
+    },
+    {
+      "page": 5,
+      "top": 0.1535896464646465,
+      "left": 307.44,
+      "title": "Experiments",
+      "children": [
+        {
+          "page": 5,
+          "top": 0.3029015151515152,
+          "left": 307.44,
+          "title": "Setup",
+          "children": []
+        },
+        {
+          "page": 6,
+          "top": 0.4643005050505051,
+          "left": 55.44,
+          "title": "RQ1: A Frozen Synthetic-Prior Detector against the State of the Art",
+          "children": [],
+          "summary": "With one frozen configuration, ICAD had the highest mean VUS-PR on four of five tracks: 0.718 on TSB-AD-U, 0.598 on TSB-AD-M, 0.508 on mTSBench, and 0.718 on TAB-U. On the benchmark-disjoint TAB-U series it exceeded Syntropic by 0.148 (p < 0.0001), while mTSBench’s best published detector scored 0.348. ICAD did not lead TAB-M and scored particularly poorly on one industrial-control dataset; these results are benchmark-level means, not uniform wins across series."
+        },
+        {
+          "page": 6,
+          "top": 0.5981641414141414,
+          "left": 307.44,
+          "title": "RQ2: What Carries the Result",
+          "children": []
+        },
+        {
+          "page": 7,
+          "top": 0.7315984848484848,
+          "left": 55.44,
+          "title": "RQ3: The Limit of the Frozen Pipeline",
+          "children": []
+        },
+        {
+          "page": 8,
+          "top": 0.6862209595959595,
+          "left": 55.44,
+          "title": "RQ4: The Join-Aware Pipeline on New Data",
+          "children": [],
+          "summary": "On three previously unused datasets with separate prefix recordings, the frozen pipeline’s predicted weakness appeared on PATH: ICAD scored 0.463 and 0.493 on PATH-S and PATH-M, below a constant score of 0.550. Join-aware ICAD-J reached 0.632 and 0.610 (both gains p < 0.0001), placing among the best three methods on each of PATH-S, PATH-M, and CARE without fitting parameters to them. It was second on PATH-M and third on CARE; MetroPT had only six failures, too few for a statistical test."
+        }
+      ],
+      "summary": "With a frozen configuration, ICAD has the highest reported mean VUS-PR on four of five benchmark tracks: 0.718 on TSB-AD-U, 0.598 on TSB-AD-M, 0.508 on mTSBench and 0.718 on TAB-U. It does not lead TAB-M, scoring 0.361 versus AxonAD’s 0.526; the authors trace much of the deficit to SKAB, where a separate prefix recording creates a level-change join and ICAD falls below a constant score. Their post-hoc Split and Align rules raise TAB-M to 0.506 and, on new PATH data, raise scores from below the constant baseline to 0.632 and 0.610. The authors note that the repair rules were informed by earlier data, so those benchmark results do not test them independently."
+    },
+    {
+      "page": 8,
+      "top": 0.359459595959596,
+      "left": 307.44,
+      "title": "Conclusion",
+      "children": []
+    },
+    {
+      "page": 14,
+      "top": 0.08467297979797984,
+      "left": 55.44,
+      "title": "Glossary",
+      "children": []
+    },
+    {
+      "page": 14,
+      "top": 0.781784090909091,
+      "left": 55.44,
+      "title": "Theoretical Results and Proofs",
+      "children": [
+        {
+          "page": 15,
+          "top": 0.360709595959596,
+          "left": 55.44,
+          "title": "Setting and Notation",
+          "children": [],
+          "summary": "The appendix defines the comparison task using a reference window and query window of 512 points from one channel, with binary labels and a model outputting a probability for each query point. The model’s ideal target is the posterior anomaly probability under a synthetic prior over reference, query, and label triples, and its objective is expected binary cross-entropy. The inference pipeline uses resolutions 1, 2, 4, 8, 16, and 32, 16 reference draws per query, and 95th-percentile channel calibration on the prefix."
+        },
+        {
+          "page": 16,
+          "top": 0.16823232323232323,
+          "left": 55.44,
+          "title": "The Model as a Posterior",
+          "children": [],
+          "summary": "Under the synthetic prior, the measurable function that minimizes expected binary cross-entropy is the pointwise posterior probability of an anomaly. The excess loss over that optimum equals the expected Bernoulli KL divergence between the posterior and the model output, so it is non-negative and is zero only when the outputs equal the posterior almost surely. This result characterizes an unrestricted optimum; the authors do not bound how closely a trained network approaches it. Convexity also ensures that averaging model probabilities cannot increase expected loss, though the benefit of averaging final pipeline scores is reported as empirical."
+        },
+        {
+          "page": 16,
+          "top": 0.7897967171717172,
+          "left": 55.44,
+          "title": "Invariance to Units and Its Limit",
+          "children": [],
+          "summary": "With zero normalization offset and positive reference standard deviation, reference-based normalization is invariant to a shared positive affine change of units: both normalized windows and their first differences remain unchanged, so the model output is unchanged. The finite implementation uses ε = 10⁻⁵, giving an error on the order of ε/σᵣ; invariance to a negative scale is not guaranteed, though the authors say random sign changes in the prior may help the network learn it. The asinh transform also compresses features far from the reference level: a feature of size 5 at a 30-standard-deviation shift changes the input by at most about 0.20, limiting anomaly signal within a shifted regime."
+        },
+        {
+          "page": 17,
+          "top": 0.568520202020202,
+          "left": 55.44,
+          "title": "Properties behind the Inference Rules",
+          "children": []
+        },
+        {
+          "page": 19,
+          "top": 0.31949368686868684,
+          "left": 55.44,
+          "title": "A Join inside a Query Window",
+          "children": [],
+          "summary": "A window that straddles a join can contaminate test scores: if the test is shorter than the window length L, every window containing a test point crosses the join; for longer tests, at most the first L − 1 points are affected. Under full window coverage, the crossing fraction for early test offset j is (L − j)/L, so if crossing windows score higher, averaging makes scores decrease with time since the join and can rank by position rather than anomaly. Split avoids crossing windows while covering every position, but resolutions with fewer than L test points are omitted, limiting visible anomaly length. Align exactly reverses a positive affine operating-point change when post-join median and spread obey the stated relation; its approximation can fail when anomalies distort those statistics, and non-affine drift is outside the result."
+        },
+        {
+          "page": 21,
+          "top": 0.12416161616161618,
+          "left": 55.44,
+          "title": "What Was Checked by Machine",
+          "children": [],
+          "summary": "The appendix reports that its statements were formalised in Lean 4 version 4.37.0-rc2 with Mathlib, with no sorry placeholders and dependencies only on Lean’s three standard classical-logic axioms. Most listed results are checked in full under the modelling conditions in the table, such as finite weighted samples for the posterior result and ε = 0 with population standard deviation for unit invariance. The minimum-over-references result is restricted to its union bounds with event probabilities assumed, and the affine-alignment result formalises the exact case, not the remark about anomalous points."
+        }
+      ],
+      "summary": "The appendix states theoretical results supporting the method, including that expected cross-entropy is minimized by the posterior under the synthetic prior and that the model’s output is invariant to a common positive affine transformation under its stated normalization. It also analyzes reference selection, calibration, channel aggregation, resolution coverage, and the effect of trusting the prefix. For separate prefix and test recordings, it derives how crossing windows can make scores decline with time since the join, motivating separate tiling. The authors report machine-checking the formalized statements in Lean, with some results checked only under restricted scope."
+    },
+    {
+      "page": 21,
+      "top": 0.4972525252525253,
+      "left": 55.44,
+      "title": "Datasets and Protocol",
+      "children": [],
+      "summary": "The protocol separates data used for configuration selection, frozen evaluation, and later development of the join-aware pipeline. The frozen configuration was selected on TSB-AD tuning data and spare series, then run once on TSB-AD evaluation, mTSBench, and TAB; Split and Align were developed after the TAB run on HAI, TEP, and injected-shift data, then evaluated post hoc on benchmark tracks and once on PATH, CARE, and MetroPT under a prespecified protocol. Important dataset qualifications include labelled anomalies in 43 TAB-U prefixes, non-independent HAI stretches, TEP faults beginning at point 161 of 960, PATH tests averaging 53% anomalous points, and CARE tests beginning with 2,016 normal-status records."
+    },
+    {
+      "page": 22,
+      "top": 0.7381300505050504,
+      "left": 55.44,
+      "title": "Baselines",
+      "children": [],
+      "summary": "For TSB-AD, the authors compare against public leaderboard per-series results; for mTSBench they use the published per-series matrix, and they run a set of published methods themselves on TAB, PATH, CARE, MetroPT, and development tracks where published results are unavailable. Some univariate methods are adapted to multivariate data by scoring each channel separately and averaging, which the authors distinguish from the original methods; constant, random, and moving-variance scores provide simple references. Coverage is incomplete for documented reasons: CHARM is unavailable outside TSB-AD, Chronos is omitted on very large tracks, TimesFM-C has one non-finite mTSBench result, and some PCA and Time-RCD-M runs exceed memory limits."
+    },
+    {
+      "page": 23,
+      "top": 0.3901388888888889,
+      "left": 55.44,
+      "title": "Implementation Details",
+      "children": [],
+      "summary": "ICAD is trained on synthetic 512-point reference and query windows drawn from priors covering trends, seasonality, waveforms, noise, interventions, outliers, and sometimes intermittent activity. Its 2.69-million-parameter transformer uses six layers and is trained for 64,000 steps with batches of 256; each run takes 0.33–0.37 GPU-hours on an RTX 4090. Inference averages scores across models, channels, and eligible resolutions, uses 16 reference windows, and calibrates scores against the prefix. On 4,096 held-out samples per run, average precision was 0.898–0.911 with the true reference versus 0.242–0.280 with an unrelated reference matched for mean and spread; these figures measure each model on its own synthetic prior, so they are not comparable across priors."
+    },
+    {
+      "page": 25,
+      "top": 0.6633699494949495,
+      "left": 55.44,
+      "title": "Metrics and Statistics",
+      "children": [],
+      "summary": "VUS-PR averages precision-recall area after extending labelled anomaly ranges with ramps whose buffer length varies from zero to a benchmark-specific maximum; the maximum is estimated from the dominant period except on mTSBench, where it is fixed at 100. A constant score therefore has a track-dependent value. Results are averaged over series, with 95% percentile bootstrap intervals from 2,000 resamples; paired comparisons use series covered by both methods and include a Wilcoxon signed-rank test. The authors report no multiple-comparison correction, and explicitly note that point-adjusted F1 can inflate scores and was not used for decisions."
+    },
+    {
+      "page": 26,
+      "top": 0.12597853535353531,
+      "left": 55.44,
+      "title": "Complete Results",
+      "children": [
+        {
+          "page": 26,
+          "top": 0.1972058080808081,
+          "left": 55.44,
+          "title": "TSB-AD",
+          "children": [],
+          "summary": "On TSB-AD-U (350 series), ICAD-J has mean VUS-PR 0.722 (95% bootstrap interval 0.692–0.753), ahead of ICAD at 0.718 and CHARM, the best listed published method, at 0.678. On TSB-AD-M (180 series), ICAD reaches 0.598 (0.546–0.650), versus 0.539 for CHARM; the post-hoc ICAD-J also scores 0.602. Paired comparisons show ICAD significantly exceeds CHARM on both tracks, though dataset-level results include notable exceptions, including poor performance on GHL and MGAB."
+        },
+        {
+          "page": 30,
+          "top": 0.10906691919191916,
+          "left": 55.44,
+          "title": "mTSBench",
+          "children": [],
+          "summary": "On mTSBench’s 344 multivariate series across 19 datasets, frozen ICAD scores 0.508 mean VUS-PR, compared with 0.423 for AxonAD, the strongest listed standalone baseline. The hindsight oracle that selects the best of 24 published detectors per series scores 0.524, only 0.016 higher than ICAD; post-hoc ICAD-J reaches 0.522. Performance is uneven by dataset: ICAD ranks first among 25 entries on 11 datasets but ranks 20th on Daphnet and 17th on CalIt2."
+        },
+        {
+          "page": 31,
+          "top": 0.47182449494949497,
+          "left": 55.44,
+          "title": "TAB",
+          "children": []
+        },
+        {
+          "page": 33,
+          "top": 0.12416161616161618,
+          "left": 55.44,
+          "title": "The Join-Aware Pipeline on the Benchmark Tracks (Post-Hoc)",
+          "children": [],
+          "summary": "The join-aware pipeline was evaluated post hoc on tracks already seen before its Split and Align components were developed, so these comparisons are not prospective. Against frozen ICAD, ICAD-J improves mean VUS-PR by 0.145 on TAB-M (0.361 to 0.506; 95% interval for the difference 0.105–0.189) and by 0.013 on mTSBench (0.508 to 0.522). Changes are small on TSB-AD-U and TSB-AD-M, and essentially zero on TAB-U; the effect therefore varies considerably by track."
+        },
+        {
+          "page": 33,
+          "top": 0.4586830808080808,
+          "left": 55.44,
+          "title": "New Data: PATH, CARE and MetroPT",
+          "children": [],
+          "summary": "On PATH, a newly observed dataset of 99 test sequences, post-hoc ICAD-J scores VUS-PR 0.632 when the prefix contains nominal sequences from the same drive cycle and 0.610 when it may contain any cycle; frozen ICAD scores 0.463 and 0.493, respectively. On CARE’s 45 wind-turbine events, ICAD-J scores 0.645, below AxonAD’s 0.694, while paired comparisons show gains over some baselines but not all. In the MetroPT case study, ICAD-J scores 0.803 across six reported failures, but the sample is too small for significance testing. The CARE protocol was fixed before evaluation; the PATH table likewise describes data seen for the first time with protocol fixed beforehand."
+        },
+        {
+          "page": 36,
+          "top": 0.38023106060606054,
+          "left": 55.44,
+          "title": "Cost",
+          "children": [],
+          "summary": "Inference costs were measured on one RTX 4090, reporting seconds per series, throughput and peak GPU memory; per-series training is included where applicable, while CPU PCA ran multiple series in parallel. ICAD-1 took 0.29–8.23 seconds per series across the listed tracks and used 0.1–2.5 GB; the larger ICAD variant took 1.13–33.07 seconds and used the same track-specific memory. Methods vary substantially: for example, TAB-M Time-RCD-M processed 20,741 points per second but peaked at 21.5 GB, the highest memory use shown."
+        }
+      ]
+    },
+    {
+      "page": 36,
+      "top": 0.7422487373737373,
+      "left": 55.44,
+      "title": "Ablations",
+      "children": []
+    },
+    {
+      "page": 38,
+      "top": 0.5094166666666667,
+      "left": 55.44,
+      "title": "Development Studies behind Split and Align",
+      "children": [],
+      "summary": "These post-TAB-M-run development studies report that Align recovered performance after injected operating-point shifts above its 3-standard-deviation gate, while splitting prefix and test recovered about half the loss. On HAI, where Split was developed and results may be optimistic, join-aware methods raised VUS-PR from ICAD-1’s 0.433 to 0.851 on 1,024-point stretches; the authors attribute the gain partly to excluding windows crossing the join and omitting resolutions too coarse for short tests. Effects on TEP were smaller, and the rules changed little when prefix and test came from one recording."
+    },
+    {
+      "page": 41,
+      "top": 0.2626174242424243,
+      "left": 55.44,
+      "title": "LLM Usage",
+      "children": [],
+      "summary": "The authors report using Claude to draft and edit text from experiment reports, generate scripts for tables and figures, and check reported numbers and references; they reviewed and revised its output. They state that the experiments, analysis code and conclusions are theirs, and that Lean 4 with Mathlib machine-checked proofs drafted by the authors, so proof correctness does not depend on the assistant."
+    },
+    {
+      "page": 41,
+      "top": 0.40134343434343434,
+      "left": 55.44,
+      "title": "Artifact Licenses",
+      "children": [],
+      "summary": "The artifact inventory records licenses as stated by each artifact’s primary source and preserves conflicting statements where sources disagree; several entries are unstated or inconsistent. Examples include mTSBench under CC BY-NC 4.0, HAI under CC BY-SA 4.0, and differing reported licenses for GAIA and SKAB. The authors say their code, trained models and synthetic prior will be released under a permissive license, and that the prior contains no real data."
+    }
+  ]
+}

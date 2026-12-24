@@ -1,0 +1,364 @@
+{
+  "version": "2612.20776v1",
+  "sha256": "44962eb91312eb676b505324bdf09984c3a9fe407848042cf59ad8c8c88d5492",
+  "writer": "gpt-6-luna",
+  "reviewer": "gpt-6-luna",
+  "tree": [
+    {
+      "page": 1,
+      "top": 0.8213497474747475,
+      "left": 317.25,
+      "title": "Introduction",
+      "children": [],
+      "summary": "EraseAnything treats masks, boxes, and overlay instructions as target-selection cues rather than limits on where the reconstructed frame may change. It combines paired clean-video supervision, target-occupancy training for localization when no spatial cue is supplied, asymmetric attention that keeps source evidence independent of the evolving reconstruction, and training through all four inference updates. The authors report 2.15 dB and 1.89 dB higher PSNR than EffectErase on ROSE and VOR-Eval, respectively, and 29.92 dB Edit PSNR on mixed-overlay cases; they also use unchanged controls to assess unintended edits."
+    },
+    {
+      "page": 3,
+      "top": 0.5112575757575758,
+      "left": 58.5,
+      "title": "Related work",
+      "children": []
+    },
+    {
+      "page": 3,
+      "top": 0.5074267676767676,
+      "left": 317.25,
+      "title": "Method",
+      "children": [
+        {
+          "page": 3,
+          "top": 0.650895202020202,
+          "left": 317.25,
+          "title": "Target selection and complete reconstruction",
+          "children": [],
+          "summary": "The model uses the selection only to identify the target, not to constrain the spatial extent of the edit. It predicts the clean video through four calls to a shared DiT with a frozen VAE decoder; boxes are rasterized into the mask interface, while instruction-only overlay removal uses a zero mask. An aligned clean video provides supervision across the frame, teaching the model to change associated effects beyond the cue while reconstructing the rest of the scene."
+        },
+        {
+          "page": 4,
+          "top": 0.14646464646464646,
+          "left": 58.5,
+          "title": "Recovering changes beyond the cue",
+          "children": [],
+          "summary": "To teach removal of effects outside an object mask, the authors compare the source and paired clean video and apply a spatially weighted Smooth L1 endpoint loss across the full latent. Annotated target regions receive weight 3, source–clean difference regions weight 2, and other background weight 1, with the higher weight taking precedence. Differences are detected using a 0.05 threshold on maximum absolute RGB-channel difference in [0,1] and pooled to the VAE grid; overlay training uses the same weighting scheme despite a zero input mask."
+        },
+        {
+          "page": 4,
+          "top": 0.4923270202020202,
+          "left": 58.5,
+          "title": "Learning localization from the cue",
+          "children": [],
+          "summary": "For instruction-only overlay removal, frozen video-language features provide semantic intent, while source, mask, and target latents form separate token streams. An occupancy head on target features after the 12th DiT block is trained against spatial annotations, even when the input mask is zero; labels come from dense masks or rasterized boxes, aligned to the causal VAE time grid and max-pooled to the patch grid. Its balanced binary cross-entropy and Dice loss (coefficient 0.5) provide localization gradients during training; the auxiliary head is removed at inference."
+        },
+        {
+          "page": 4,
+          "top": 0.342300505050505,
+          "left": 317.25,
+          "title": "Preserving the scene during reconstruction",
+          "children": [],
+          "summary": "Asymmetric attention lets source and mask tokens attend only to conditioning streams, while target tokens can attend to source, mask, and target. This keeps conditioning independent of the noisy reconstruction yet lets target tokens outside the selection use scene evidence to reconstruct associated effects; paired clean video supervises preservation elsewhere. Training differentiates through all four shifted-Euler updates without detaching states, with endpoint, intermediate-clean, temporal-difference, and occupancy losses; the reconstruction terms are weighted 1, 0.05, and 0.2, and occupancy has coefficient 0.1."
+        },
+        {
+          "page": 5,
+          "top": 0.4307323232323232,
+          "left": 58.5,
+          "title": "Joint training and inference",
+          "children": [],
+          "summary": "The shared generator is trained on ROSE, VOR, and overlay pairs sampled with probabilities of 25%, 25%, and 50%, respectively, for 176,362 total pairs. Object examples use instance masks and a fixed instruction; overlay examples use zero masks and overlay-removal instructions, while annotations supervise reconstruction weighting and occupancy. At inference, overlapping 41-frame windows each run four updates and contribute their central 20 decoded frames at stride 20; clamping indices and trimming the last block preserves output length and order."
+        }
+      ],
+      "summary": "EraseAnything reconstructs a full frame from a source video, instruction, and spatial selection using four calls to a shared DiT and a frozen VAE decoder. An object mask or rasterized box selects an instance, while overlay removal can use a zero mask and a category instruction. The aligned clean video supplies the full target: the cue identifies what to remove, but source–target differences teach which regions must change and which content should remain."
+    },
+    {
+      "page": 5,
+      "top": 0.8243952020202021,
+      "left": 58.5,
+      "title": "EraseKeep-Bench",
+      "children": []
+    },
+    {
+      "page": 5,
+      "top": 0.7225871212121212,
+      "left": 317.25,
+      "title": "Experiments",
+      "children": [
+        {
+          "page": 5,
+          "top": 0.7493510101010101,
+          "left": 317.25,
+          "title": "Experimental setup",
+          "children": [],
+          "summary": "The shared model is trained for object and overlay removal using AdamW and BF16, with encoders frozen during training. Inference uses four updates to reconstruct each 41-frame window and retains 20 frames for the output. The accompanying benchmark distribution comprises 200 backgrounds, including 180 short and 20 long videos; each produces six paired tasks, for 1,200 cases."
+        },
+        {
+          "page": 6,
+          "top": 0.35207575757575765,
+          "left": 58.5,
+          "title": "Object removal on public benchmarks",
+          "children": []
+        },
+        {
+          "page": 6,
+          "top": 0.6101540404040404,
+          "left": 58.5,
+          "title": "Overlay removal on EraseKeep-Bench",
+          "children": [
+            {
+              "page": 6,
+              "top": 0.43530429292929296,
+              "left": 317.25,
+              "title": "How much does the model change a clean video?",
+              "children": [],
+              "summary": "The identity-control test applies the overlay-removal instruction with a zero mask to 24 clean clips from distinct source groups, 11 short and 13 long. Because no overlay is present, every pixel should remain unchanged, so reconstruction error indicates unintended editing triggered by the instruction. EraseAnything records Keep MAE of 0.87 × 10−2 and Full PSNR of 37.29 dB."
+            },
+            {
+              "page": 6,
+              "top": 0.5657095959595959,
+              "left": 317.25,
+              "title": "How does recovery vary by overlay type?",
+              "children": [],
+              "summary": "Results split by overlay category show that EraseAnything’s Edit PSNR advantage over the strongest listed baseline is 4.80 dB for watermarks but only 0.55 dB for banners. Among its categories, subtitles are hardest: Edit PSNR is lowest at 29.98 dB and Edit TDE is highest. Keep MAE remains below 0.72 × 10−2 for subtitles, logos, watermarks, and banners."
+            }
+          ],
+          "summary": "Across 200 mixed-overlay cases from 178 source groups, EraseAnything reaches 29.92 dB Edit PSNR and the lowest Keep MAE, indicating strong covered-content recovery alongside preservation of the surrounding scene. It leads box-guided ProPainter by 3.74 dB in Edit PSNR overall and reduces Edit TDE by 0.55 × 10−2; paired-bootstrap confidence intervals are reported over source groups, which receive equal weight regardless of duration. On 24 clean identity controls, it yields Keep MAE 0.87 × 10−2 and Full PSNR 37.29 dB."
+        },
+        {
+          "page": 6,
+          "top": 0.7019810606060607,
+          "left": 317.25,
+          "title": "Regional object evaluation",
+          "children": [],
+          "summary": "Regional evaluation separates annotated object pixels, changed pixels outside the mask, and the remaining background, avoiding the conflation of different effects in one outside-mask score. EraseAnything reduces outside-change MAE from 12.99 to 2.86 on ROSE and from 10.32 to 6.61 on VOR-Eval, but raises remaining-background MAE from 0.78 to 1.17 and from 1.89 to 2.17, respectively. Both changes are larger on ROSE; the measurements are reported at 1024 × 576."
+        },
+        {
+          "page": 7,
+          "top": 0.8442525252525253,
+          "left": 58.5,
+          "title": "Ablation study",
+          "children": [
+            {
+              "page": 10,
+              "top": 0.2040290404040404,
+              "left": 58.5,
+              "title": "How does joint training affect each task?",
+              "children": [],
+              "summary": "With initialization, optimizer, update count, global batch size, and resolution buckets matched, joint training splits exposure evenly between object-removal and overlay tasks. Compared with specialist models, it lowers PSNR by 0.24 dB on ROSE, 0.19 dB on VOR-Eval, and 0.41 dB on the 60-case overlay subset, but costs 286 GPU-hours versus 316 GPU-hours combined for the specialists."
+            }
+          ],
+          "summary": "Ablations show that conditioning design and training objectives affect both reconstruction quality and preservation. Replacing additive conditioning with bidirectional streams improves the reported metrics, while asymmetric attention lowers outside-change MAE to 2.86, raises edit PSNR to 30.20 dB, and lowers Keep MAE to 0.73 (MAE scaled by 10²); blocking attention from conditioning tokens to the noisy target further lowers Keep MAE by 7.7%. Removing clean-estimate supervision reduces edit PSNR, and removing temporal loss raises edit TDE from 2.12 to 2.68; full rollout differentiation also outperforms detached rollout by 0.45 dB in edit PSNR and reduces TDE by 7.8%."
+        },
+        {
+          "page": 10,
+          "top": 0.5013396464646465,
+          "left": 58.5,
+          "title": "Inference budget and computational cost",
+          "children": [
+            {
+              "page": 10,
+              "top": 0.5211325757575758,
+              "left": 58.5,
+              "title": "How many inference calls are needed?",
+              "children": [],
+              "summary": "On 60 short mixed clips, increasing the inference budget from two to four calls raises edit PSNR from 28.91 to 30.20 dB and lowers edit LPIPS from 0.52 to 0.33 (LPIPS and MAE scaled by 10²). Eight calls reach 30.45 dB but take 18.6 seconds per clip, versus 9.4 seconds for four; the authors therefore report that four calls capture most of the measured gain in this range."
+            },
+            {
+              "page": 10,
+              "top": 0.7824962121212121,
+              "left": 58.5,
+              "title": "Where does computation increase?",
+              "children": [],
+              "summary": "At fixed batch size, precision, and sharding, differentiating through the four-call rollout increases additive-model training memory from 44 to 61 GB and iteration time from 3.20 to 9.40 seconds, while inference remains 8.90 seconds per clip. Using asymmetric streams with full rollout raises training cost to 65 GB and 10.10 seconds per iteration and inference to 9.40 seconds per clip. These measurements are for a 41-frame, 1024 × 576 clip."
+            },
+            {
+              "page": 10,
+              "top": 0.19990782828282827,
+              "left": 317.25,
+              "title": "Throughput on fixed full-length clips",
+              "children": [],
+              "summary": "On a single A100 80 GB, EraseAnything processes a 240-frame object-removal clip at 3.69 FPS and a 240-frame overlay-removal clip at 4.00 FPS. The authors report these as 6.53 times EffectErase's object-clip throughput and 2.47 times Kiwi-Edit Instruct's overlay-clip throughput; timings are at 832 × 480 and include conditioning, encoding, sampling, and decoding."
+            }
+          ],
+          "summary": "With weights, conditioning, noise seeds, schedule endpoints, and windowing fixed, increasing inference from two to four calls improves edit PSNR by 1.29 dB; increasing from four to eight adds only about 0.25 dB while latency rises from 9.4 to 18.6 seconds per clip. Differentiating through a four-call rollout raises training memory from 44 to 61 GB and iteration time from 3.20 to 9.40 seconds for the additive model; asymmetric streams raise these to 65 GB and 10.10 seconds and add 0.5 seconds per clip at inference. On one A100 80 GB, the method processes 240-frame object and overlay clips at 3.69 and 4.00 FPS, respectively."
+        },
+        {
+          "page": 10,
+          "top": 0.5243699494949495,
+          "left": 317.25,
+          "title": "Qualitative study",
+          "children": [
+            {
+              "page": 12,
+              "top": 0.09090909090909091,
+              "left": 58.5,
+              "title": "Failure modes on real videos",
+              "children": [],
+              "summary": "In a test on 89 unpaired videos, the method processed up to ten seconds per video with an overlay instruction and zero mask, covering 23,991 frames; manual inspection sampled the first, middle, and last frames of 36 videos. Two failure modes were observed: a red electronic sign was removed because its high-contrast lettering resembled subtitles, and parts of a decorative title remained when an opening-poster graphic covered much of the frame."
+            }
+          ],
+          "summary": "The qualitative examples illustrate intermediate clean estimates that reveal reconstructed content even while the state passed to the next call remains noisy; the state and estimate coincide at the final zero-noise Euler update. The authors report fewer visible remnants and closer matching of clean-target texture and geometry than in selected baselines, including a glass-table scene and a lamp before a mirror. They also show failure cases on real videos: scene lettering resembling subtitles is removed, while parts of a large decorative title remain."
+        }
+      ]
+    },
+    {
+      "page": 12,
+      "top": 0.27093434343434347,
+      "left": 58.5,
+      "title": "Conclusion",
+      "children": []
+    },
+    {
+      "page": 13,
+      "top": 0.4179229797979798,
+      "left": 58.5,
+      "title": "Method and implementation details",
+      "children": [
+        {
+          "page": 13,
+          "top": 0.5777411616161616,
+          "left": 58.5,
+          "title": "Condition encoding and stream interactions",
+          "children": [],
+          "summary": "A frozen Qwen2.5-VL-3B encoder processes the video and instruction, while a frozen VAE encodes the source and spatial cue; a connector maps 512 appended queries into semantic context tokens. The model forms source, selection, and noisy reconstruction streams with shared patch projection and separate type embeddings. Its attention mask lets reconstruction features read both source and selection, while those conditioning streams cannot read reconstruction features; all streams also use semantic cross-attention and three-dimensional rotary position encoding."
+        },
+        {
+          "page": 13,
+          "top": 0.23055808080808077,
+          "left": 317.25,
+          "title": "Occupancy supervision",
+          "children": [],
+          "summary": "A training-only head attached after DiT block 12 predicts target occupancy for each token. Dense masks or unions of frame-level rectangles are mapped to tokens using the causal VAE time grid: the first frame is handled separately, subsequent frames are grouped in fours, and spatial max pooling marks a token positive if any represented pixel is in the target. Training combines separately averaged positive- and negative-cell binary cross-entropy with a Dice term weighted 0.5; overlay examples receive annotation-based occupancy supervision despite a zero input cue."
+        },
+        {
+          "page": 13,
+          "top": 0.5483800505050506,
+          "left": 317.25,
+          "title": "Four-call reconstruction and loss aggregation",
+          "children": []
+        },
+        {
+          "page": 14,
+          "top": 0.33662121212121215,
+          "left": 58.5,
+          "title": "Video inference",
+          "children": []
+        }
+      ],
+      "summary": "EraseAnything conditions reconstruction on the source video, an erasure instruction, and a spatial cue; the cue can be a mask or rasterized box, and is zero for automatic overlay removal. Paired clean videos supervise the complete reconstruction, with higher loss weights for annotated targets and source-to-clean changes. The model uses asymmetric attention across source, selection, and noisy reconstruction streams, adds occupancy supervision, and trains through four Euler updates. Inference processes 41-frame windows and retains their central 20 frames to assemble the output video."
+    },
+    {
+      "page": 14,
+      "top": 0.5215340909090909,
+      "left": 58.5,
+      "title": "Training data and optimization",
+      "children": [
+        {
+          "page": 14,
+          "top": 0.5482992424242424,
+          "left": 58.5,
+          "title": "Paired training corpus",
+          "children": [],
+          "summary": "The paired corpus contains 176,362 examples: 16,663 from ROSE, 57,735 from VOR, and 101,964 overlay pairs, sampled at probabilities 0.25, 0.25, and 0.50. The overlay set combines 81,964 OCR-screened examples from a synthetic corpus with 20,000 additional text and watermark pairs. The synthetic component derives from 23,079 clean clips with aligned targets and per-frame annotations; online augmentation creates identity and logo-only inputs using a catalog of 3,398 RGBA assets, which also supplies benchmark logos."
+        },
+        {
+          "page": 14,
+          "top": 0.8209166666666666,
+          "left": 58.5,
+          "title": "Optimization settings",
+          "children": []
+        },
+        {
+          "page": 14,
+          "top": 0.37363131313131315,
+          "left": 317.25,
+          "title": "Controls for module ablations",
+          "children": []
+        }
+      ]
+    },
+    {
+      "page": 14,
+      "top": 0.5868181818181818,
+      "left": 317.25,
+      "title": "EraseKeep-Bench construction",
+      "children": [
+        {
+          "page": 14,
+          "top": 0.683479797979798,
+          "left": 317.25,
+          "title": "Composition and task variants",
+          "children": [],
+          "summary": "The benchmark contains 200 backgrounds, each rendered as six task variants: subtitle, logo, watermark, banner, a combination of all four overlay types, and a clean identity control. The variants reuse the same frames and audio, so changing the overlay task does not also change the underlying scene. The resulting 1,200 cases comprise 180 short backgrounds (8–20 seconds) and 20 long backgrounds (105–389 seconds), covering 118.73 minutes across backgrounds."
+        },
+        {
+          "page": 15,
+          "top": 0.17577020202020208,
+          "left": 58.5,
+          "title": "Source selection, subtitles, and audio",
+          "children": [],
+          "summary": "The 200 backgrounds are selected from 187 source files and 178 recorded source groups; intervals range from 8.00–20.02 seconds for short clips and 105.00–388.99 seconds for long clips. Sources are frozen as FFV1 RGB with matching audio extracted as FLAC, and each background supplies the clean target for all variants. Subtitle word timestamps come from Whisper large-v3 via Faster-Whisper with voice activity detection on 16 kHz mono audio; cues are split at word boundaries and rendered in the original language, while RGBA sprites record each graphic’s per-frame position and opacity."
+        },
+        {
+          "page": 15,
+          "top": 0.5686098484848485,
+          "left": 58.5,
+          "title": "Alpha compositing and exact edit supports",
+          "children": []
+        },
+        {
+          "page": 15,
+          "top": 0.17407575757575763,
+          "left": 317.25,
+          "title": "Evaluation coverage",
+          "children": [],
+          "summary": "The mixed-overlay comparison evaluates seven methods on all 200 cases, producing 1,400 method–case scores. Of the cases, 180 short clips span 159 source groups and 20 long clips span 20 groups, for 178 distinct source groups overall. Preservation on clean inputs is evaluated separately."
+        }
+      ],
+      "summary": "EraseKeep-Bench pairs each overlaid video with the same-scene clean target and an exact spatial edit support, enabling evaluation of both reconstruction and preservation. It contains 200 backgrounds and six variants per background—subtitle, logo, watermark, banner, mixed overlays, and a clean identity control—for 1,200 cases totaling 118.73 minutes when each background is counted once. The collection spans 178 recorded source groups and nine spoken languages; seven methods are evaluated on all 200 mixed cases, while clean-input preservation is assessed separately."
+    },
+    {
+      "page": 15,
+      "top": 0.3011868686868686,
+      "left": 317.25,
+      "title": "Evaluation protocols",
+      "children": [
+        {
+          "page": 15,
+          "top": 0.3279520202020203,
+          "left": 317.25,
+          "title": "Public object-removal benchmarks",
+          "children": []
+        },
+        {
+          "page": 15,
+          "top": 0.5854747474747475,
+          "left": 317.25,
+          "title": "Overlay inputs and baseline inference",
+          "children": []
+        },
+        {
+          "page": 16,
+          "top": 0.37815782828282823,
+          "left": 58.5,
+          "title": "Regional reconstruction and temporal metrics",
+          "children": []
+        }
+      ],
+      "summary": "The protocols standardize inference outputs by restoring source dimensions, frame count, and frame rate, with specified windowing, retained-frame counts, canvases, and method-specific propagation or denoising settings. Public-benchmark regional MAE separates annotated object pixels, associated changes identified by a 0.05 source–target RGB-difference threshold, and remaining background pixels. For overlay evaluation, exact alpha-defined supports determine Edit and Keep regions; pooled PSNR is capped at 100 dB, while SSIM, LPIPS, and temporal difference error use defined spatial and temporal sampling procedures. Reported clip means average within source groups first, so related clips do not count as independent groups."
+    },
+    {
+      "page": 16,
+      "top": 0.5831969696969697,
+      "left": 317.25,
+      "title": "Fixed-clip throughput protocol",
+      "children": [],
+      "summary": "Throughput is measured on one 240-frame, 832 × 480 clip per task using a single A100 80 GB at batch size one; reported times are medians of three runs after a warm-up. Timing uses each method’s native settings and includes conditioning, VAE encoding and decoding, sampling, and overlapping windows, but excludes mask detection, model loading, and video I/O. With supplied masks where needed, the authors report EraseAnything at 8.37× ROSE throughput for object removal, and 8.96× Lucy-Edit and 1.09× ProPainter throughput for overlay removal; these ratios apply to this fixed-clip protocol."
+    },
+    {
+      "page": 17,
+      "top": 0.10584469696969691,
+      "left": 58.5,
+      "title": "Additional visual comparisons",
+      "children": [],
+      "summary": "The visual comparisons show selected restoration examples rather than a quantitative benchmark. The authors report that EraseAnything follows obscured railing, pencil-stroke, and wrench contours more closely in the displayed cases, and that it removes object-associated shadows or illumination beyond the object mask in two ROSE examples. In overlay examples, they describe baselines leaving banners or subtitle text, while EraseAnything clears both overlay types in the shown frames. These are qualitative observations from the cited clips and do not establish performance across all videos."
+    }
+  ]
+}

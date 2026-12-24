@@ -1,0 +1,281 @@
+{
+  "version": "2612.35477v1",
+  "sha256": "8265e40e266d18969f1e1a9dce25ec5fde5efe0e9fe377003c5505f7194d333b",
+  "writer": "gpt-6-luna",
+  "reviewer": "gpt-6-luna",
+  "tree": [
+    {
+      "page": 1,
+      "top": 0.7385972222222222,
+      "left": 317.25,
+      "title": "Introduction",
+      "children": [],
+      "summary": "SyncStream addresses text-to-two-view video generation and video re-angling with one implicit, causal model that generates synchronized views jointly, without inference-time 3D reconstruction. Its two-view chunks share a KV cache and are denoised in a few steps; for re-angling, the source camera is static and incoming source chunks can be processed without future frames. The authors report lower camera errors than MV-Forcing at 2.5× its steady-state frame rate and less than half its latency, while noting that geometric pose rewards can reduce frame quality and require a subsequent DMD stage to recover it."
+    },
+    {
+      "page": 2,
+      "top": 0.3316729797979797,
+      "left": 317.25,
+      "title": "Background and Related Work",
+      "children": []
+    },
+    {
+      "page": 3,
+      "top": 0.7020606060606062,
+      "left": 317.25,
+      "title": "Method",
+      "children": [
+        {
+          "page": 4,
+          "top": 0.5304368686868687,
+          "left": 58.5,
+          "title": "Stage 1: Bidirectional Fine-tuning",
+          "children": [],
+          "summary": "The authors fine-tune the released ReCamMaster model to support both text-to-multi-view generation and camera trajectories whose source and target views do not coincide initially. Training combines paired videos with fixed cameras and videos with a static or near-static source camera and moving target camera. Standard flow matching supervises both views in text-to-multi-view steps, but only the target view in re-angling steps, where the source remains clean; short clips of one to three chunks are also included."
+        },
+        {
+          "page": 4,
+          "top": 0.8462815656565656,
+          "left": 58.5,
+          "title": "Stage 2: Few-step AR model",
+          "children": [],
+          "summary": "The student generates synchronized chunks of three latent frames per view, retaining the teacher’s RoPE offset of 21 positions between corresponding target and source frames. Each chunk is denoised in four steps; the cache is updated afterward, and inference attends to a sink chunk plus the two most recent chunks, re-indexed as a 12-latent-frame context per view. For re-angling, only the current source chunk is required. DMD distills the bidirectional teacher using an 80% text-to-multi-view and 20% re-angling mixture, without requiring ground-truth target video."
+        },
+        {
+          "page": 5,
+          "top": 0.7714873737373737,
+          "left": 58.5,
+          "title": "Stage 3: Cross-View GRPO",
+          "children": [
+            {
+              "page": 5,
+              "top": 0.11004166666666669,
+              "left": 317.25,
+              "title": "Rollouts",
+              "children": [],
+              "summary": "For each GRPO training step, the method randomly selects text-to-multi-view generation or re-angling and samples a text prompt and a relative camera trajectory for one chunk of three latent frames. Re-angling steps also use the first chunk of a source video. The student produces a group of K first-chunk rollouts under these conditions, using K different noise seeds; this excerpt does not specify K’s value."
+            },
+            {
+              "page": 5,
+              "top": 0.27375252525252525,
+              "left": 317.25,
+              "title": "Policy and reward",
+              "children": []
+            },
+            {
+              "page": 5,
+              "top": 0.6301300505050504,
+              "left": 317.25,
+              "title": "Objective.",
+              "children": [],
+              "summary": "The GRPO objective computes group-relative advantages from rollout rewards, then uniformly samples one policy step n ∈ {1, 2, 3}, shared across K rollouts, and optimizes the denoiser using an advantage-weighted log-probability term plus a KL penalty against the frozen DMD-trained student. The coefficient λₙ = (1 − σₙ₊₁)/σₙ₊₁ applies Flash-GRPO temporal gradient rectification to remove timestep-dependent gradient scale for this sampler. Only denoiser parameters are updated; the context writer remains frozen."
+            }
+          ],
+          "summary": "The DMD-distilled student under-rotates: for a requested 30° azimuth, the reported median shortfall is about 15°, and some outputs nearly copy the source view. The authors post-train the denoiser with Flash-GRPO, sampling groups of first-chunk rollouts and rewarding agreement between requested and VGGT-Ω-estimated relative camera pose. The reward penalizes rotation error plus 0.5 times translation-direction error, both in degrees; translation magnitude is excluded because the geometric estimate has arbitrary scale. Only the denoiser is updated, with a KL penalty against the frozen reference student."
+        },
+        {
+          "page": 6,
+          "top": 0.5560214646464647,
+          "left": 58.5,
+          "title": "Stage 4: Frame-quality DMD",
+          "children": [],
+          "summary": "Stage 4 continues DMD from the GRPO checkpoint because the pose-only reward can trade away some visual quality for camera accuracy. It retains the Stage 2 teacher, critic, data mixture, and camera distribution; the frozen teacher score guides frames back toward the teacher’s output distribution, with the authors reporting that most GRPO pose gains remain. The network and sampler are unchanged, so the authors state that latency and generation time do not change."
+        }
+      ],
+      "summary": "SyncStream takes a prompt and relative camera trajectory to generate source and target streams autoregressively, or takes a static-camera source video and generates only a re-angled target. The views are generated together in each chunk through one causal denoiser and share a KV cache. Training proceeds through bidirectional fine-tuning, few-step causal distillation, cross-view GRPO using estimated relative pose, and resumed DMD to restore frame quality; the method’s stated setting assumes a static source camera."
+    },
+    {
+      "page": 6,
+      "top": 0.7700265151515151,
+      "left": 58.5,
+      "title": "Results",
+      "children": [
+        {
+          "page": 6,
+          "top": 0.6252979797979797,
+          "left": 317.25,
+          "title": "Implementation details",
+          "children": [],
+          "summary": "SyncStream and MV-Forcing generate two 832 × 480 views at 16 FPS. Training uses an 80:20 mixture of text-to-multi-view and re-angling steps, drawing on synthetic multi-view video, multi-view images repeated across frames, and static-camera real video augmented with homographic camera transforms; all source views are static or near-static. For ReCamMaster, the released Wan-based model is used with its base frozen while self-attention layers, camera encoder, and camera projector are fine-tuned. Frames are decoded as each chunk is generated in speed tests."
+        },
+        {
+          "page": 7,
+          "top": 0.7054305555555556,
+          "left": 58.5,
+          "title": "Evaluation protocol",
+          "children": [],
+          "summary": "The evaluation uses MV-Forcing’s 100 text prompts, three relative-camera settings (30° azimuth, 20° elevation, and dolly), and pose estimation from GIM matches every fourth frame; each text-to-multi-view clip has two views and 81 frames. Re-angling evaluates 32 held-out static-camera real clips at the same three offsets, with ReCamMaster and ReDirector fine-tuned for 2,000 steps because their released models assume identity starting pose. VBench scores visual quality; synchronization uses matched-pixel count and CLIP-V, which the authors note are meaningful only alongside rotation error. Timings are measured on one B200 excluding model loading, and bidirectional re-angling methods receive the full clip before processing."
+        },
+        {
+          "page": 8,
+          "top": 0.674330808080808,
+          "left": 317.25,
+          "title": "Quantitative results",
+          "children": [],
+          "summary": "On the 81-frame text-to-multi-view protocol, the authors report that SyncStream has lower camera errors than MV-Forcing and SynCamMaster, better scores on both synchronization measures, and first-frame latency under one second; its steady-state throughput is 2.5× MV-Forcing’s. MV-Forcing scores higher on Dynamic and narrowly on Aesthetic. At 161 frames, SyncStream reports rotation/translation errors of 5.43°/7.82° versus MV-Forcing’s 7.83°/17.88°, and completes in 20.2 s versus 56.8 s. Ablations show short-clip preparation and first-frame GRPO improve pose errors; final DMD raises Aesthetic from 54.35 to 56.29 but reduces Dynamic from 21.67 to 11.00, while rotation error increases slightly from 5.49° to 6.02°."
+        },
+        {
+          "page": 9,
+          "top": 0.09090909090909091,
+          "left": 317.25,
+          "title": "Qualitative results",
+          "children": [],
+          "summary": "In qualitative comparisons, both SyncStream and MV-Forcing produce plausible two-view videos, while the authors report lower camera error and faster generation for SyncStream on the evaluation set. Their 30-second examples show more cross-view content discrepancies in MV-Forcing, including an extra person or lighthouse, whereas SyncStream’s views remain more consistent in those examples. In re-angling examples, SyncStream and fine-tuned ReCamMaster and ReDirector approach the requested rotations, while FlashRender under-rotates most visibly for elevation and changes some scene details. Appendix examples are described as sharper and higher-contrast after frame-quality DMD, with relative camera pose retained."
+        }
+      ]
+    },
+    {
+      "page": 9,
+      "top": 0.5571830808080808,
+      "left": 317.25,
+      "title": "Conclusion",
+      "children": [],
+      "summary": "The authors present SyncStream as an implicit autoregressive model for text-to-two-view generation and causal video re-angling, jointly processing corresponding views without reconstructing a scene at inference. They attribute improvements to short-clip preparation, a first-frame pose reward, and a final DMD quality-refinement stage, and report lower camera errors than MV-Forcing at 2.5× its steady-state throughput. The demonstrated scope is limited to two views, fixed relative cameras, and static source cameras; additional views, interactive control, and real-time operation are proposed as future directions."
+    },
+    {
+      "page": 12,
+      "top": 0.4764419191919192,
+      "left": 58.5,
+      "title": "Additional results",
+      "children": [
+        {
+          "page": 12,
+          "top": 0.5030997474747475,
+          "left": 58.5,
+          "title": "Text-to-two-view generation, fixed cameras",
+          "children": [],
+          "summary": "Additional fixed-camera samples illustrate text-to-two-view generation at wider-than-evaluation offsets, including 45° azimuth and 30° elevation. In comparisons on MV-Forcing’s evaluation rig, the authors report that MV-Forcing’s requested dolly view can be nearly identical to its source, while the DMD student sometimes produces near-duplicate views or insufficient rotation. Applying cross-view GRPO penalizes pose mismatch and makes the target view turn closer to the requested angle, consistent with reduced RotErr in their reported evaluation."
+        },
+        {
+          "page": 12,
+          "top": 0.7495239898989899,
+          "left": 58.5,
+          "title": "Re-angling comparison with Vista4D and ReCamMaster",
+          "children": []
+        },
+        {
+          "page": 12,
+          "top": 0.4506982323232323,
+          "left": 317.25,
+          "title": "Long text-to-two-view generation",
+          "children": [],
+          "summary": "For fixed-camera two-view generation, SyncStream is evaluated against MV-Forcing on 161 frames and, separately, 489 frames (30 seconds); camera errors are averaged over cross-view frame pairs sampled every fourth frame. At 489 frames, SyncStream reports RotErr/TransErr of 5.69/8.10 versus 8.21/16.81 and takes 63.1 seconds versus 162.3 seconds on one B200. MV-Forcing scores higher on Aesthetic and Dynamic, and slightly higher on matched pixels in the 30-second test, while SyncStream scores higher on Subject Consistency and CLIP-V. The reported long-generation test uses the first 50 of MV-Forcing’s 100 prompts."
+        },
+        {
+          "page": 14,
+          "top": 0.8320429292929293,
+          "left": 58.5,
+          "title": "Long video re-angling",
+          "children": [],
+          "summary": "The authors demonstrate streaming re-angling of a 961-frame real video to a camera 30° above the source; they report that the target pose and appearance remain stable across the minute while the generated view follows the speaker’s motion. They also re-angle two held-out clips of 209 and 129 frames to eight fixed cameras on a 30° cone around the source. Each target view is generated separately from the source, so unseen regions can differ across views; jointly generating mutually consistent target views is left for future work."
+        },
+        {
+          "page": 17,
+          "top": 0.7352878787878787,
+          "left": 58.5,
+          "title": "Moving target cameras (preliminary results)",
+          "children": [],
+          "summary": "Preliminary results vary the relative camera pose over time: in 81-frame text-to-two-view generation, the target either orbits to 59° azimuth and 9° elevation or sweeps from +60° to −60° azimuth. The authors also show re-angling of two held-out real videos over 161 frames with a constant-speed 120° azimuth orbit, supplying pose conditions chunk by chunk as input arrives. These demonstrations are limited to constant-speed trajectories; starting, stopping, turning, or changing speed is left for future work."
+        }
+      ],
+      "summary": "Additional qualitative results show SyncStream generating two views with fixed offsets wider than the evaluation rig and with a moving target camera, while some comparisons reveal baseline shortcomings: MV-Forcing’s dolly view nearly copies its source, and the DMD student sometimes under-rotates before GRPO. On 81-frame real-video re-angling examples, Vista4D most closely matches the requested pose but retains depth-reconstruction artifacts; SyncStream has lower camera errors than fine-tuned ReCamMaster in the reported examples. These are qualitative examples and do not establish performance across all scenes or camera trajectories."
+    },
+    {
+      "page": 17,
+      "top": 0.7412310606060607,
+      "left": 317.25,
+      "title": "Analysis",
+      "children": [
+        {
+          "page": 17,
+          "top": 0.7699141414141414,
+          "left": 317.25,
+          "title": "Camera accuracy in detail",
+          "children": [],
+          "summary": "Camera errors separated by configuration show that cross-view GRPO improves rotation accuracy for requested rotations in the fixed-camera text-to-multiview evaluation, reducing RotErr from 14.07° to 8.93° at 30° azimuth and from 8.11° to 5.70° at 20° elevation. On a dolly with no requested rotation, RotErr instead rises from 1.33° to 1.85°. The subsequent frame-quality stage partially reverses the rotational gains, with final RotErr of 10.42° and 6.27° for azimuth and elevation, while reducing dolly error to 1.37°. Scoring frames 0, 4, and 8 retains more reported visual quality than scoring frame 0 alone, but produces less rotation-error reduction."
+        },
+        {
+          "page": 18,
+          "top": 0.8012790404040405,
+          "left": 317.25,
+          "title": "Pose errors of the DMD student and its teacher",
+          "children": []
+        },
+        {
+          "page": 19,
+          "top": 0.7854267676767677,
+          "left": 317.25,
+          "title": "Streaming speed",
+          "children": [],
+          "summary": "After its attention window fills, SyncStream generates a two-view, 12-frame chunk in 1.59 s. MV-Forcing’s longer window is not full within an 81-frame run: it averages 2.54 s per block at 81 frames and 4.06 s at 161 frames, with a 4.03 s steady-state block time. Accordingly, SyncStream’s measured time advantage grows from 47% at 81 frames to 64% at 161 frames, approaching the 2.5-fold difference reported for longer runs. These figures use the stated interleaved MV-Forcing implementation and are specific to the evaluated hardware and protocol."
+        },
+        {
+          "page": 20,
+          "top": 0.8485164141414141,
+          "left": 317.25,
+          "title": "Limitations",
+          "children": [],
+          "summary": "The authors report a trade-off between camera accuracy and visual quality: GRPO reduces RotErr from 7.84° to 5.49° and TransErr from 9.25° to 8.48°, while several quality scores fall. Frame-quality DMD restores aesthetic and subject-consistency scores and retains much of the camera gain, but Dynamic drops to 11.00, below MV-Forcing’s 26.17; no checkpoint is best across all three dimensions. For moving target cameras, SyncStream achieves a median 0.50 slope of achieved versus requested pose change, compared with 0.83 for its teacher, and GRPO does not materially improve it. Following trajectories that start, stop, or turn remains future work."
+        }
+      ],
+      "summary": "The analysis reports that cross-view GRPO reduces rotation error when rotation is requested: for text-to-two-view generation, RotErr falls from 14.07° to 8.93° at 30° azimuth and from 8.11° to 5.70° at 20° elevation, but rises slightly on a pure dolly from 1.33° to 1.85°. Adding frame-quality DMD partially gives back some rotation-accuracy gains while improving reported quality relative to the post-GRPO model. In a reward-design test, scoring frames 0, 4, and 8 preserves somewhat more aesthetic and dynamic quality than scoring frame 0 alone, but yields higher RotErr (6.45° versus 5.49°)."
+    },
+    {
+      "page": 23,
+      "top": 0.09090909090909091,
+      "left": 58.5,
+      "title": "Training and evaluation details",
+      "children": [
+        {
+          "page": 23,
+          "top": 0.11536489898989903,
+          "left": 58.5,
+          "title": "Dataset details",
+          "children": [],
+          "summary": "Training uses five datasets: SynCamVideo (0.35), UltraVideo (0.20), DL3DV-10K, MultiCamVideo and Syn4D (each 0.15). Samples are 81 frames at 832 × 480, normalized to a 52.67° horizontal field of view; the mixture includes synthetic multi-view scenes, real static-camera clips with homography-generated views, and moving-camera data. Captions are standardized with Qwen2.5-VL-7B-Instruct and describe content rather than camera regime. Source views are static or near-static except for 15% of teacher and causal-initialization samples from Syn4D, where source motion can reach 20° and 2 m."
+        },
+        {
+          "page": 23,
+          "top": 0.3035808080808081,
+          "left": 317.25,
+          "title": "Teacher training details",
+          "children": [],
+          "summary": "The bidirectional teacher is fine-tuned from ReCamMaster for 12,550 steps on 81-frame, 832 × 480 two-view clips, training self-attention and camera-encoding/projector layers with Wan2.1 flow matching. On 80% of steps both views are noised and supervised; on the remaining 20%, the source stays clean and only the target is supervised. Training uses AdamW at 5 × 10⁻⁵, effective batch size 16, and EMA decay 0.998. In the final 2,500 steps, half the clips are short (9, 21, or 33 frames), including mid-clip starts where the target camera is already moving."
+        },
+        {
+          "page": 24,
+          "top": 0.1794065656565657,
+          "left": 58.5,
+          "title": "Distillation details",
+          "children": [],
+          "summary": "DMD distillation uses no ground-truth target video: it draws static or moving camera trajectories, while datasets supply prompts and, for re-angling, source clips. Moving targets turn at 0.75° per frame or, in 30% of moves, dolly at 3.75 cm per frame; after 1,350 iterations with 60% moving samples, a final 300-iteration phase uses 30% moving samples and straight turns without rests or dollies to avoid slow drift in fixed-camera rollouts. The 81-frame student rollouts use four denoising steps per chunk and a 12-latent-frame attention window. Across 1,650 combined student and critic updates, the student is updated 275 times; training takes about 26 hours on three B200 GPUs."
+        },
+        {
+          "page": 24,
+          "top": 0.8310290404040404,
+          "left": 58.5,
+          "title": "GRPO details",
+          "children": [],
+          "summary": "GRPO optimizes pose accuracy using groups of eight rollouts for each prompt and camera request, with learning rate 10⁻⁵ and a KL penalty of 0.05 to the frozen initial student. Its reward measures geodesic rotation error and translation-direction angle; if an observed baseline is below 0.2% of median scene depth despite a requested baseline, translation error is set to 90° to penalize view collapse. Each rollout is one nine-frame chunk generated with the deployed four-step sampler. Groups whose reward spread is below the pose estimator’s 0.5° noise floor receive zero advantages; training runs 1,000 steps and takes about three hours on three B200 GPUs."
+        },
+        {
+          "page": 24,
+          "top": 0.6825808080808081,
+          "left": 317.25,
+          "title": "Frame-quality DMD details",
+          "children": [],
+          "summary": "Stage 4 initializes the student and its EMA from the GRPO model’s EMA weights, while initializing the critic from the Stage-2 critic; it retains the Stage-2 frozen teacher, guidance, and data mixture. It uses the second-phase cameras, with 30% moving-camera samples, each following a single straight turn of 0.75° per frame. Training runs for 2,000 iterations, with each update averaging 8 rollouts, and the reported model uses EMA weights; other settings follow Stage 2."
+        },
+        {
+          "page": 24,
+          "top": 0.8488762626262626,
+          "left": 317.25,
+          "title": "Evaluation details",
+          "children": [],
+          "summary": "The evaluation uses MV-Forcing’s protocol for text-to-multi-view: 100 prompts, three relative camera configurations, and pose estimation every fourth frame using GIM matches and an essential matrix. The authors report undivided rotation and translation errors in degrees, noting that MV-Forcing’s published figures are half the values returned by its evaluation code; its SynCamMaster comparison is not comparable because it used a different prompt set. For video re-angling, they evaluate on 32 held-out, static-camera UltraVideo clips, fine-tune ReCamMaster and ReDirector for 2,000 steps on SynCamVideo view pairs, and use FlashRender as released. Timing is measured on one B200; SyncStream re-angles at 8.1 frames per second after its attention window fills, with about 1.4 seconds from capturing the first source frame to the first output frame under the stated 16 fps setup."
+        }
+      ],
+      "summary": "The training mixture combines five datasets, with sampling probabilities from 0.15 to 0.35; clips are standardized to 81 frames at 832 × 480 and a 52.67° horizontal field of view. Evaluation follows MV-Forcing’s 100 prompts and three camera configurations, estimating pose every fourth frame using GIM matches and an essential matrix; reported RotErr and TransErr are undivided degrees. The excerpt also describes student initialization: camera and self-attention layers from the causal model are copied into both SGF+ networks, while their other pretrained weights are retained. Timing comparisons use one B200 and specify separate latency conventions for bidirectional generation and re-angling."
+    }
+  ]
+}

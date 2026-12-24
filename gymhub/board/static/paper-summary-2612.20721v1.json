@@ -1,0 +1,147 @@
+{
+  "version": "2612.20721v1",
+  "sha256": "dc712b5197952a67213db8c1f7b6d2981cd10759989375455c4730a2f632fd4b",
+  "writer": "gpt-6-luna",
+  "reviewer": "gpt-6-luna",
+  "tree": [
+    {
+      "page": 1,
+      "top": 0.7939659090909091,
+      "left": 58.5,
+      "title": "Introduction",
+      "children": [],
+      "summary": "BiSeek addresses the limitation that, in video-first causal attention, native temporal-boundary and spatial-patch states cannot incorporate a later referring instruction. It applies bidirectional video–query encoding and uses structure-preserving readouts to predict temporal intervals, box trajectories, and mask sets directly from contextualized native positions, rather than routing predictions through generated responses. The authors report results at 2B and 4B scales, including 60.5 mean temporal IoU on Charades-TimeLens and 72.1/61.9 J&F on ReVOS/GroundMoRe for BiSeek-4B; these are reported experimental results, not guarantees beyond the evaluated settings."
+    },
+    {
+      "page": 2,
+      "top": 0.4666641414141414,
+      "left": 317.25,
+      "title": "Related Work",
+      "children": [
+        {
+          "page": 2,
+          "top": 0.48825883838383843,
+          "left": 317.25,
+          "title": "Generative models for perception",
+          "children": [],
+          "summary": "Generative-model approaches to dense perception commonly pass semantic conditions from language-model states to visual decoders: examples include segmentation tokens, tracking states, object memories, and concept-conditioned mask prediction. Other methods use explicit temporal-spatial reasoning to collect and align visual evidence. The excerpt positions BiSeek as a different interface: query-conditioned representations at native video positions, from which prediction heads directly recover temporal and spatial structure."
+        },
+        {
+          "page": 3,
+          "top": 0.09090909090909091,
+          "left": 58.5,
+          "title": "Bidirectional representation learning",
+          "children": [],
+          "summary": "Bidirectional representation methods such as LLM2Vec and NV-Embed adapt decoder models so hidden states can use broader context, while cited visual work uses bidirectional attention among image tokens to improve context at early patch positions. The excerpt identifies a related issue for video followed by a query: causal attention prevents native visual states from incorporating that query. BiSeek jointly contextualizes video and query positions so the instruction informs temporal-boundary and spatial-patch states before prediction."
+        },
+        {
+          "page": 3,
+          "top": 0.40678914141414146,
+          "left": 58.5,
+          "title": "Structured decoding for video grounding",
+          "children": []
+        }
+      ],
+      "summary": "Prior fine-grained perception methods often use generated language-model states as semantic conditions for visual decoders, object memories, or explicit reasoning to align evidence across frames. Related representation-learning work adapts decoder models with bidirectional attention, while video-grounding systems use task-specific interval, tube, or mask decoders. BiSeek’s distinction, as described here, is to contextualize native video positions with the referring query and connect multiple structured prediction tasks to that shared encoding."
+    },
+    {
+      "page": 3,
+      "top": 0.6848497474747476,
+      "left": 58.5,
+      "title": "Method",
+      "children": [
+        {
+          "page": 3,
+          "top": 0.7087537878787878,
+          "left": 58.5,
+          "title": "Perception at native video positions",
+          "children": []
+        },
+        {
+          "page": 3,
+          "top": 0.09090909090909091,
+          "left": 317.25,
+          "title": "Bidirectional video–query contextualization",
+          "children": [],
+          "summary": "The input sequence interleaves each temporal unit’s timestamp, vision-start delimiter, spatial visual-token block, and vision-end delimiter, then appends the complete query-bearing instruction; each unit groups two sampled context frames. Because causal attention would prevent earlier video positions from using the later query, BiSeek permits every valid position to attend to every other valid position, while retaining native positional encoding, visual processing, and padding masks. It extracts per-unit boundary states, post-merge patch states, and a shared query state from the resulting normalized encoder representations."
+        },
+        {
+          "page": 3,
+          "top": 0.6048585858585859,
+          "left": 317.25,
+          "title": "Structure-preserving readouts",
+          "children": [],
+          "summary": "Temporal extent is predicted by separate linear start- and end-boundary readouts over contextualized boundary states; their logits are normalized independently, and decoding chooses the highest-scoring pair subject to start ≤ end. For box prediction, each requested frame attends to patch features from its nearest temporal unit and adjacent units, while time and spatial encodings locate those features. For masks, the shared query state and unit-specific boundary states form three conditions per temporal unit; the nearest-unit condition is supplied with independently encoded image features to a set decoder that predicts candidate masks, boxes, and confidence scores."
+        },
+        {
+          "page": 4,
+          "top": 0.3790517676767677,
+          "left": 317.25,
+          "title": "Learning for structured perception",
+          "children": []
+        }
+      ],
+      "summary": "BiSeek takes an offline video and complete referring instruction, applies bidirectional attention across all valid video and query positions, and retains native timestamps, unit boundaries, and patch states. Temporal endpoints are scored from boundary states and decoded with an end-after-start constraint; box predictions use query-conditioned cross-attention to patches from the nearest temporal unit and its neighbors; mask conditioning combines the shared query state with each unit’s boundary states and feeds SAM 3. Training alternates task-specific updates with shared language adapters; the base language weights and Qwen and SAM 3 visual backbones remain frozen."
+    },
+    {
+      "page": 4,
+      "top": 0.6564166666666668,
+      "left": 317.25,
+      "title": "Experiments",
+      "children": [
+        {
+          "page": 4,
+          "top": 0.6831805555555555,
+          "left": 317.25,
+          "title": "Experimental setup",
+          "children": []
+        },
+        {
+          "page": 5,
+          "top": 0.4365694444444444,
+          "left": 58.5,
+          "title": "Video segmentation",
+          "children": [],
+          "summary": "BiSeek-4B reports 65.3 J&F on MeViS valid, 2.4 points above VIRST-7B, and exceeds SetCon-8B by 2.6 points on ReVOS Overall. On GroundMoRe, it processes clips at 6 FPS and scores 61.9 J&F across 2,005 queries, versus 32.0 for VideoSEG-O3-4B; masks are predicted within the predicted interval and empty elsewhere, with 20 uniformly sampled frames scored per query. On ReasonVOS it reaches 72.2 J&F versus SetCon-8B's 68.0, though the excerpt notes that query-set sizes can differ across methods."
+        },
+        {
+          "page": 5,
+          "top": 0.7389646464646464,
+          "left": 58.5,
+          "title": "Temporal grounding",
+          "children": [],
+          "summary": "On the TimeLens benchmarks, BiSeek-2B improves mean temporal IoU over Qwen3-VL-2B by 15.1, 11.9, and 7.2 points on Charades, ActivityNet, and QVHighlights, respectively. BiSeek-4B reaches 60.5 mean IoU and 40.7 Recall@1 at IoU 0.7 on Charades, exceeding TimeLens-7B by 11.7 and 12.3 points. It reaches 53.9 mean IoU on ActivityNet, 6.7 points above Qwen3-VL-4B, but its 60.9 on QVHighlights is 0.8 points lower than that baseline."
+        },
+        {
+          "page": 5,
+          "top": 0.14646464646464646,
+          "left": 317.25,
+          "title": "Spatiotemporal grounding",
+          "children": []
+        },
+        {
+          "page": 5,
+          "top": 0.3896628787878788,
+          "left": 317.25,
+          "title": "Ablation studies",
+          "children": []
+        },
+        {
+          "page": 8,
+          "top": 0.622969696969697,
+          "left": 58.5,
+          "title": "Qualitative results",
+          "children": [],
+          "summary": "In qualitative examples, BiSeek predicts the card-holding interval as 30.2–34.2 s, close to the annotated 30–34 s, while UFVideo starts early and VideoLoom includes surrounding activity. For spatio-temporal grounding, BiSeek tracks the dog identified by its relation to another dog as poses and positions change; for video segmentation, it follows the human-corrected panda with more complete masks than the compared systems. Attention visualizations show the bidirectional variant concentrating on the marked cyclist when a similar-looking rider is a confounder; these are illustrative examples, not quantitative evidence."
+        }
+      ]
+    },
+    {
+      "page": 8,
+      "top": 0.7565164141414142,
+      "left": 317.25,
+      "title": "Conclusion",
+      "children": []
+    }
+  ]
+}
