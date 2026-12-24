@@ -6,7 +6,7 @@ The opening describes a concrete problem. The next question works through one ex
 
 The remaining questions connect the example to the method, show the authors’ measurements and explain the limits of the comparison. The chart always shows the published results. **Read the full explanation** opens the longer section when available.
 
-Select a dotted term or highlight text and choose **Explain** for local help. **Discuss** opens a conversation. The notebook holds saved discussions, assistant roles and comparison controls. Conversations retain the inputs used when they started. Only sending a question contacts the tutor.
+Select a dotted term or highlight text and choose **Explain** for local help. **Discuss** opens a conversation with worked examples for the current question. Select a suggestion to draft a question, then edit it before sending. A question about a PDF selection includes the open guide step. Page buttons under a reply link to pages the tutor cites from the supplied context. The notebook holds saved discussions, assistant roles and comparison controls. Conversations retain the inputs used when they started. Only sending a question contacts the tutor.
 
 ## FlashAttention
 

@@ -203,13 +203,35 @@ const flashReader = (() => {
     exp:["Exponential",5,x=>"exp(s) means e raised to the power s. exp(0) = 1 and exp("+x.score+") = "+x.k+"."],
     gradient:["Gradient",21,"A gradient tells the model how a small change to a parameter would change its error. The backward pass computes these gradients."]
   };
-  const cues={
-    problem:"Compare the memory and runtime rows of Figure 2. Time falls even though the number of arithmetic operations rises.",
-    new:"Follow a score from creation to use. Keeping it on chip avoids writing it to HBM and fetching it again.",
-    equation:"The average of the first two numbers represents two contributions. Count both before adding the third.",
-    backward:"Rebuild only the probabilities needed for the current block, use them to calculate gradients, then discard them.",
-    recall:"Check what was timed. Figure 2 measures attention alone. Table 2 measures training the whole model."
-  };
+  // Use the same worked examples for the selection and the companion.
+  // A saved discussion supplies its own weight, even after the lab changes.
+  function examples(x) {
+    return {
+      pairs:["Why a million comparisons?",4,"With three tokens, each of three queries scores three keys. That gives 3 × 3 = 9 scores. With 1,024 tokens it’s 1,024 × 1,024 = 1,048,576 per head. Doubling the length doubles both sides, so the work quadruples."],
+      traffic:["What moves through HBM?",6,"Figure 2 counts bytes read and written over the whole operation. Standard attention moves 40.3 GB. FlashAttention moves 4.4 GB by keeping temporary scores on chip. That saves 35.9 GB of transfers. Peak storage is a different measurement."],
+      timing:["Why is it faster?",6,"In Figure 2 the GPU does more work (66.6 → 75.2 GFLOPs) but moves far less data (40.3 → 4.4 GB). Attention takes 41.7 ÷ 7.3 ≈ 5.7 times as long in the standard version. That ratio applies to this operation on one A100."],
+      keep:["What survives a tile?",5,"Imagine seeing 2 and 6, then 10, all equally weighted. Keep the average 4 and count 2. The next update is (4 × 2 + 10) ÷ 3 = 6. You can forget 2 and 6. Attention does this with a weight sum in place of the count and a maximum to keep the weights on the same scale."],
+      merge:["Why can’t I average the averages?",5,"The average 4 represents two values, while 10 represents one. Giving both blocks half the vote yields 7. For equal weights the answer is 6. With the weight of 10 set to "+x.k+", the calculation is "+x.calculation+"."],
+      scale:["Why does rescaling work?",5,"The first token starts with a share of 1/"+(2+x.k)+". Divide every weight by "+x.k+" and the sum becomes "+x.sumText+". The first token’s share is now "+x.probability+". The common factor cancels."],
+      rebuild:["What does training recompute?",21,"The backward pass needs each token’s share. It recomputes the score from the query and key, then uses the saved maximum and weight sum. For the first token in this example that gives "+x.probability+". Once its gradient contribution is counted, that share can go."]
+    };
+  }
+  function helpFor(id,x) {
+    const e=examples(x);
+    return ({problem:[e.pairs,e.timing,e.keep],new:[e.traffic,e.keep,e.timing],
+      equation:[e.merge,e.scale,e.keep],backward:[e.rebuild,e.scale,e.timing],
+      recall:[e.timing,e.traffic]})[id] || [e.pairs,e.timing];
+  }
+  function passage(quote,x) {
+    const e=examples(x);
+    if (/runtime|GFLOPs|41\.7|7\.3\s*ms|figure\s*2/i.test(quote)) return e.timing;
+    if (/40\.3|4\.4\s*GB|HBM (?:traffic|access|R\/W)|memory traffic/i.test(quote)) return e.traffic;
+    if (/backward|recomput|gradient/i.test(quote)) return e.rebuild;
+    if (/rescal|maximum|largest weight|exp\(|ℓ|proportions/i.test(quote)) return e.scale;
+    if (/averag|equal scores|two contributions/i.test(quote)) return e.merge;
+    if (/discard|throw|whole table|small block|tile|running (?:sum|output)/i.test(quote)) return e.keep;
+    if (/1,?024|1,?048,?576|every token|quadratic|comparisons per/i.test(quote)) return e.pairs;
+  }
   function identify(quote) {
     const q=quote.trim();
     if (/^(ℓ|ℓᵢ|l|mass)$/i.test(q)) return "mass";
@@ -237,18 +259,18 @@ const flashReader = (() => {
       control.focus({preventScroll:true});
       control.scrollIntoView({block:"center"});
     };
-    function describe(term,id,pageNumber) {
-      const sourceSection=({1:"problem",2:"new",4:"new",5:"equation",6:"problem",8:"recall",21:"backward"})[pageNumber];
-      const section=sourceSection || id;
-      const step=steps.find(s=>s.id===section);
-      const unknownPage=pageNumber && !sourceSection && !term;
-      const [label,page,definition]=terms[term] || (unknownPage ?
-        ["Selected passage",pageNumber,"No local definition for this passage. Select a single term or ask about this excerpt in Discuss."] :
-        [step.title,step.read[0][1],cues[section]]);
-      const meaning=typeof definition==="function"?definition(x):definition;
-      return [label,unknownPage ? null : page,meaning];
+    function describe(term,id,pageNumber,quote) {
+      if (term) {
+        const [label,page,definition]=terms[term];
+        return [label,page,typeof definition==="function"?definition(x):definition];
+      }
+      const match=passage(quote,x);
+      if (match) return match;
+      if (pageNumber) return;
+      const example=helpFor(id,x)[0];
+      if (example) return ["Related example · "+example[0],example[1],example[2]];
     }
     return {explain,weight:()=>x.k};
   }
-  return {steps,example,body,lab,bind,cues};
+  return {steps,example,body,lab,bind,helpFor};
 })();

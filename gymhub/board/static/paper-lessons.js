@@ -150,19 +150,28 @@ const paperLessons = (() => {
       trigger?.setAttribute("aria-expanded","true");
       const id=el.closest(".paper-step")?.dataset.id || find(".paper-step[open]")?.dataset.id || "problem";
       const term=key || identify(note.quote);
-      const [label,page,meaning]=describe(term,id,note?.page);
+      const quote=note?.quote || el.textContent;
+      const match=describe(term,id,note?.page,quote);
+      // A PDF page can contain several unrelated claims. Label supporting
+      // material as context instead of attributing a page-wide hint to the quote.
+      const related=match ? [] : [...new Set([...quote.matchAll(pattern)].map(m=>identify(m[0])).filter(Boolean))].slice(0,2);
+      const [label,page,meaning]=match || (related.length ?
+        ["Terms in this passage",null,related.map(t=>{const [name,,text]=describe(t,id);return name+" — "+text;}).join("\n\n")] :
+        ["Selected passage",null,available ? "Ask the tutor to unpack the wording or work through a specific step." :
+          "This excerpt isn’t covered by the guide. Open Discuss for the paper’s worked example and evidence."]);
       panel.innerHTML=`<button class="fa-close" aria-label="Close explanation">×</button>
         <b>${esc(label)}</b><p>${esc(meaning)}</p>
         ${!page?"":`<button data-original>See p. ${page}</button>`}
-        ${!term && available?'<button data-followup>Ask about this passage</button>':""}`;
+        ${available?'<button data-followup>Ask about this passage</button>':""}`;
       const close=()=>{hide();trigger?.focus({preventScroll:true});};
       panel.querySelector(".fa-close").onclick=close;
       panel.onkeydown=e=>{if(e.key==="Escape") close();};
       panel.querySelector("[data-original]")?.addEventListener("click",()=>{hide();viewer.show(page);});
       panel.querySelector("[data-followup]")?.addEventListener("click",()=>{
         hide();
-        ask({...note,source:!page?undefined:page,local:!page?undefined:meaning,topic:0,
-          prompt:"Explain this passage in the context of the paper."},0);
+        ask({area:id,quote,label,...note,source:page || undefined,local:page ? meaning : undefined,topic:0,
+          prompt:term ? "What does “"+quote+"” mean in this step? Show how it is used in a small example." :
+            "Explain the selected passage in plain language. Walk through the missing reasoning and connect it to the current question."},0);
       });
       if (note?.page) {
         const rect=window.getSelection().getRangeAt(0).getBoundingClientRect();
@@ -281,16 +290,28 @@ const paperLessons = (() => {
         if (rating && (!ratings[term] || rating.time>ratings[term].time)) ratings[term]=rating;
       }
     }
-    const help=inlineHelp(root,{...context,ratings},pattern,identify,(term,id,page)=>{
+    const help=inlineHelp(root,{...context,ratings},pattern,identify,(term,id,page,quote)=>{
       const step=steps.find(s=>s.id===id);
       if (term) {
         const section=steps.find(s=>s.aid.toLowerCase().includes(term.toLowerCase())) || step;
         return [term,section.read[0]?.[1],glossary[term]];
       }
-      if (page || !step) return ["Selected passage",null,"No local definition for this passage. Select a single term or ask about this excerpt in Discuss."];
-      const cue={problem:story.insight,method:guide.experiment.steps.split("|").at(-1),
-        new:story.snag,results:guide.limit,recall:guide.takeaway};
-      return [step.title,step.read[0]?.[1],cue[id]];
+      if (!step) return;
+      if (page) {
+        const normalize=s=>s.toLowerCase().replace(/\s+/g," ").trim();
+        const selected=normalize(quote);
+        const claim=steps.flatMap(s=>s.claims || []).find(([,n,excerpt])=>n===page && excerpt && selected.length>=12 &&
+          (normalize(excerpt).includes(selected) || selected.includes(normalize(excerpt))));
+        if (claim) return ["What the authors claim",page,claim[0]];
+        return;
+      }
+      if (id==="method") {
+        const inputs=[...root.querySelectorAll(".ps-lab [data-param]")].map(el=>Number(el.value));
+        const worked=paperLabs.workedExample(guide.experiment,inputs.length ? inputs : undefined);
+        return ["With your current inputs",guide.experiment.page,worked.example+"\n"+guide.experiment.steps.split("|").at(-1)];
+      }
+      const cue={problem:story.insight.includes(quote) ? story.snag : story.insight, new:story.snag,results:guide.limit,recall:guide.takeaway};
+      return ["Related idea · "+step.title,step.read[0]?.[1],cue[id]];
     });
     const sceneBox=root.querySelector(".pl-scene");
     if (sceneBox) {

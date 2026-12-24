@@ -59,7 +59,7 @@ const paperThreads = (() => {
       host.parentElement.scrollTop = channel(t,t.role).scroll || 0;
     }
     function draw(t) {
-      const {answers,context,pages,title} = material(t);
+      const {answers,context,pages,title,examples:worked} = material(t);
       const simple=paper.singlePath && !tools;
       const role=simple?0:t.role;
       const c = channel(t,role);
@@ -90,7 +90,7 @@ const paperThreads = (() => {
         <div class="ps-log" role="log"></div>
         ${available?`
         <form><textarea rows="3" maxlength="1800" required aria-label="Question for the paper tutor"></textarea>
-        <small>${compare?"Two requests, sent in order. Each":"One request. It"} shares this passage context, the question, the assistant’s role and up to four of its own prior exchanges with your chosen model. Normal AI limits apply.</small>
+        <small>${simple?"Send shares the context above, your question and up to four prior exchanges with your chosen model.":(compare?"Two requests, sent in order. Each":"One request. It")+" shares this passage context, the question, the assistant’s role and up to four of its own prior exchanges with your chosen model."} Normal AI limits apply.</small>
         <button class="primary">${compare?"Send to both":"Send question"}</button><span role="status"></span></form>`:
         '<p class="muted small">These examples work offline. Custom AI questions require an account with tutor access for this paper.</p>'}`;
       if (t.pick?.section) renderSelectionAnswer(find(".pw-reference"),t.pick.quote,true);
@@ -157,6 +157,48 @@ const paperThreads = (() => {
         // Keep multi-assistant tools and saved thread management in the notebook.
         for (const el of host.querySelectorAll(":scope > .pt-row")) el.remove();
         if (available) find(".ps-actions").remove();
+        if (input) input.value=c.draft ?? "";
+        if (!c.turns.length) {
+          if (worked.length && !t.pick) {
+            const choices = document.createElement("div");
+            choices.className = "pt-starters";
+            find(".paper-tag").after(choices);
+            for (const [label,n,text] of worked) {
+              const detail=document.createElement("details");
+              detail.innerHTML=`<summary>${esc(label)}</summary><p>${esc(text)}</p>`;
+              cite(detail,n);
+              choices.append(detail);
+            }
+            if (!available) find(".ps-example").replaceChildren();
+          }
+          if (available) {
+            const subject=t.pick ? "the selected passage" : "this section";
+            const prompts=[
+              ["Explain simply","Explain "+subject+" in plain language. What problem does this step solve?"],
+              ["Work an example","Walk through "+subject+" with small numbers. Show each step and explain the result."],
+              ["Check the evidence","Which claim in "+subject+" is supported by the paper? Cite the relevant page and explain one limitation."]
+            ];
+            const starters=document.createElement("div");
+            starters.className="ps-actions";
+            input.before(starters);
+            const update=()=>{
+              starters.hidden=!!input.value.trim() && input.value!==t.pick?.prompt && !prompts.some(([,q])=>q===input.value);
+            };
+            update();
+            input.addEventListener("input",update);
+            for (const [label,prompt] of prompts) {
+              const b=document.createElement("button");
+              b.type="button";
+              b.textContent=label;
+              b.onclick=()=>{
+                c.draft=input.value=prompt;
+                input.focus();
+                save();
+              };
+              starters.append(b);
+            }
+          }
+        }
       }
       function row(role,turn,group=log) {
         const article = document.createElement("article");
@@ -165,7 +207,11 @@ const paperThreads = (() => {
         group.append(article);
         if (turn.answer) {
           renderSelectionAnswer(reply,turn.answer,true);
-          for (const n of pages) cite(article,n);
+          // Link only references actually used in the reply and supplied
+          // with this discussion. Other pages are not evidence for the answer.
+          const references=turn.answer.matchAll(/\b(?:p\.|page)\s*(\d+)\b/gi);
+          const cited=new Set([...references].map(m=>Number(m[1])));
+          for (const n of cited) if (pages.has(n)) cite(article,n);
           if (simple) return reply;
           const branch = document.createElement("button");
           branch.textContent = "Explore this reply";
@@ -192,10 +238,10 @@ const paperThreads = (() => {
           row(role,turn,groups.get(turn.pair));
         });
       if (!available) return;
-      input.value = c.draft ?? (simple || c.turns.length?"":question(c.topic));
       if (simple) input.placeholder="What would you like to understand?";
+      else input.value = c.draft ?? (c.turns.length?"":question(c.topic));
       input.oninput = ()=>{ c.draft=input.value; save(); };
-      const send = find("form button"), status = find("form [role=status]");
+      const send = find("form button.primary"), status = find("form [role=status]");
       send.disabled = busy.has(t);
       status.textContent = busy.has(t)?"Thinking…":c.error || "";
       find("form").onsubmit = async e=>{

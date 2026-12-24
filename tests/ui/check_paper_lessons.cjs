@@ -72,7 +72,17 @@ async function check(browser,width) {
   });
   await open("flash-attention");
   assert.equal(await p.locator('[aria-label="Explain attention"]').count(),0);
+  await p.click("[data-companion]");
+  await p.getByText("Why is it faster?",{exact:true}).click();
+  assert.match(await p.innerText(".pt-starters details[open]"),/40.3 → 4.4 GB.*5.7 times/);
+  assert.equal(messages.length,0);
+  await p.click("[data-close-study]");
   await jump("equation");
+  await p.selectOption("[data-weight]","3");
+  await p.click("[data-companion]");
+  await p.getByText("Why does rescaling work?",{exact:true}).click();
+  assert.match(await p.innerText(".pt-starters details[open]"),/1\/5/);
+  await p.click("[data-close-study]");
   await p.selectOption("[data-weight]","4");
   await p.click(".pr-derive summary");
   await p.click('#step-equation [aria-label="Explain ℓ"]');

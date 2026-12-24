@@ -77,3 +77,9 @@
   .ps-timeline span { font-size: 10px; }
   .ps-dialog section { padding-inline: 12px; }
 }
+
+.ps-dialog .ps-example:empty { display:none; }
+.pt-starters details { border-bottom:1px solid var(--line); padding:10px 0; }
+.ps-dialog .pt-starters summary { color:var(--good); font-size:14px; font-weight:600; }
+.pt-starters p,.fa-help p { white-space:pre-line; }
+.ps-dialog form .ps-actions button { padding:6px 9px; font-size:12px; }
