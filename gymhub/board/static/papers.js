@@ -589,7 +589,7 @@ const paperPaths = (() => {
       ${guide ? paperReader.viewer() + '<div class="pr-guide">' + paperWorkspace.nav(paper, skim ? "" : progress) : ""}
       <header class="paper-head">
         ${id === "flash-attention" ? flashPilot.link() : ""}
-        <small>${paper.singlePath ? `Five questions · ${minutes} min` : skim ? "Paper overview · about 3 min" : `Paper path · ${paper.steps.length} steps · about ${minutes} min${paper.prove ? ", then build it" : ""}`}</small>
+        <small>${paper.singlePath ? `${studioIcon("clock")} ${minutes} min read` : skim ? "Paper overview · about 3 min" : `Paper path · ${paper.steps.length} steps · about ${minutes} min${paper.prove ? ", then build it" : ""}`}</small>
         ${study ? `<div class="pr-title"><h1>${esc(paper.title)}</h1>${paperStudy.controls()}</div>` : `<h1>${esc(paper.title)}</h1>`}
         ${guide ? `<details><summary>Authors, source${banner && !notice ? " and how this guide was made" : ""}</summary>` : ""}
         <p class="muted">${esc(paper.full)} · ${esc(paper.authors)} · <a href="${paper.pdf}" target="_blank" rel="noopener noreferrer">PDF on arXiv ↗</a></p>

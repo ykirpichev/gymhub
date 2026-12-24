@@ -4,17 +4,23 @@ const paperScroll = (() => {
   function viewer() {
     return `<dialog class="pr-pdf" aria-label="Original paper">
       <div class="pr-tools">
-        <strong>PDF</strong>
-        <button data-pdf-back aria-label="Previous PDF location" title="Previous PDF location">↶</button>
-        <button data-pdf-forward aria-label="Next PDF location" title="Next PDF location">↷</button>
-        <form data-page-form><input type="number" min="1" required aria-label="PDF page number"><span data-counter></span></form>
-        <button data-pin aria-pressed="false" title="Keep this page when changing guide sections">Pin</button>
-        <button data-zoom aria-label="Toggle zoom">Zoom</button>
-        <a data-external target="_blank" rel="noopener noreferrer" aria-label="Open on arXiv" title="Open on arXiv">↗</a>
-        <button data-close aria-label="Hide PDF" title="Hide PDF">×</button>
+        <strong>${studioIcon("file")} Original paper</strong>
+        <div class="pr-location">
+          <button data-pdf-back aria-label="Previous PDF location" title="Previous PDF location">${studioIcon("arrow")}</button>
+          <button data-pdf-forward aria-label="Next PDF location" title="Next PDF location">${studioIcon("arrow")}</button>
+          <form data-page-form><input type="number" min="1" required aria-label="PDF page number"><span data-counter></span></form>
+        </div>
+        <div class="pr-actions">
+          <button data-zoom aria-label="Toggle zoom">${studioIcon("search")}<span>Zoom</span></button>
+          <button data-pin aria-pressed="false" title="Keep this page when changing guide sections">${studioIcon("pin")}<span>Pin</span></button>
+          <a data-external target="_blank" rel="noopener noreferrer" aria-label="Open on arXiv" title="Open on arXiv">${studioIcon("external")}</a>
+          <button data-close aria-label="Hide PDF" title="Hide PDF">${studioIcon("close")}</button>
+        </div>
       </div>
       <div class="pr-tour" role="group" aria-label="Passages in this step" hidden>
-        <button aria-label="Previous passage">‹</button><button data-tour-label></button><button aria-label="Next passage">Next ›</button>
+        <button aria-label="Previous passage">${studioIcon("chevron")}</button>
+        <button data-tour-label></button>
+        <button aria-label="Next passage">${studioIcon("chevron")}</button>
       </div>
       <div class="pr-pages" tabindex="0" aria-label="Continuous PDF">
         <p role="status"></p><div class="pr-roll"></div>
@@ -132,21 +138,21 @@ const paperScroll = (() => {
     const sheets = [], mounted = new Map();
     let doc, position, target, save, initial, generation = 0, ready = false;
     const sheet = n => sheets[n-1];
-    // On phones, a narrow two-column citation is readable at column width.
-    const zoomed = () => position.zoom ?? (pages.clientWidth<480 && Array.isArray(position.box) &&
-      (position.box[2]-position.box[0])/612<.48);
-    function setZoom(on,regionWidth) {
-      // For reviewed guides fit the cited region, with a gutter
-      // for context. An explicit Fit or Zoom takes priority over automatic fit.
-      if (paper.singlePath && position.zoom==null && (regionWidth || Array.isArray(position.box))) {
-        const width=regionWidth || position.box[2]-position.box[0];
-        const scale=Math.max(1,Math.min(2.5,612/(width+32)));
-        roll.style.width=scale*100+"%";
-        find("[data-zoom]").textContent="Fit";
-        return;
+    // Keep the complete figure and caption together at reading width. Only
+    // magnify a column automatically when the pane is too narrow for a page.
+    let frame;
+    function setZoom() {
+      const {zoom} = position;
+      let scale = zoom ? 1.9 : 1;
+      if (zoom==null && frame && pages.clientWidth<480) {
+        const fraction = frame[1]-frame[0];
+        if (paper.singlePath) scale = Math.max(1,Math.min(2.5,1/(fraction+32/612)));
+        else if (fraction<.48) scale = 1.9;
       }
-      roll.style.width = on ? "190%" : "100%";
-      find("[data-zoom]").textContent = on ? "Fit" : "Zoom";
+      roll.style.width = scale*100+"%";
+      const button = find("[data-zoom]");
+      button.querySelector("span").textContent = scale>1 ? "Fit" : "Zoom";
+      button.title = scale>1 ? "Fit page width" : "Zoom in";
     }
     const live = () => dialog.open && root.isConnected;
     function toolbar() {
@@ -156,7 +162,7 @@ const paperScroll = (() => {
       find("[data-pdf-back]").disabled = !back.length;
       find("[data-pdf-forward]").disabled = !forward.length;
       find("[data-pin]").setAttribute("aria-pressed",String(!!locked));
-      find("[data-pin]").textContent = locked ? "Pinned" : "Pin";
+      find("[data-pin] span").textContent = locked ? "Pinned" : "Pin";
     }
     // Every slot occupies its final width from the outset. Remember a point
     // inside the page so changing the split or zoom keeps the same passage.
@@ -179,6 +185,7 @@ const paperScroll = (() => {
       if (position.page!==n) {
         position.page=n;
         position.box=null;
+        frame=null;
         find("mark")?.remove();
         toolbar();
       }
@@ -275,7 +282,7 @@ const paperScroll = (() => {
       root.classList.add("pr-split");
       dialog.open=true;
       toolbar();
-      setZoom(zoomed());
+      frame = null;
       find("mark")?.remove();
       if (!doc) status.textContent = "Loading paper…";
       try {
@@ -308,17 +315,10 @@ const paperScroll = (() => {
           const [x,y,right,bottom] = bounds;
           mark = document.createElement("mark");
           mark.style.cssText = `left:${x*100}%;top:${y*100}%;width:${(right-x)*100}%;height:${(bottom-y)*100}%`;
-          position.center=(x+right)/2;
-          // An excerpt's width is known only now. Read one column at a time on phones.
-          if (typeof box==="string" && position.zoom==null) {
-            if (paper.singlePath) {
-              const [left,end]=excerpt.frame;
-              position.center=(left+end)/2;
-              setZoom(true,(end-left)*612);
-            }
-            else if (pages.clientWidth<480 && right-x<.48) setZoom(true);
-          }
+          frame = paper.singlePath && excerpt ? excerpt.frame : [x,right];
+          position.center=(frame[0]+frame[1])/2;
         }
+        setZoom();
         if (Number.isFinite(offsets?.top)) {
           position.top=offsets.top;
           position.center=offsets.center;
@@ -391,7 +391,7 @@ const paperScroll = (() => {
       const mark=find("mark");
       if (position.zoom && mark) position.center=(mark.offsetLeft+mark.offsetWidth/2)/roll.offsetWidth;
       toolbar();
-      setZoom(position.zoom);
+      setZoom();
       if (ready) { restore(); refresh(); }
       save();
     };
@@ -421,6 +421,11 @@ const paperScroll = (() => {
       },{signal});
       const observer=new ResizeObserver(()=>{
         if (!ready || !live()) return;
+        if (position.zoom==null && frame) {
+          const wasFit=roll.style.width==="100%";
+          setZoom();
+          if (wasFit) position.center=(frame[0]+frame[1])/2;
+        }
         restore();
         refresh();
       });

@@ -132,7 +132,7 @@ async function check(browser, width) {
   assert.equal(await marked.count(),1);
   await tour.locator("button").first().click();
   await source(4);
-  assert.match(await page.locator(".pw-nav option").first().textContent(),/^1 of 5 · /);
+  assert.equal(await page.locator(".pw-nav option").first().textContent(),"Question 1 of 5");
   await page.click("[data-back]");
   await page.waitForSelector("#step-method[open]");
   await page.click("[data-forward]");
@@ -194,7 +194,18 @@ async function check(browser, width) {
   await page.click("[data-figure]");
   await source(6);
   await shot("fa");
-  assert(await page.locator(".pr-roll").evaluate(el=>el.offsetWidth>el.parentElement.clientWidth*2));
+  // A wide viewer shows the entire figure. A phone frames the cited panel.
+  const scale = () => page.locator(".pr-roll").evaluate(el=>el.offsetWidth/el.parentElement.clientWidth);
+  if (width>=1000) {
+    assert.equal(await scale(),1);
+    await page.click("[data-zoom]");
+    assert(await scale()>1.8);
+    await source(6);
+    await page.click("[data-zoom]");
+    assert.equal(await scale(),1);
+  } else assert(await scale()>2);
+  assert(await page.locator("[data-close] svg").isVisible());
+  assert(await page.locator(".pw-nav button:visible").evaluateAll(buttons=>buttons.every(b=>b.offsetHeight<=36)));
   await page.selectOption(".pw-nav select","recall");
   await page.getByRole("link",{name:/Table 2 · GPT/}).click();
   await source(8);

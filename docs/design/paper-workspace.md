@@ -39,9 +39,9 @@ The session is kept in the browser under `gymhub-paper-agent:<user>:<version>`. 
 
 ## Source viewer
 
-On desktop the guide opens alongside the original PDF. The PDF scrolls continuously. Open a section to follow its source. The viewer fits the cited region or text column until you choose a manual zoom. **Pin** stops automatic jumps while explicit citations and the page field still navigate. The curved arrows retrace PDF locations. **PDF** hides or reopens the source. The reader remembers this choice for each paper.
+On desktop the guide opens alongside the original PDF. The PDF scrolls continuously. Open a section to follow its source. The viewer shows the full page width so figures and captions stay together. In panes under 480 pixels wide it magnifies the cited region or text column. Use **Zoom** and **Fit** to override automatic sizing. **Pin** stops automatic jumps while explicit citations and the page field still navigate. The arrows beside the page number retrace PDF locations. **PDF** hides or reopens the source. The reader remembers this choice for each paper.
 
-The bar above the PDF walks through the passages of the open step, in citation order. **Next** highlights the following passage and marks its citation in the guide. Below 600 pixels the PDF stays closed until the reader taps a citation or **PDF**.
+The bar above the PDF walks through the passages of the open step, in citation order. The right arrow highlights the following passage and marks its citation in the guide. Below 600 pixels the PDF stays closed until the reader taps a citation or **PDF**.
 
 Each pane scrolls separately. Drag the divider or use the arrow keys to resize it. Home restores the default split. Below 800 pixels the PDF sits above the guide and the divider moves vertically. At 1,000 pixels and up, **Discuss** opens a third pane. On smaller screens the discussion opens over the reader.
 
