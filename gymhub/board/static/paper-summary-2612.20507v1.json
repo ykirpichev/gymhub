@@ -1,0 +1,174 @@
+{
+  "version": "2612.20507v1",
+  "sha256": "0c394a14ee7611a62dbaca7b00594917e5151e290d3b2dcdbe846dbf2ac64a9a",
+  "writer": "gpt-6.3-astra",
+  "reviewer": "gpt-6.2-sol",
+  "tree": [
+    {
+      "page": 1,
+      "top": 0.7671679292929293,
+      "left": 54,
+      "title": "Introduction",
+      "children": []
+    },
+    {
+      "page": 3,
+      "top": 0.7453295454545453,
+      "left": 54,
+      "title": "Background",
+      "children": [],
+      "summary": "Looped language models repeat a weight-shared Transformer body, producing distinct KV cache entries indexed by token position and loop step. Per-request depth, per-step early exit, and self-speculative decoding create mixed-depth workloads, with self-speculation verifying shallow drafts at full depth. Mixed-depth batching shares weight reads and refills exited slots, improving useful slot-steps from 17/24 to 24/24 in the illustrative example. Execution-only batching, however, leaves scheduling decisions and two-dimensional KV cache management uncoordinated."
+    },
+    {
+      "page": 4,
+      "top": 0.4880618686868687,
+      "left": 54,
+      "title": "Motivation",
+      "children": [
+        {
+          "page": 4,
+          "top": 0.5181565656565656,
+          "left": 54,
+          "title": "Serving Characteristics of LoopLMs",
+          "children": [],
+          "summary": "Each LoopLM request follows a per-slot state machine in which exit checks and available KV cache determine continuations, rollbacks, and slot refills, which in turn determine mixed-depth execution and cache allocation. The authors identify two invariants: execution and state updates must stop or roll back at the exact prescribed step, and attention must read the model-defined two-dimensional KV cache. These requirements apply across policies that alias skipped steps, overwrite entries in place, or discard out-of-window blocks."
+        },
+        {
+          "page": 5,
+          "top": 0.30619318181818184,
+          "left": 54,
+          "title": "Missing Abstraction in Existing Systems",
+          "children": [],
+          "summary": "Conventional token-level serving cannot observe intra-token transitions, while loop-sglang and vllm-rlt batch individual loop steps but defer exit decisions by one step. The authors estimate that this wastes 20–33% of slot-steps at mean depths of 2–4, including 23.2% on Ouro; enforcing exact exits instead exposes host scheduling and GPU synchronization stalls. One-dimensional KV allocators also require advance reservation or cache copying, and model-specific assumptions complicate support for different exit checks and cache policies."
+        },
+        {
+          "page": 5,
+          "top": 0.15657196969696968,
+          "left": 317.88,
+          "title": "Call for an Intra-Token Abstraction",
+          "children": [],
+          "summary": "The proposed intra-token abstraction places a Step Layer between unchanged token-level serving and standard GPU operators. Models declaratively specify layer topology, step bounds, exit criteria, and two-dimensional KV policies at load time, reducing the authors’ estimated integration burden from multiplicative to additive across architectures, depth modes, and cache policies. A unified Step State coordinates scheduling, execution, and memory transitions within one wave epoch, preserving exact exits and rollbacks while preventing premature cache reclamation."
+        },
+        {
+          "page": 5,
+          "top": 0.8543800505050505,
+          "left": 317.88,
+          "title": "Challenges in Abstraction Realization",
+          "children": [],
+          "summary": "Exact intra-token serving faces three coupled bottlenecks: host synchronization and CUDA graph relaunch add 466–996 μs per wave, changing operator mixes complicate static graph execution, and irregular two-dimensional KV lifetimes limit batch size. On GSM8K, the authors report that a naive vLLM-based implementation loses 36–76% of GPU time across four models. Combining all three optimizations raises active-kernel GPU time 3.24× on Huginn and 2.94× on Dory while reducing P99 time per output token 4.7–5.1×."
+        }
+      ],
+      "summary": "Adaptive-depth LoopLM serving requires control, execution, and memory decisions to take effect jointly at each loop-step boundary while preserving exact exit and rollback timing and model-defined KV cache semantics. Existing systems either defer exits, incur synchronous host stalls, or waste cache capacity. On GSM8K, the authors report that a naive exact step-batching implementation loses 36–76% of GPU time across four models. They argue that optimizing individual components merely shifts bottlenecks, motivating a unified intra-token serving abstraction."
+    },
+    {
+      "page": 6,
+      "top": 0.8344570707070706,
+      "left": 317.88,
+      "title": "LoopServe Design",
+      "children": [
+        {
+          "page": 7,
+          "top": 0.5212007575757576,
+          "left": 54,
+          "title": "Step Layer Abstraction",
+          "children": [],
+          "summary": "LoopServe’s Step Layer separates token-level serving from GPU execution while preserving existing request APIs. A single host writer maintains slot state, KV block mappings, rollback cursors, and a deferred reclamation ring, coordinating six state transitions and two dispatch operations in one O(B) pass over B active slots. A declarative LoopSpec registers model topology, depth bounds, exit criteria, and KV policies at load time, enabling compatibility checks and model-independent scheduling."
+        },
+        {
+          "page": 8,
+          "top": 0.5600517676767677,
+          "left": 54,
+          "title": "Single-Writer Host Control",
+          "children": [],
+          "summary": "LoopServe assigns one dedicated CPU core per GPU to manage Step State through pinned, GPU-mapped memory, replacing Python control stalls of 466–996 μs. A sequence-numbered mailbox, 16-entry plan ring, and GPU boundary kernel coordinate one host–GPU round trip per step, overlapping graph enqueue with device updates. The authors report 18–24 μs host latency for up to 256 slots and less than 0.9% Step Layer overhead across four models. Eligible waves bypass immediate host intervention through pre-posted plans."
+        },
+        {
+          "page": 8,
+          "top": 0.6434078282828283,
+          "left": 317.88,
+          "title": "Plan-Driven Bucketed Waves",
+          "children": [],
+          "summary": "LoopServe batches mixed-depth requests and chunked prefills into step-independent CUDA graphs, using wave plans and 2D KV indirection to resolve depth differences. Graph count scales linearly with width buckets: 35 buckets with 2–4 variants each support up to 256 slots. Batching non-loop operations every P waves reduces weight reloads at the cost of waiting time and retained KV cache. The authors report that P = 4 improves Huginn throughput by 16% over P = 1, while Dory favors P = 1."
+        },
+        {
+          "page": 9,
+          "top": 0.7498585858585859,
+          "left": 54,
+          "title": "On-Demand 2D KV Translation",
+          "children": []
+        },
+        {
+          "page": 10,
+          "top": 0.24628661616161612,
+          "left": 54,
+          "title": "Composing Adaptive-Depth Modes",
+          "children": [],
+          "summary": "LoopServe implements per-request depth, per-step early exit, and self-speculative decoding through different exit and rollback conditions on a shared state machine. Self-speculation overlaps shallow child drafts with full-depth parent verification or verifies bounded draft windows together, committing accepted tokens and rolling back rejected drafts in O(1). The authors state that this preserves exact greedy outputs under the model’s policy. A Roofline-based controller selects drafting or non-speculative execution according to batch size, KV headroom, and acceptance rate."
+        }
+      ],
+      "summary": "LoopServe places a host-owned Step Layer beneath unchanged token-level serving, using a dedicated control core and GPU-mapped pinned memory to commit scheduling, execution, and cache updates in one round trip per step. Width-bucketed CUDA graphs combine mixed-depth decoding with chunked prefill, while on-demand two-dimensional KV allocation, zero-copy aliasing, and epoch-based reclamation manage cache lifetimes. Declarative policies support per-request depth, early exit, and self-speculation, although load-time validation disables rollback and self-speculation for in-place KV policies."
+    },
+    {
+      "page": 10,
+      "top": 0.7749280303030303,
+      "left": 54,
+      "title": "Implementation",
+      "children": [],
+      "summary": "LoopServe is implemented on vLLM v0.17.0 with 13.7K lines of C++/CUDA and 5.9K lines of Python, using one CPU control core per GPU and a bucketed CUDA-graph backend. Capturing 70–140 graphs costs 7–41 seconds and 0.9–3.1 GiB at startup. The prototype targets single-GPU serving; H100 tensor-parallel microbenchmarks with four GPUs place step-control overhead at 0.32–0.70% using pinned memory and below 1.1% using NCCL."
+    },
+    {
+      "page": 10,
+      "top": 0.3825833333333333,
+      "left": 317.88,
+      "title": "Evaluation",
+      "children": [
+        {
+          "page": 10,
+          "top": 0.41067045454545453,
+          "left": 317.88,
+          "title": "Experimental Setup",
+          "children": [],
+          "summary": "The evaluation uses H100 80 GB GPUs and Xeon 8480+ CPUs to test Ouro, Huginn, Dory, and Inkling under open-loop Poisson arrivals from GSM8K and ShareGPT. KV budgets are held at 62.9 GB for dense models and 54.7 GB for Inkling, with 500–1,319 requests per rate after warmup. Baselines include fixed, patched, and depth-grouped vLLM plus exact and inexact one-step-late loop-sglang. Capacity is measured at three times fixed-depth vLLM’s low-load latency."
+        },
+        {
+          "page": 11,
+          "top": 0.6281527777777778,
+          "left": 317.88,
+          "title": "End-to-End Performance",
+          "children": [],
+          "summary": "Across 16 adaptive-depth workloads, the authors report that LoopServe achieves 2.0× the geometric mean capacity of loop-sglang and 2.7× that of patched vLLM, reducing P99 latency by factors of 3.0–8.1. Early exit benefits depend on saved computation exceeding exit-check costs: Inkling reaches only 0.84× fixed-depth vLLM capacity on ShareGPT. For self-speculative decoding, load-aware switching between drafting, verification, and non-speculative execution improves saturation throughput by 2.8–23.8% over static vLLM."
+        },
+        {
+          "page": 12,
+          "top": 0.4355075757575758,
+          "left": 317.88,
+          "title": "Performance Breakdown",
+          "children": []
+        },
+        {
+          "page": 13,
+          "top": 0.5315795454545454,
+          "left": 54,
+          "title": "Generality, Overhead, and Correctness",
+          "children": []
+        }
+      ],
+      "summary": "Across four LoopLM families and GSM8K and ShareGPT workloads, the authors report that LoopServe achieves 2.0× geometric-mean capacity over loop-sglang and 2.7× over patched vLLM across 16 early-exit and per-request-depth workloads, measured at three times fixed-depth vLLM’s low-load latency. On ShareGPT, adaptive self-speculation improves saturated throughput by 2.8–23.8% over static vLLM self-speculation. Step Layer overhead ranges from 0.50% to 0.85% at 64 active slots."
+    },
+    {
+      "page": 13,
+      "top": 0.5891085858585858,
+      "left": 317.88,
+      "title": "Related Work",
+      "children": []
+    },
+    {
+      "page": 14,
+      "top": 0.16048611111111113,
+      "left": 54,
+      "title": "Conclusion",
+      "children": [],
+      "summary": "LoopServe treats each loop step within a token as a serving boundary, integrating a Control Core, bucketed execution waves, and two-dimensional KV management through Step State and LoopSpec. The authors report exact per-step semantics with less than 0.9% overhead and no model-specific runtime forks. Across four models, LoopServe achieves 2.0× the geometric mean capacity of loop-sglang and 2.7× that of patched vLLM, with self-speculation configured in 15 lines."
+    }
+  ]
+}

@@ -1,0 +1,452 @@
+{
+  "version": "2612.18324v1",
+  "sha256": "12c780c67a176fe7d5d0fda72bbce12d538ac774cd298037fc0918266308006b",
+  "writer": "gpt-6.3-astra",
+  "reviewer": "gpt-6.2-sol",
+  "tree": [
+    {
+      "page": 1,
+      "top": 0.6771919191919192,
+      "left": 72,
+      "title": "Introduction",
+      "children": [],
+      "summary": "The authors propose WaveRL to transfer expressive speech generation capabilities from specialized text-to-speech (TTS) models to large audio language models (LALMs) while preserving general interaction capabilities. Incompatible speech tokenizers and generation architectures prevent direct token-level distribution matching. WaveRL instead passes student-generated waveforms to a frozen TTS teacher, converts conditional log likelihoods into silence-aware acoustic rewards, and combines them with semantic rewards and speech quality constraints for Group Relative Policy Optimization (GRPO)."
+    },
+    {
+      "page": 3,
+      "top": 0.4965681818181818,
+      "left": 72,
+      "title": "Related Work",
+      "children": []
+    },
+    {
+      "page": 3,
+      "top": 0.7038901515151516,
+      "left": 72,
+      "title": "Method",
+      "children": [
+        {
+          "page": 3,
+          "top": 0.8228876262626262,
+          "left": 72,
+          "title": "Problem Formulation",
+          "children": []
+        },
+        {
+          "page": 4,
+          "top": 0.1572184343434344,
+          "left": 72,
+          "title": "Waveform Bridging and Acoustic Reward",
+          "children": []
+        },
+        {
+          "page": 5,
+          "top": 0.15764520202020205,
+          "left": 72,
+          "title": "Reward Formulation",
+          "children": [],
+          "summary": "A frozen text language model rates response correctness, relevance and completeness on a 1–5 scale, which is centered at 3, divided by 2 and weighted to form the semantic reward. Valid candidates receive the acoustic reward plus the semantic reward minus penalties for word error rate, poor DNSMOS quality, excessive boundary silence, missing termination tokens and waveform clipping. Invalid candidates receive an overriding negative reward, while experiments without semantic supervision set the semantic reward to zero."
+        },
+        {
+          "page": 5,
+          "top": 0.5195429292929293,
+          "left": 72,
+          "title": "Policy Optimization",
+          "children": [],
+          "summary": "Group Relative Policy Optimization (GRPO) computes each candidate’s advantage by subtracting the mean reward for responses to the same input and dividing by the population standard deviation plus a stability constant. The objective averages the smaller of the unclipped and clipped probability-ratio-weighted advantages across sampled actions and candidates. A weighted KL penalty regularizes the student against its frozen initial policy."
+        }
+      ]
+    },
+    {
+      "page": 5,
+      "top": 0.805409090909091,
+      "left": 72,
+      "title": "Experiments",
+      "children": [
+        {
+          "page": 5,
+          "top": 0.8386931818181819,
+          "left": 72,
+          "title": "Experimental Setup",
+          "children": []
+        },
+        {
+          "page": 6,
+          "top": 0.6957083333333333,
+          "left": 72,
+          "title": "Main Results",
+          "children": []
+        },
+        {
+          "page": 8,
+          "top": 0.38040404040404036,
+          "left": 72,
+          "title": "General Capability Preservation",
+          "children": [],
+          "summary": "Despite training predominantly on expressive speech tasks, WaveRL largely preserves general capabilities on VoiceBench. Fun-Audio-Chat-8B improves from 82.38 to 82.60 overall, whereas the two supervised fine-tuning variants decline to 78.94 and 77.87. StepAudio2-mini improves from 62.73 to 64.62, although some individual metrics decline and conventional GRPO achieves a higher overall score of 66.20. The authors report that WaveRL delivers greater improvements in speech expressiveness than GRPO."
+        },
+        {
+          "page": 8,
+          "top": 0.5547537878787879,
+          "left": 72,
+          "title": "Ablation Studies",
+          "children": [],
+          "summary": "Adding semantic supervision raises VStyle Overall from 3.98 to 4.14 for Fun-Audio-Chat-8B and from 2.65 to 3.49 for StepAudio2-mini. The authors attribute the larger effect on StepAudio2-mini to its shared text and speech generation model, which exposes text generation to acoustic optimization. Without semantic supervision, both Qwen3-TTS and CosyVoice3 improve Fun-Audio-Chat-8B over its baseline, and CosyVoice3-based WaveRL outperforms token-level distillation. Experiments inserting 0.5–3 seconds of silence into 500 samples show that silence masking suppresses artificial likelihood-reward increases."
+        },
+        {
+          "page": 9,
+          "top": 0.6619709595959595,
+          "left": 72,
+          "title": "Analysis of Acoustic Rewards",
+          "children": [],
+          "summary": "On an exploratory subset of 600 RAVDESS recordings, the authors vary emotional instructions while holding waveforms and transcripts fixed. Qwen3-TTS and CosyVoice3 assign higher likelihood to the annotated emotion in 83.53% and 82.20% of normal-intensity comparisons, rising to 86.93% and 86.33% at strong intensity. Across 286 TRACE response pairs, silence masking raises agreement with human preferences from 70.98% to 79.37% and from 76.57% to 82.52%, respectively. Adding quality penalties brings CosyVoice3 to 83.22%, matching Gemini-3.1-Pro-Preview."
+        },
+        {
+          "page": 10,
+          "top": 0.485979797979798,
+          "left": 72,
+          "title": "Human Evaluation",
+          "children": [],
+          "summary": "Human evaluators compared acoustic expressiveness and semantic appropriateness on 50 VStyle samples covering four dimensions and 16 subcategories, with ties permitted. WaveRL achieved acoustic preference win rates of 60–74% across four baselines for Fun-Audio-Chat-8B and 58–70% across three baselines for StepAudio2-mini. Against the respective base models, its win rates were 74% and 70%. Most semantic appropriateness comparisons resulted in ties, suggesting that the observed preference gains primarily concerned acoustic expression."
+        },
+        {
+          "page": 10,
+          "top": 0.7943371212121212,
+          "left": 72,
+          "title": "Parameter Update Distributions",
+          "children": [],
+          "summary": "Compared with supervised fine-tuning using LLM-generated text, WaveRL produces 48.0% and 54.0% smaller median relative parameter updates in the shared backbones of Fun-Audio-Chat-8B and StepAudio2-mini, respectively. Its update distributions resemble those of discrete-reward GRPO despite higher speech expressiveness. With CosyVoice3 as the common teacher, WaveRL without semantic supervision achieves a higher VStyle Overall score than on-policy distillation while reducing the median relative update in the speech-token decoder by 56.0%."
+        }
+      ],
+      "summary": "WaveRL increased VStyle Overall scores from 3.82 to 4.14 for Fun-Audio-Chat-8B and from 3.20 to 3.49 for StepAudio2-mini, while VoiceBench scores rose from 82.38 to 82.60 and 62.73 to 64.62, respectively. Results were mixed on StepAudio2-mini: EmoAlign declined from 29.55 to 29.20 and word error rate increased from 1.76% to 1.89%. In a human evaluation of 50 VStyle samples, WaveRL won 58–74% of acoustic expressiveness comparisons against the selected baselines."
+    },
+    {
+      "page": 11,
+      "top": 0.4917209595959596,
+      "left": 72,
+      "title": "Conclusion",
+      "children": [],
+      "summary": "WaveRL uses waveforms as a common interface for frozen TTS teachers to score student-generated speech by conditional likelihood, avoiding shared speech vocabularies or explicit token alignment. GRPO combines this acoustic feedback with semantic rewards and speech quality constraints. The authors report relative VStyle Overall gains of 8.4% and 9.1% and EchoMind VES gains of 5.6% and 4.4% for Fun-Audio-Chat-8B and StepAudio2-mini, respectively, while largely preserving VoiceBench performance. Ablations highlight the importance of semantic supervision and silence-aware reward normalization."
+    },
+    {
+      "page": 16,
+      "top": 0.09090909090909091,
+      "left": 72,
+      "title": "TTS Teacher Implementation",
+      "children": [
+        {
+          "page": 16,
+          "top": 0.17313257575757574,
+          "left": 72,
+          "title": "Teacher Configurations",
+          "children": [],
+          "summary": "The frozen teachers are Qwen3-TTS-12Hz-1.7B-CustomVoice, with 16 prediction units per 0.08-second frame, and Fun-CosyVoice3-0.5B-2512, with one token per 0.04 seconds. Both use an acoustic reward weight of 1.0 and require minimum original and retained durations of 0.64 and 0.24 seconds, respectively. Each evaluates the encoded student waveform conditioned on response text and optional expressive instructions, without generating reference speech or introducing a default style."
+        },
+        {
+          "page": 16,
+          "top": 0.5030189393939394,
+          "left": 72,
+          "title": "Qwen3-TTS",
+          "children": [],
+          "summary": "Qwen3-TTS scores 16 tokens per frame: one primary codebook token predicted from prior frames and 15 residual tokens conditioned on the primary predictor’s hidden state and preceding tokens within the frame. Causally shifted teacher forcing prevents access to current or future targets. The acoustic reward averages conditional log probabilities across all 16 codebooks and then across retained frames using a shared frame-level silence mask. The verified implementation uses the Vivian speaker setting, English, and expressive instructions when available."
+        },
+        {
+          "page": 17,
+          "top": 0.2937121212121212,
+          "left": 72,
+          "title": "CosyVoice3",
+          "children": [],
+          "summary": "CosyVoice3 represents speech as a single token sequence, with each token constituting one prediction unit. Its native nonstreaming conditioning sequence includes a start token, protocol instructions, an optional expressive condition, normalized response text, and a task identifier, but no reference speech tokens. Teacher forcing scores each observed token conditioned on this sequence and preceding speech tokens. The reward averages conditional log probabilities over retained tokens without additional codebook normalization."
+        },
+        {
+          "page": 17,
+          "top": 0.5263320707070708,
+          "left": 72,
+          "title": "Scoring Targets",
+          "children": []
+        }
+      ],
+      "summary": "WaveRL uses frozen Qwen3-TTS and CosyVoice3 teachers to score student-generated speech under their native causal prediction distributions without generating reference utterances. Qwen3-TTS scores 16 codebook tokens per frame, whereas CosyVoice3 scores a single sequence of speech tokens. The acoustic reward averages conditional log probabilities over retained prediction units after silence masking, allowing both representations to use the same reward formulation without shared speech vocabularies or explicit token alignment."
+    },
+    {
+      "page": 17,
+      "top": 0.7308118686868686,
+      "left": 72,
+      "title": "Details of Silence Masking",
+      "children": [
+        {
+          "page": 17,
+          "top": 0.7640984848484847,
+          "left": 72,
+          "title": "Waveform Silence Detection",
+          "children": [],
+          "summary": "Silence is detected directly from the generated waveform using short-term root mean square (RMS) energy rather than fixed speech-token labels. Each candidate’s threshold is the greater of a minimum amplitude and a selected RMS quantile scaled by a relative decibel threshold. Consecutive below-threshold windows are merged, and intervals shorter than the minimum duration are discarded. Speech-adjacent boundaries are contracted to preserve uncertain transitions, while leading and trailing silence extends to the waveform boundaries."
+        },
+        {
+          "page": 18,
+          "top": 0.27844191919191913,
+          "left": 72,
+          "title": "Mapping Silence to Teacher Prediction Units",
+          "children": [],
+          "summary": "Detected silence intervals are mapped to each teacher’s native temporal resolution using approximate intervals of 0.08 seconds for Qwen3-TTS and 0.04 seconds for CosyVoice3. All Qwen3-TTS codebook tokens within a frame share one silence mask, whereas each CosyVoice3 token receives its own. Nonempty intervals are masked according to silence coverage, and intervals outside the waveform receive a zero mask. These temporal assignments approximate rather than exactly represent tokenizer receptive fields."
+        },
+        {
+          "page": 18,
+          "top": 0.5472133838383838,
+          "left": 72,
+          "title": "Masking Hyperparameters",
+          "children": [],
+          "summary": "Both teacher implementations detect silence using 20 ms RMS windows, 10 ms hops, a −50 dB threshold relative to the 90th energy percentile, and a minimum amplitude of 10⁻⁵. Silent intervals must last at least 0.12 s, with boundaries contracted by 0.02 s. Prediction units with at least 80% silence coverage are excluded from reward aggregation only after full-sequence teacher scoring. Silent tokens remain in context, training trajectories remain intact, and internal pauses incur no additional duration penalty."
+        }
+      ],
+      "summary": "WaveRL detects waveform silence using 20 ms RMS windows with a 10 ms hop and a threshold 50 dB below the candidate’s 90th-percentile RMS, subject to a minimum amplitude of 10⁻⁵. Silent intervals must last at least 0.12 seconds, with speech-adjacent boundaries contracted by 0.02 seconds. Prediction units with at least 80% silence coverage are excluded from reward aggregation only after full-sequence scoring. Silent tokens remain in context, and candidates failing minimum original or retained length requirements are invalid."
+    },
+    {
+      "page": 19,
+      "top": 0.09090909090909091,
+      "left": 72,
+      "title": "Detailed Reward Formulation",
+      "children": [
+        {
+          "page": 19,
+          "top": 0.11216035353535356,
+          "left": 72,
+          "title": "Semantic Reward",
+          "children": []
+        },
+        {
+          "page": 19,
+          "top": 0.4977348484848485,
+          "left": 72,
+          "title": "Speech Quality Constraints",
+          "children": []
+        },
+        {
+          "page": 21,
+          "top": 0.37793560606060606,
+          "left": 72,
+          "title": "Invalid Candidates",
+          "children": [],
+          "summary": "Candidates receive an overriding reward of −40 for empty response text, empty waveforms or waveforms shorter than 0.3 s, nonfinite samples, RMS amplitude below 10⁻⁵, or insufficient original or retained teacher representation lengths. If initial checks pass but no speech is detected and the word error rate exceeds 30%, the reward is −40 minus the word error rate capped at 1. Teacher and infrastructure failures are handled separately from candidate invalidity."
+        }
+      ]
+    },
+    {
+      "page": 21,
+      "top": 0.6656414141414141,
+      "left": 72,
+      "title": "Training and Implementation Details",
+      "children": [
+        {
+          "page": 21,
+          "top": 0.6983737373737373,
+          "left": 72,
+          "title": "Training Data",
+          "children": [],
+          "summary": "The training dataset contains 12,000 spoken requests totaling 28.36 hours, with a mean duration of 8.51 s. IndexTTS-2.5 synthesizes 3,859 author-written acoustic instructions and 4,048 UltraVoice expressiveness requests, while VoxMind supplies 4,093 semantic examples. A language model constructs vocal delivery conditions for the 7,907 acoustic and expressive examples, preserving explicit instructions or inferring appropriate styles. These conditions and request transcripts support reward computation; students receive only user speech and their native system prompts."
+        },
+        {
+          "page": 23,
+          "top": 0.09090909090909091,
+          "left": 72,
+          "title": "GRPO Implementation",
+          "children": [],
+          "summary": "GRPO samples four candidates per request and normalizes their combined acoustic, semantic, and quality-adjusted rewards within each group, rather than normalizing components separately. Each candidate’s relative advantage applies to all participating actions. A sampled KL penalty against the frozen initial student enters the optimization objective, not the reward, and requires no shared speech representation with the teacher. Both models use AdamW at a constant learning rate of 10⁻⁶, 96 candidates per update, a clipping threshold of 0.2, and a KL coefficient of 0.01."
+        },
+        {
+          "page": 24,
+          "top": 0.09090909090909091,
+          "left": 72,
+          "title": "Parameter Update Configurations",
+          "children": []
+        },
+        {
+          "page": 24,
+          "top": 0.4175126262626263,
+          "left": 72,
+          "title": "Baseline Implementations",
+          "children": [],
+          "summary": "The supervised fine-tuning baselines use the same 12,000 requests as RL, with response text generated by either the base model or Qwen3.8-27B and speech synthesized by Qwen3-TTS. Discrete-reward GRPO sums two integer scores from 1 to 5 for semantic correctness and paralinguistic appropriateness. On-policy distillation trains only Fun-Audio-Chat-8B’s speech decoder by minimizing teacher-to-student KL divergence over 6,561 shared codec tokens using frozen CosyVoice3. Cascaded baselines replace native speech generation with Qwen3-TTS or CosyVoice3."
+        }
+      ],
+      "summary": "WaveRL trains on 12,000 spoken requests totaling 28.36 hours, with expressive conditions supplied for reward computation on 7,907 examples. GRPO generates four candidates per request and normalizes combined rewards within each group, using a frozen initial student for KL regularization. Full WaveRL freezes audio input modules while optimizing approximately 8.75 billion parameters in Fun-Audio-Chat-8B and 7.66 billion in StepAudio2-mini. Baselines include supervised fine-tuning, discrete-reward GRPO, compatible-vocabulary token distillation, and cascaded speech synthesis."
+    },
+    {
+      "page": 25,
+      "top": 0.550945707070707,
+      "left": 72,
+      "title": "Evaluation Details",
+      "children": [
+        {
+          "page": 25,
+          "top": 0.5806565656565656,
+          "left": 72,
+          "title": "Speech Expressiveness and Quality",
+          "children": [],
+          "summary": "VStyle evaluates 761 English samples across acoustic attribute control (192), expressive instruction following (249), role play (180), and implicit empathy (140), weighting the four dimensions equally. EchoMind uses 1,137 English Level 3 samples to measure emotion matching with emotion2vec, contextual vocal empathy through VES, and speech quality through NISQA and DNSMOS. The authors use Gemini-2.5-Pro for both VStyle and VES across all models, replacing VStyle’s discontinued preview evaluator."
+        },
+        {
+          "page": 25,
+          "top": 0.810804292929293,
+          "left": 72,
+          "title": "VoiceBench Overall Score",
+          "children": [],
+          "summary": "VoiceBench evaluates text responses to spoken inputs using official task metrics and GPT-4o-mini where model-based judging is required. The authors normalize scores to a 100-point scale by multiplying AlpacaEval, CommonEval, and WildVoice GPT scores by 20 and averaging PANDA and accuracy for SD-QA. The remaining five task scores already use this scale. The overall score equally weights nine tasks rather than ten individual metric columns."
+        },
+        {
+          "page": 26,
+          "top": 0.3228585858585858,
+          "left": 72,
+          "title": "Speech Intelligibility",
+          "children": [],
+          "summary": "Speech intelligibility is evaluated on 1,088 English Seed-TTS-Eval samples. Student models must read target sentences aloud without changing their content, and Whisper-large-v3 transcribes the generated speech. The authors calculate word error rate against the target text for each sample and report the mean utterance-level error rate as a percentage."
+        }
+      ],
+      "summary": "The evaluation covers speech expressiveness and quality using 761 English VStyle samples and 1,137 English Level 3 EchoMind samples, with Gemini-2.5-Pro judging VStyle and vocal empathy. VoiceBench assesses text responses to spoken inputs, aggregating nine equally weighted tasks on a 100-point scale. Speech intelligibility is measured on 1,088 English Seed-TTS-Eval samples by transcribing generated speech with Whisper-large-v3 and averaging utterance-level word error rates."
+    },
+    {
+      "page": 26,
+      "top": 0.44800757575757577,
+      "left": 72,
+      "title": "Statistical Significance Analysis",
+      "children": [
+        {
+          "page": 26,
+          "top": 0.4803484848484848,
+          "left": 72,
+          "title": "Statistical Protocol",
+          "children": [],
+          "summary": "The authors estimate 95% confidence intervals using 10,000 paired bootstrap iterations with seed 42 on VStyle (761 samples), EchoMind (1,137), and Seed-TTS-Eval (1,088). Resampling preserves paired model outputs, with category stratification and official aggregation weights retained for VStyle. Differences are calculated as WaveRL minus baseline for VStyle, VES, and EmoAlign, but reversed for mean utterance-level WER so positive values always indicate improvement. EmoAlign and WER differences are expressed in percentage points."
+        },
+        {
+          "page": 26,
+          "top": 0.6728939393939394,
+          "left": 72,
+          "title": "Statistical Results",
+          "children": [],
+          "summary": "Paired bootstrap comparisons show that WaveRL improves VStyle Overall and VES over both base models and discrete-reward GRPO across both student architectures, with all corresponding 95% confidence intervals above zero. Gains over SFT (LLM-Text) are positive but mostly inconclusive. On Fun-Audio-Chat-8B, WaveRL improves all four metrics over OPD (CV3). Semantic supervision improves both expressiveness metrics across architectures, particularly on StepAudio2-mini, where VStyle increases by 0.837 (95% CI: 0.724–0.952)."
+        }
+      ]
+    },
+    {
+      "page": 27,
+      "top": 0.3678055555555556,
+      "left": 72,
+      "title": "Sensitivity to Expressive Instructions",
+      "children": [
+        {
+          "page": 27,
+          "top": 0.3919393939393939,
+          "left": 72,
+          "title": "Experimental Setup",
+          "children": []
+        },
+        {
+          "page": 28,
+          "top": 0.09090909090909091,
+          "left": 72,
+          "title": "Evaluation Metric",
+          "children": []
+        },
+        {
+          "page": 28,
+          "top": 0.4313876262626263,
+          "left": 72,
+          "title": "Results and Analysis",
+          "children": []
+        }
+      ],
+      "summary": "The authors evaluated whether frozen TTS teachers assign higher acoustic likelihood to matching emotional instructions using 600 human-recorded RAVDESS samples covering six emotions at two intensities. With speech and transcripts fixed, Qwen3-TTS achieved pairwise instruction matching rates of 83.53% at normal intensity and 86.93% at strong intensity, versus 82.20% and 86.33% for CosyVoice3. Both teachers showed greater overall sensitivity at strong intensity, although individual emotion pairs varied."
+    },
+    {
+      "page": 28,
+      "top": 0.701020202020202,
+      "left": 72,
+      "title": "Details of Parameter Update Analysis",
+      "children": [
+        {
+          "page": 28,
+          "top": 0.7343813131313132,
+          "left": 72,
+          "title": "Relative Parameter Updates",
+          "children": [],
+          "summary": "Relative parameter updates are measured separately for each weight matrix row by dividing the L2 norm of the difference between trained and base weights by the L2 norm of the base row plus 10⁻¹² for numerical stability. Matrices are aligned by parameter name and shape, and all calculations use FP32 precision."
+        },
+        {
+          "page": 29,
+          "top": 0.6580883838383839,
+          "left": 72,
+          "title": "Parameter Selection",
+          "children": [],
+          "summary": "The analysis selects seven attention and feedforward projection matrices per shared Transformer layer, totaling 252 matrices for Fun-Audio-Chat-8B and 196 for StepAudio2-mini. Fun-Audio-Chat-8B additionally contributes 200 speech token decoder matrices from 28 Transformer layers, three mappings and the speech token output projection. Embeddings, normalization parameters, biases, vocabulary heads, input audio encoders and the waveform decoder are excluded. Selection remains consistent across training methods within each model family."
+        },
+        {
+          "page": 30,
+          "top": 0.2100643939393939,
+          "left": 72,
+          "title": "Matrix Weighted Aggregation",
+          "children": [],
+          "summary": "To prevent larger matrices from dominating module-level statistics, the authors assign each of M matrices a total weight of 1/M. Each row of matrix k receives a weight of 1/(M R_k), where R_k is its row count. These weights determine the mean, standard deviation, median and percentiles. Zero updates contribute to descriptive statistics but are excluded from continuous density estimation."
+        },
+        {
+          "page": 30,
+          "top": 0.38074242424242427,
+          "left": 72,
+          "title": "Kernel Density Estimation",
+          "children": [],
+          "summary": "The authors estimate the distribution of nonzero relative updates using weighted Gaussian kernel density estimation after a base-10 logarithmic transformation. They apply the weighted Scott rule, h = σ_pool n_eff^(-1/5), using the pooled weighted standard deviation and effective sample size, with a common bandwidth across training methods within each module. All nonzero updates contribute without renormalization over the displayed range. Cascaded systems are excluded, and the CosyVoice3 OPD comparison includes only the speech token decoder."
+        }
+      ],
+      "summary": "The analysis measures row-wise relative weight changes from base models across selected shared LLM backbones and the Fun-Audio-Chat-8B speech token decoder. Each matrix receives equal aggregate weight to prevent larger matrices from dominating descriptive statistics. Weighted Gaussian kernel density estimation uses log10-transformed nonzero updates and a shared bandwidth across training methods within each module. Zero updates remain in descriptive statistics. Cascaded systems are excluded, and OPD with CosyVoice3 is evaluated only on the speech token decoder."
+    },
+    {
+      "page": 30,
+      "top": 0.764270202020202,
+      "left": 72,
+      "title": "Prompt Templates",
+      "children": [
+        {
+          "page": 30,
+          "top": 0.7976313131313131,
+          "left": 72,
+          "title": "Student Generation Templates",
+          "children": [],
+          "summary": "Fun-Audio-Chat-8B uses SPOKEN_S2M_PROMPT for RL and OPD rollouts and Self-Text generation, DEFAULT_S2M_PROMPT for supervised fine-tuning, and DEFAULT_S2T_PROMPT for VoiceBench speech-to-text evaluation. StepAudio2-mini uses its official speech-to-speech template for both speech generation and supervised fine-tuning. Both architectures process speech through their native audio interfaces without receiving the additional expressive condition c."
+        },
+        {
+          "page": 31,
+          "top": 0.1646414141414141,
+          "left": 72,
+          "title": "Supervised Target Text Generation",
+          "children": [],
+          "summary": "For the SFT (LLM-Text) baseline, Qwen3.8-27B generates spoken response text directly from the original user request transcript. Its system prompt combines Fun-Audio-Chat-8B’s official SPOKEN_S2M_PROMPT with additional instructions for speech synthesis suitability. Qwen3-TTS then synthesizes the response, using the expressive condition c when available."
+        },
+        {
+          "page": 31,
+          "top": 0.2827588383838385,
+          "left": 72,
+          "title": "Expressive Condition Construction",
+          "children": [],
+          "summary": "The authors derive expressive conditions from user request transcripts using separate prompt templates for acoustic instruction and UltraVoice expressiveness samples. A language model generates voice-style instructions that preserve explicit acoustic requirements or infer appropriate delivery when expressive requirements are implicit, without specifying response content. The TTS teacher receives these conditions during likelihood scoring, while semantic-subset samples receive no additional expressive condition."
+        },
+        {
+          "page": 31,
+          "top": 0.5180505050505051,
+          "left": 72,
+          "title": "Semantic Reward Prompt",
+          "children": [],
+          "summary": "A frozen Qwen3.8-27B model evaluates semantic correctness using only the original request transcript and student-generated response text, supplied as JSON fields user_request and assistant_answer. The rubric distinguishes fixed-content delivery, open-content responses and requests with missing content to assess semantics independently of acoustic expression. The judge assigns an integer score from 1 to 5, which is subsequently converted into the semantic reward."
+        },
+        {
+          "page": 31,
+          "top": 0.712020202020202,
+          "left": 72,
+          "title": "Discrete Reward Baseline Prompt",
+          "children": [],
+          "summary": "The discrete-reward GRPO baseline uses Qwen3-Omni-30B-A3B-Instruct as a multimodal evaluator, providing the original user speech first and the generated response waveform second. The evaluator independently scores semantic correctness and audible paralinguistic appropriateness on integer scales from 1 to 5. The two scores are summed to produce the candidate reward for group relative policy optimization."
+        }
+      ],
+      "summary": "The authors use official student-model generation templates and native audio interfaces without supplying the additional expressive condition to students. For supervised targets, Qwen3.8-27B generates synthesis-ready response text, which Qwen3-TTS converts to speech using expressive conditioning when available. Separate prompts derive vocal delivery instructions from request transcripts. Evaluation templates distinguish semantic correctness from audible expression, with the text-only semantic rubric differentiating fixed-content delivery, open responses and requests with missing content."
+    }
+  ]
+}
