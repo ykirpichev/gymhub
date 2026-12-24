@@ -1,6 +1,9 @@
 """The read-only reader on a paused production board."""
 
+import base64
 import gzip
+import hashlib
+import html
 import json
 import os
 import re
@@ -89,6 +92,19 @@ def test_reader_offline(tmp_path, reader):
     path.write_text(reader)
     subprocess.run(["node", str(REPO / "tests/ui/check_flash_reader.cjs"), path.as_uri() + "#tile_bounds"],
                    cwd=REPO, check=True, timeout=60)
+
+
+def test_paper_reader_has_static_content_and_an_authorized_script():
+    page = study.PAPERS.decode()
+    [script] = re.findall(r"<script>(.*?)</script>", page, re.S)
+    digest = base64.b64encode(hashlib.sha256(script.encode()).digest()).decode()
+    assert f"script-src 'sha256-{digest}'" in page.split("<body")[0]
+    catalog, _ = json.JSONDecoder().raw_decode(script.split("const catalog=", 1)[1])
+    fallback = page.split('<main id="view">')[1].split("</main>")[0]
+    assert catalog and "<h1>" in fallback
+    for paper in catalog:
+        assert f'<h2>{html.escape(paper["title"])}</h2>' in fallback
+        assert f'href="{html.escape(paper["pdf"])}"' in fallback
 
 
 def test_paper_reader_during_database_pause(board, monkeypatch):

@@ -49,6 +49,14 @@ def _indexable_step(gym, step, allowed):
             or (gym, step["slug"]) in EXAMPLES)
 
 
+def _course_reader(gym):
+    """Only link a bundled edition from a published course with public access."""
+    for path, page in ((study.PATH, study.PAGE), (study.CPU_PATH, study.CPU), (study.MEMORY_PATH, study.MEMORY)):
+        if page and path == f"/study/{gym}" and not previews.limited(gym):
+            return path
+    return None
+
+
 def public_paths():
     yield "/gyms"
     courses = _courses()
@@ -58,11 +66,10 @@ def public_paths():
         for step in steps:
             if _indexable_step(gym, step, allowed):
                 yield f'/gyms/{gym}/{step["slug"]}'
-    for path, page in ((study.PATH, study.PAGE), (study.CPU_PATH, study.CPU),
-                       (study.MEMORY_PATH, study.MEMORY), (study.PAPERS_PATH, study.PAPERS)):
-        gym = path.removeprefix("/study/")
-        if page and (path == study.PAPERS_PATH or (gym in courses and not previews.limited(gym))):
-            yield path
+        if reader := _course_reader(gym):
+            yield reader
+    if study.PAPERS:
+        yield study.PAPERS_PATH
     yield "/papers"
     for paper in _papers():
         yield f'/papers/{paper["id"]}'
@@ -95,13 +102,18 @@ def _markdown(text):
     return f'<div class="markdown">{rendered}</div>'
 
 
-def _page(path, title, description, content, *, status=200, index=True, **data):
+def _page(path, title, description, content, *, status=200, index=True, reader=None, **data):
     # Start with the same styles, asset hashes and scripts as the signed-in board.
     # Keep the article and crawlable links in place until the interactive view is ready.
     name = title + " · GymHub"
     head = seo.head_tags(path, name, _snippet(description), index=index and status == 200)
     member = "#" + path.replace("/gyms/", "/gym/", 1)
     html = gyms.guest_html().replace("<title>GymHub</title>", head, 1)
+    if reader:
+        # The interactive library replaces the main article. Keep this link available after it loads.
+        nav = '<nav class="footer-links">'
+        label = "December 15 paper collection" if reader == study.PAPERS_PATH else "Read the offline edition"
+        html = html.replace(nav, nav + f'<a href="{escape(reader)}">{label}</a> ', 1)
     html = (html.replace("<body>", '<body class="guest-mode signed-out public-library">')
             .replace('<script src=', '<script defer src=')
             .replace('href="#/"', 'href="/guest"').replace('href="#/plans"', 'href="/guest#/plans"')
@@ -380,7 +392,7 @@ def _outline(gym, title, doc, steps, gyms_data):
                 entry["public_heading"] = heading
     return _page(path, heading, description, f"""<article class="panel">
         <a href="/gyms">← All courses</a><h1>{escape(heading)}</h1>{_markdown(description)}
-        {''.join(rows)}</article>""", gyms=gyms_data)
+        {''.join(rows)}</article>""", gyms=gyms_data, reader=_course_reader(gym))
 
 
 def _prompt(p):
@@ -447,7 +459,8 @@ def paper_list():
     return _page("/papers", "Research paper guides", "Read guided explanations and test your understanding.", f"""
         <h1>Research paper guides</h1>
         <p><a href="/guest#/papers/flash-attention">Explore the interactive FlashAttention guide →</a></p>
-        <div class="library-grid">{cards}</div>""", papers=guides)
+        <div class="library-grid">{cards}</div>""", papers=guides,
+        reader=study.PAPERS_PATH if study.PAPERS else None)
 
 
 @router.get("/papers/{paper_id}", response_class=HTMLResponse)
