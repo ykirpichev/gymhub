@@ -60,8 +60,7 @@ const paperWorkspace = (() => {
       <option value="@summary">Results &amp; limitations</option>`}
       ${paper.steps.map(s=>`<option value="${esc(s.id)}">${esc(s.title)}</option>`).join("")}</select>${studioIcon("chevron")}</div>
       <button data-open-paper title="Toggle original paper">${studioIcon("file")}PDF</button>
-      ${paper.singlePath ? `<button data-guide-help title="Chapter summaries and questions">${studioIcon("chat")}Companion</button>` :
-        `<button data-companion title="Reading companion">${studioIcon("chat")}Discuss</button>`}${progress}</nav>`;
+      <button data-guide-help title="Chapter summaries and questions">${studioIcon("chat")}Companion</button>${progress}</nav>`;
   }
 
   function bind(root,paper,viewer,space,save,signal,ask,restore) {

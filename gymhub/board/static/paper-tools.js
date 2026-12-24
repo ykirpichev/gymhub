@@ -177,7 +177,7 @@ print(full, tiled, abs(full - tiled))`
       chapters.show(tab);
       const back=modal.querySelector("[data-close-study]");
       back.textContent=chapters.active() ? "Guide" : "×";
-      back.setAttribute("aria-label",chapters.active() ? "Open five-question guide" : "Close");
+      back.setAttribute("aria-label",chapters.active() ? (paper.singlePath ? "Open five-question guide" : "Open guide") : "Close");
       if (!chapters.inline()) host.hidden=!!tab && tab!=="chat";
       for (const [id,panel] of Object.entries(panels)) {
         const active=id===tab || (tab==="chat" && id==="help");

@@ -56,10 +56,15 @@ async function check(browser,width) {
     const note = notes[arxiv];
     const base = origin + "/#/papers/" + id;
     await page.goto(base + (note ? "/guide" : "/skim"));
+    if (!note) {
+      await page.waitForSelector(".ph-reading");
+      await page.getByRole("button",{name:"Open guide"}).click();
+    }
     await page.locator(".paper-head h1").filter({hasText:paper.title}).waitFor();
     if (!note) {
       // Newly imported material still has its own evidence and source check.
       if (steps.some(s=>s.prediction)) {
+        await page.waitForSelector(".paper-path > .paper-predict");
         assert.equal(await page.locator(".pr-chart,.pr-pdf,.paper-step").count(),0);
         await page.click("[data-pick='-1']");
       }

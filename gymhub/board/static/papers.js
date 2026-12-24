@@ -544,8 +544,10 @@ const paperPaths = (() => {
     const result = paper.steps.find(s => s.prediction);
     if (result && Number.isInteger(picked) && result.prediction.options[picked] && data.predictions?.[result.id] == null)
       data.predictions = {...data.predictions, [result.id]:picked};
-    // Preserve prediction gates on unreviewed imports.
-    if (paper.prediction_first && result) {
+    // Predictions belong to the exercises. Open the original paper directly
+    // without answering, revealing or recording a prediction for the reader.
+    const reading = paperStudy.enabled(paper) && paperStudy.readingLink(parts);
+    if (!reading && paper.prediction_first && result) {
       if (openingPick !== undefined) data.predictions = {...data.predictions, [result.id]:openingPick};
       if (data.predictions?.[result.id] == null && !data.done.includes(result.id)) {
         view.innerHTML = `<div class="studio paper-path">
@@ -590,7 +592,7 @@ const paperPaths = (() => {
       <header class="paper-head">
         ${id === "flash-attention" ? flashPilot.link() : ""}
         <small>${paper.singlePath ? `${studioIcon("clock")} ${minutes} min read` : skim ? "Paper overview · about 3 min" : `Paper path · ${paper.steps.length} steps · about ${minutes} min${paper.prove ? ", then build it" : ""}`}</small>
-        ${study ? `<div class="pr-title"><h1>${esc(paper.title)}</h1>${paperStudy.controls(paper.singlePath)}</div>` : `<h1>${esc(paper.title)}</h1>`}
+        ${study ? `<div class="pr-title"><h1>${esc(paper.title)}</h1>${paperStudy.controls()}</div>` : `<h1>${esc(paper.title)}</h1>`}
         ${guide ? `<details><summary>Authors, source${banner && !notice ? " and how this guide was made" : ""}</summary>` : ""}
         <p class="muted">${esc(paper.full)} · ${esc(paper.authors)} · <a href="${paper.pdf}" target="_blank" rel="noopener noreferrer">PDF on arXiv ↗</a></p>
         ${guide ? (notice ? "" : banner) + "</details>" : ""}
