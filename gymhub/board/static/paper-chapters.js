@@ -1,6 +1,61 @@
 "use strict";
 
 const paperChapters = (() => {
+  // Some LaTeX PDFs have named section destinations but no bookmark tree.
+  // Read just the pages with headings and match the printed section numbers.
+  async function namedOutline(doc) {
+    const destinations=await doc.getDestinations?.();
+    const pages=new Map(), headings=new Map();
+    async function lines(page) {
+      if (pages.has(page)) return pages.get(page);
+      const source=await doc.getPage(page), view=source.getViewport({scale:1});
+      const rows=[];
+      for (const t of (await source.getTextContent()).items) {
+        if (!t.str?.trim()) continue;
+        const [x,y]=view.convertToViewportPoint(t.transform[4],t.transform[5]);
+        const last=rows.at(-1);
+        if (last && Math.abs(y-last.y)<1.3 && Math.abs(last.end-x)<45) {
+          last.text+=" "+t.str;
+          last.end=x+t.width;
+        } else rows.push({x,y,end:x+t.width,text:t.str,font:t.fontName,height:t.height,top:y/view.height});
+      }
+      pages.set(page,rows);
+      return rows;
+    }
+    for (const [name,d] of Object.entries(destinations||{})) {
+      const match=/^(?:(?:sub)*section\.|appendix\.)(?:appendix\.)?([A-Z]|\d+)((?:\.\d+)*)$/.exec(name);
+      if (!match || d?.[1]?.name!=="XYZ") continue;
+      const key=match[1]+match[2];
+      const page=1+(Number.isInteger(d[0]) ? d[0] : await doc.getPageIndex(d[0]));
+      const view=(await doc.getPage(page)).getViewport({scale:1});
+      const [left,y]=view.convertToViewportPoint(d[2],d[3]);
+      // A destination at the very bottom can point just before a page break.
+      const last=y>view.height*.8 ? Math.min(page+1,doc.numPages) : page;
+      for (let n=page;n<=last;n++) {
+        const rows=await lines(n);
+        const i=rows.findIndex(row=>Math.abs(row.x-left)<45 &&
+          (n!==page || (row.y>=y-3 && row.y<y+55)) &&
+          row.text.trim().split(/\s+/)[0].replace(/\.$/,"")===key);
+        if (i<0) continue;
+        const row=rows[i], next=rows[i+1];
+        let title=row.text;
+        if (next && row.font===next.font && row.height===next.height &&
+            next.y>row.y && next.y-row.y<row.height*1.6 && Math.abs(next.x-row.x)<45 &&
+            !/^(?:[A-Z]|\d+)(?:\.\d+)*\.?\s/.test(next.text)) title+=" "+next.text;
+        title=title.replace(/\s+/g," ").trim();
+        if (title.length>key.length+1) headings.set(key,{title,page:n,left:row.x,top:row.top,children:[]});
+        break;
+      }
+    }
+    const roots=[];
+    for (const [key,node] of [...headings].sort(([a],[b])=>a.localeCompare(b,"en",{numeric:true}))) {
+      const parent=key.includes(".") && headings.get(key.slice(0,key.lastIndexOf(".")));
+      if (parent) parent.children.push(node);
+      else if (!key.includes(".")) roots.push(node);
+    }
+    return roots.length>=2 ? roots : [];
+  }
+
   // Resolve actual PDF destinations. Two headings can share a page.
   async function outline(doc) {
     const tree=await doc.getOutline?.();
@@ -16,7 +71,9 @@ const paperChapters = (() => {
       return {page,top,left,title:node.title,children};
     }
     const chapters=(await Promise.all((tree||[]).map(read))).filter(Boolean);
-    return chapters.length ? chapters : Array.from({length:doc.numPages},(_,i)=>({
+    if (chapters.length) return chapters;
+    const named=await namedOutline(doc).catch(()=>[]);
+    return named.length ? named : Array.from({length:doc.numPages},(_,i)=>({
       title:"Page "+(i+1),page:i+1,top:0,children:[],fallback:true
     }));
   }
@@ -124,15 +181,20 @@ const paperChapters = (() => {
       return sources.get(item);
     }
     const enabled=()=>root.classList.contains("ph-reading");
-    let verified=false;
+    const labels=new Map([
+      ["gpt-6.3-astra/gpt-6.2-sol","Astra summaries · Checked by Sol"],
+      ["gpt-6-luna/gpt-6-luna","Luna summaries · Second pass by Luna"]
+    ]);
+    let attribution;
     async function sharedTree() {
       const hash=verifiedPaperSummaries[version];
       if (hash) {
         try {
           const res=await fetch("/static/paper-summary-"+version+".json?v="+hash,{credentials:"omit",signal});
           const data=res.ok && await res.json();
-          if (data.version===version && data.writer==="gpt-6.3-astra" && data.reviewer==="gpt-6.2-sol" && data.tree?.length) {
-            verified=true;
+          const label=labels.get(data.writer+"/"+data.reviewer);
+          if (data.version===version && label && data.tree?.length) {
+            attribution=label;
             return data.tree;
           }
         } catch (error) {
@@ -195,12 +257,12 @@ const paperChapters = (() => {
           ${tip?`<div class="ph-tip" id="ph-tip-${i}" hidden></div>`:""}
           <div class="ph-thread"></div>`;
         }
-        if (item.children.length) body+='<details><summary>'+(side?'<span class="sr-only">Sections of '+esc(item.title)+'</span>':"Section summaries")+'</summary>'+
+        if (item.children.length) body+='<details><summary>'+(side?'<span class="sr-only">Sections of '+esc(item.title)+'</span>':item.children.some(child=>child.summary)?"Section summaries":"Sections")+'</summary>'+
           item.children.map(child=>draw(child,side)).join("")+'</details>';
         return '<div class="ph-entry">'+body+'</div>';
       }
       nav.innerHTML=tree.map(item=>draw(item,true)).join("");
-      panel.innerHTML=`<div class="ph-intro"><p class="paper-tag">${verified?"Astra summaries · Checked by Sol":paperSummaries[version]?"AI summaries":"Paper outline"} · ${tree.length} ${tree[0].fallback?"pages":"chapters"}</p>
+      panel.innerHTML=`<div class="ph-intro"><p class="paper-tag">${attribution || (paperSummaries[version]?"AI summaries":"Paper outline")} · ${tree.length} ${tree[0].fallback?"pages":"chapters"}</p>
         <h3>${esc(paper.title)}</h3>
         <select aria-label="Choose chapter">${items.map((item,i)=>`<option value="${i}">${esc(item.title)}</option>`).join("")}</select></div>`+
         tree.map(item=>draw(item,false)).join("");

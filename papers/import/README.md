@@ -62,7 +62,7 @@ and commit the regenerated index with the paths.
 
 Use this offline job for a new paper or a catalog backfill. The board serves one static JSON file per
 exact arXiv revision to all readers. Reader visits never trigger inference. The publisher uses two
-OpenAI Batch jobs and leaves guide generation, study chat and scheduled spending limits unchanged.
+OpenAI Batch jobs per model pair and leaves guide generation, study chat and scheduled spending limits unchanged.
 
 Use a fresh run directory and Node 22.13+ with the board's PDF.js version. Put the original pinned
 PDFs in `.cache/pdfs/` with filenames such as `2205.14135v2.pdf`. Match the revision to
@@ -79,16 +79,29 @@ python -m gymhub.paper_summaries "$run" estimate
 python -m gymhub.paper_summaries "$run" prepare
 ```
 
-Extraction uses PDF bookmark destinations and PDF text order, falling back to pages when bookmarks
-are missing. Each section gets up to ten sampled pages and about 11,500 characters. Inspect
+GPT-6 Luna drafts summaries and checks them in a separate pass by default. The ten arXiv IDs in
+`PREMIUM` use GPT-6.3 Astra for drafts and GPT-6.2 Sol for review. The list stays fixed across
+revisions until a human changes it. The initial selection ranks successful public paper page
+and guest detail requests over 30 days through December 24, 2026 UTC. It excludes known bot
+user agents and breaks ties by ascending arXiv ID. Requests can miss cached visits and
+client-side routes, especially FlashAttention, whose guide is bundled in JavaScript.
+
+For a later review, supply a JSON object mapping unversioned arXiv IDs to aggregate 30-day
+request counts. Run `python -m gymhub.paper_summaries "$run" review counts.json` to see the
+ten highest counts in the extracted catalog. The report flags new candidates without
+changing tiers or submitting requests. Keep an existing verified revision together with
+its model pair. A different pair for the same revision triggers a cache conflict.
+
+Extraction uses PDF bookmarks, then numbered section destinations with printed headings,
+and finally page numbers if the PDF has neither. Each section gets up to ten sampled pages and about 11,500 characters. Inspect
 `sources/` for misidentified headings or unreadable excerpts. Keep PDFs, excerpts and requests private.
 Previously verified sections with matching PDF hashes and outline positions are skipped.
 
 `estimate` uses o200k_base as a proxy for prompt tokens and writes per-paper `estimate.csv`.
-At [Batch rates](https://developers.openai.com/api/docs/pricing/), Astra costs $4/$20 and Sol $1/$5
-per million input/output tokens. Low, typical and high scenarios allow 150/250/450 Astra output
-tokens and 100/180/350 Sol output tokens per section including reasoning. The estimate assumes one
-pass per model, no prompt discounts and 145 visible draft tokens per section for Sol to read.
+At [Batch rates](https://developers.openai.com/api/docs/pricing/), Luna costs $0.05/$0.25,
+Astra $4/$20 and Sol $1/$5 per million input/output tokens. Low, typical and high scenarios allow
+150/250/450 writing tokens and 100/180/350 verification tokens per section including reasoning.
+The estimate assumes two passes, no prompt discounts and 145 visible draft tokens per section.
 Retries cost extra. The estimate is separate from the much larger submission reservation, which
 counts every input byte as a token plus framing and the full output allowance.
 
@@ -96,15 +109,20 @@ Only `submit` and `collect` require `OPENAI_API_KEY`. Each submission requires a
 USD cap covering its printed reservation. These manual jobs are billed separately from scheduled
 publishing. Use smaller groups of PDFs to reduce the per-job reservation.
 
+`prepare` creates a subdirectory for each tier with pending work. Run the following steps
+separately for `$run/luna` and `$run/premium` when present. Collect completed drafts before
+submitting their verification batch. Each batch uses a 24-hour completion window.
+
 ```sh
-python -m gymhub.paper_summaries "$run" submit write --max-usd "$ASTRA_CAP"
-python -m gymhub.paper_summaries "$run" collect write
-python -m gymhub.paper_summaries "$run" submit verify --max-usd "$SOL_CAP"
-python -m gymhub.paper_summaries "$run" collect verify
+job="$run/luna"
+python -m gymhub.paper_summaries "$job" submit write --max-usd "$WRITE_CAP"
+python -m gymhub.paper_summaries "$job" collect write
+python -m gymhub.paper_summaries "$job" submit verify --max-usd "$VERIFY_CAP"
+python -m gymhub.paper_summaries "$job" collect verify
 ```
 
 Repeat collection only while pending (exit 2). A completed write collection freezes the successful
-drafts into Sol requests. A completed verification collection exports only approved drafts with a
+drafts into verification requests. A completed verification collection exports only approved drafts with a
 matching evidence quote. Exit 1 can mean partial success. Inspect the stage's `issues.json` and
 retry missing sections in a fresh run. Each stage keeps an exclusive submission marker. Reconcile
 ambiguous submissions with the provider before retrying. Review and ship the generated

@@ -50,7 +50,7 @@ async function check(browser,width) {
     if (!preview && key==="/api/guest/papers/imported")
       return route.fulfill({json:{...require(path.join(dir,"../paper_paths/biseek.json")),id:"imported",arxiv:"2612.00001"}});
     if (!preview && key==="/static/paper-summary-2612.00001v2.json")
-      return route.fulfill({json:{version:"2612.00001v2",writer:"gpt-6.3-astra",reviewer:"gpt-6.2-sol",
+      return route.fulfill({json:{version:"2612.00001v2",writer:"gpt-6-luna",reviewer:"gpt-6-luna",
         tree:[{title:"Opening",page:1,top:.1,summary:"Summary for a live import.",children:[]}]}});
     if (!preview && key==="/static/paper-summary-2612.20721v1.json") {
       assert.equal(url.searchParams.get("v"),"abc");
@@ -265,10 +265,12 @@ async function check(browser,width) {
   if (!preview) {
     await p.click("[data-guide-help]");
     await p.locator("#ph-help .ph-summary").filter({hasText:"Verified opening"}).waitFor();
-    await p.goto(origin+"/#/papers/imported/chapters");
-    await p.click('[data-pick="-1"]');
+    // Opening an imported paper skips the guide prediction without answering it.
+    await p.goto(origin+"/#/papers/imported");
+    await p.locator("#ph-help .paper-tag").filter({hasText:/Second pass by Luna/i}).waitFor();
     await p.locator("#ph-help .ph-summary").filter({hasText:"Summary for a live import."}).waitFor();
     await p.click("[data-close-study]");
+    await p.click('[data-pick="-1"]');
     await p.click("[data-guide-help]");
     await p.locator("#ph-help .ph-summary").filter({hasText:"Summary for a live import."}).waitFor();
     assert.equal(messages.length,1);
@@ -277,7 +279,28 @@ async function check(browser,width) {
   await p.close();
 }
 
+async function checkNamedOutline() {
+  const {outline}=require(path.join(dir,"paper-chapters.js"));
+  const dest=(page,y)=>[page,{name:"XYZ"},30,y];
+  const pages=[["1 Introduction","1.1 Setup"],["2 Results"]];
+  const doc={
+    numPages:2, getOutline:async()=>null,
+    getDestinations:async()=>({"section.2":dest(0,10),"section.1":dest(0,750),
+      "subsection.1.1":dest(0,500),"figure.1":dest(0,450)}),
+    getPage:async page=>({
+      getViewport:()=>({height:800,convertToViewportPoint:(x,y)=>[x,800-y]}),
+      getTextContent:async()=>({items:pages[page-1].map((str,i)=>
+        ({str,height:12,width:50,transform:[1,0,0,1,30,740-i*250]}))})
+    })
+  };
+  const tree=await outline(doc);
+  assert.deepEqual(tree.map(n=>[n.title,n.page]),[["1 Introduction",1],["2 Results",2]]);
+  assert.equal(tree[0].children[0].title,"1.1 Setup");
+  assert.equal((await outline({numPages:2}))[1].title,"Page 2");
+}
+
 (async()=>{
+  await checkNamedOutline();
   const browser = await chromium.launch();
   try { for (const width of [1280,390,320]) await check(browser,width); }
   finally { await browser.close(); }

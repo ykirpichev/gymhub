@@ -1,8 +1,8 @@
 # Exploring a paper
 
-Paper links and **Continue reading** open the **Reading companion** when the paper has published summaries or you have tutor access to discuss its outline. The last selected chapter is remembered per account and PDF version in this browser. Older links such as `#/papers/flash-attention/understand/problem` also open the companion. Links to notebook entries and later exercises still open their targets.
+Paper links and **Continue reading** open the **Reading companion** for every paper in the catalog, including new imports and guest visits. The last selected chapter is remembered per account and PDF version in this browser. Older links such as `#/papers/flash-attention/understand/problem` also open the companion. Links to notebook entries and later exercises still open their targets.
 
-Choose **Guide** to work through five questions on any of the 70 bundled papers. This is also the starting view for readers without summaries or tutor access. Each **Next** button records progress. The two checks are optional. **Finish reading** reveals practice or related papers.
+Choose **Guide** to work through five questions on any of the 70 bundled papers. For imported papers, any opening prediction appears when you choose **Guide**. Each **Next** button records progress. The two checks are optional. **Finish reading** reveals practice or related papers.
 
 The opening describes a concrete problem. The next question works through one example with adjustable inputs. Try `#/papers/superart/understand/method` to rotate a hinge or `#/papers/streamjit/understand/method` to explore duplicate alerts. Follow the calculations one at a time and try the optional question with a changed input. The guide remembers your settings. **Reset** restores the starting example.
 
@@ -14,9 +14,9 @@ Select a dotted term or highlight text and choose **Explain** for local help. **
 
 Choose **Companion** or open `#/papers/flash-attention/chapters` to read the original PDF beside its outline and AI summaries. Choose a heading to go to its position in the paper. On a phone, choose a chapter from the list and tap its heading to open the PDF. Choose **Guide** to return to the guided questions.
 
-**Astra summaries · Checked by Sol** identifies shared summaries for this exact PDF revision. GPT-6.3 Astra writes them and GPT-6.2 Sol checks each draft against the same PDF excerpts. Long sections use sampled text, so check the original for details. Reading summaries needs no tutor access and makes no model request. Follow-up questions still use your chosen tutor and normal limits.
+The heading identifies the models used for this PDF revision. Luna writes and checks summaries in two passes by default. For the ten selected papers, Astra writes summaries and Sol checks each draft against the same PDF excerpts. Long sections use sampled text, so check the original for details. Reading summaries needs no tutor access and makes no model request. Follow-up questions still use your chosen tutor and normal limits.
 
-Before the [offline publisher](../../papers/import/README.md#shared-chapter-summaries) runs, FlashAttention v2 and LoopServe v1 retain their earlier bundled summaries. Other chapters show their headings until a summary passes review. Papers without bookmarks use a page-by-page outline.
+Before the [offline publisher](../../papers/import/README.md#shared-chapter-summaries) runs, FlashAttention v2 and LoopServe v1 retain their earlier bundled summaries. Other chapters show their headings until a summary passes review. When bookmarks are missing, the reader matches named PDF destinations to printed headings before falling back to page numbers.
 
 **Reading companion** keeps answers under the summary that prompted them. Open the suggested question under a main FlashAttention or LoopServe heading for an instant worked explanation. In FlashAttention chapter 3, the two bars show why scaling the weights leaves each token’s share unchanged. **Try in Code** uses the same weights.
 

@@ -7,7 +7,7 @@ import pytest
 from gymhub import paper_summaries as chapters
 from gymhub import paperbatch as batch
 
-VERSION = "2612.12345v2"
+VERSION = "2612.20507v2"
 TEXT = "The experiment compares locked and unlocked queues on two workers."
 DRAFT = "The authors compare two queue designs using two workers."
 
@@ -25,7 +25,7 @@ def run(tmp_path, monkeypatch):
             dict(title="Experiment", page=1, top=.6, children=[]),
             dict(title="Limitations", page=2, top=.1, children=[])])]})
     chapters.prepare(root)
-    return root
+    return root / "premium"
 
 
 def complete(root, stage, reply, model=None):
@@ -36,7 +36,7 @@ def complete(root, stage, reply, model=None):
     batch.save(folder / "submission.json", job)
     body = dict(model=model or manifest["model"], choices=[dict(finish_reason="stop",
                                                                message={"content": json.dumps(reply)})])
-    row = dict(custom_id=VERSION + ":0", response=dict(status_code=200, body=body))
+    row = dict(custom_id=next(iter(manifest["sources"])), response=dict(status_code=200, body=body))
 
     def serve(request):
         if request.url.path == "/v1/batches/batch_1":
@@ -66,7 +66,7 @@ def test_two_pass_publication_and_retry_only_missing(run):
     assert TEXT not in json.dumps(doc)
     assert [node.get("summary") for node in chapters.flatten(doc["tree"])] == [DRAFT, None, None]
     assert VERSION in (chapters.STATIC / "paper-summary-index.js").read_text()
-    assert not chapters.cached("2612.12345v3")
+    assert not chapters.cached("2612.20507v3")
     assert list(chapters.pending(next(chapters.sources(run)))) == ["1", "2"]
 
 
@@ -93,8 +93,39 @@ def test_full_cache_and_separate_revision(run):
     doc = next(chapters.sources(run))
     assert not chapters.pending(doc)
     fresh = next(chapters.sources(run))
-    fresh["version"] = "2612.12345v3"
+    fresh["version"] = "2612.20507v3"
     assert len(chapters.pending(fresh)) == 3
     fresh.update(version=VERSION, sha256="b" * 64)
     with pytest.raises(ValueError, match="conflict"):
         chapters.pending(fresh)
+
+
+def test_catalog_split_and_review_do_not_upgrade_or_charge(run, tmp_path):
+    root = tmp_path / "catalog"
+    (root / "sources").mkdir(parents=True)
+    doc = next(chapters.sources(run))
+    for version in (VERSION, "2612.12345v1"):
+        batch.save(root / "sources" / (version + ".json"), {**doc, "version": version})
+    ranking = chapters.review(root, {"2612.12345": 100, "2612.20507": 8, "9999.99999": 500})
+    assert [r["consider_upgrade"] for r in ranking] == [True, False]
+    assert len(chapters.PREMIUM) == 10
+    assert chapters.profile_for("2612.20507v5") == "premium"
+    assert chapters.profile_for("2612.12345v1") == "luna"
+    chapters.prepare(root)
+    assert not list(root.rglob("submission.json"))
+    assert (root / "premium/write/requests.jsonl").read_bytes() == (run / "write/requests.jsonl").read_bytes()
+    luna = root / "luna"
+    writer = json.loads((luna / "write/requests.jsonl").read_text())
+    assert set(chapters.payload(writer)) == {"0", "1", "2"}
+    assert writer["body"]["model"] == "gpt-6-luna"
+    assert writer["body"]["messages"][0]["content"] == chapters.WRITE
+    assert complete(luna, "write", dict.fromkeys("012", DRAFT)) == 0
+    check = json.loads((luna / "verify/requests.jsonl").read_text())
+    assert check["body"]["model"] == "gpt-6-luna"
+    assert check["body"]["messages"][0]["content"] == chapters.VERIFY
+    assert complete(luna, "verify", dict.fromkeys("012", {"approved": True, "quote": TEXT})) == 0
+    saved = chapters.cached("2612.12345v1")
+    assert (saved["writer"], saved["reviewer"]) == ("gpt-6-luna", "gpt-6-luna")
+    assert not chapters.pending(next(chapters.sources(luna)))
+    with pytest.raises(ValueError, match="Cache conflict"):
+        chapters.pending(next(chapters.sources(luna)), "premium")
