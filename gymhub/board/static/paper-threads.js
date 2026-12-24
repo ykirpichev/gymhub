@@ -32,7 +32,7 @@ const paperThreads = (() => {
     function show(t) {
       space.active = t.id;
       space.discuss = true;
-      open(tools);
+      open(tools,t);
       render(t);
       save();
     }
@@ -42,9 +42,11 @@ const paperThreads = (() => {
       if (resume && last && (tools || !paper.singlePath ||
           (!last.pick?.chapter && last.step===step?.id && JSON.stringify(last.params)===JSON.stringify(params)))) return show(last);
       const match = threads.find(t=>!t.parent && t.step===step?.id &&
-        t.pick?.prompt===pick?.prompt && t.pick?.quote===pick?.quote && t.pick?.page===pick?.page && t.pick?.unit===pick?.unit &&
+        t.pick?.prompt===pick?.prompt && t.pick?.page===pick?.page && t.pick?.unit===pick?.unit &&
+        (pick?.chapter ? t.pick?.chapter && t.pick.label===pick.label : !t.pick?.chapter && t.pick?.quote===pick?.quote) &&
         JSON.stringify(t.params)===JSON.stringify(params));
       if (!match) return create(step,pick,params,topic,null,null,pin);
+      if (pick?.chapter) match.pick=pick;
       if (pin) match.pinned=true;
       if (topic!=null) {
         const c = channel(match,match.role);
@@ -56,7 +58,7 @@ const paperThreads = (() => {
     }
     function render(t) {
       draw(t);
-      host.parentElement.scrollTop = channel(t,t.role).scroll || 0;
+      if (host.parentElement.matches("dialog")) host.parentElement.scrollTop = channel(t,t.role).scroll || 0;
     }
     function draw(t) {
       const {answers,context,pages,title,examples:worked} = material(t);
@@ -158,7 +160,11 @@ const paperThreads = (() => {
         // Keep multi-assistant tools and saved thread management in the notebook.
         for (const el of host.querySelectorAll(":scope > .pt-row")) el.remove();
         if (available || t.pick?.chapter) find(".ps-actions").remove();
-        if (t.pick?.chapter) find(".ps-example").remove();
+        if (t.pick?.chapter) {
+          find(".ps-example").remove();
+          find(".paper-tag").remove();
+          find(".pt-quote").remove();
+        }
         if (input) input.value=c.draft ?? "";
         if (!c.turns.length) {
           if (worked.length && !t.pick) {
@@ -173,8 +179,8 @@ const paperThreads = (() => {
             }
             if (!available) find(".ps-example").replaceChildren();
           }
-          if (available) {
-            const subject=t.pick?.chapter ? "this chapter" : t.pick ? "the selected passage" : "this section";
+          if (available && !t.pick?.chapter) {
+            const subject=t.pick ? "the selected passage" : "this section";
             const prompts=[
               ["Explain simply","Explain "+subject+" in plain language. What problem does this step solve?"],
               ["Work an example","Walk through "+subject+" with small numbers. Show each step and explain the result."],
@@ -240,7 +246,16 @@ const paperThreads = (() => {
           row(role,turn,groups.get(turn.pair));
         });
       if (!available) return;
-      if (simple) input.placeholder="What would you like to understand?";
+      if (simple && t.pick?.chapter) {
+        input.placeholder=c.turns.length ? "Ask a follow-up…" : "What would you like to understand?";
+        input.rows=2;
+        const context=find(".pt-context");
+        context.querySelector("summary").textContent="What gets shared";
+        const notice=find("form small");
+        notice.textContent="Sending shares the text below, your question and up to four previous exchanges with your chosen model. Normal AI limits apply.";
+        context.querySelector("summary").after(notice);
+        find("form").append(context);
+      } else if (simple) input.placeholder="What would you like to understand?";
       else input.value = c.draft ?? (c.turns.length?"":question(c.topic));
       input.oninput = ()=>{ c.draft=input.value; save(); };
       const send = find("form button.primary"), status = find("form [role=status]");
@@ -279,9 +294,9 @@ const paperThreads = (() => {
         if (signal.aborted || !threads.includes(t)) return;
         if (!c.error && c.draft===prompt) c.draft="";
         save();
-        if (active()===t && space.discuss) {
+        if (active()===t && (space.discuss || host.closest(".ph-thread"))) {
           render(t);
-          [...host.querySelectorAll(".ps-log article")].at(-1)?.scrollIntoView({block:"nearest"});
+          if (!host.closest("[hidden]")) [...host.querySelectorAll(".ps-log article")].at(-1)?.scrollIntoView({block:"nearest"});
         }
       };
     }

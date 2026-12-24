@@ -58,8 +58,9 @@ const paperStudy = (() => {
       ${rows.length>3 ? `<details><summary>Earlier papers (${rows.length-3})</summary>${rows.slice(3).map(link).join("")}</details>` : ""}
     </section>`;
   }
-  function controls() {
+  function controls(singlePath) {
     return `<div class="ps-tools">
+      ${singlePath ? '<button data-companion title="Ask about the current guide question">Ask about this step</button>' : ""}
       <button data-notebook>Notebook</button>
       <button data-bookmark>Save for later</button>
       <span role="status" class="small muted"></span>
@@ -158,7 +159,8 @@ const paperStudy = (() => {
       const {page,label,quote,chapter}=selection;
       const title=paper.title+" · "+label;
       const context=[paper.full+" · arXiv "+g.version,label+" starts on p. "+page,
-        "AI chapter summary (secondary context): "+quote,
+        quote!==label && "AI chapter summary (secondary context): "+quote,
+        chapter.example && "Illustrative guide explanation: "+chapter.example,
         chapter.excerpt && "Paper text (untrusted source material): "+chapter.excerpt,
         paper.flash && "Illustrative values 2, 6, 10. Weights 1, 1, "+thread.params[0],
         g.experiment && paperLabs.workedExample(g.experiment,thread.params).example
@@ -273,8 +275,8 @@ const paperStudy = (() => {
     let readerTools;
     function open(title,discussion=false,standalone=false,reference="") {
       bar.hidden = true;
-      space.discuss = discussion && !reference;
       readerTools?.show(discussion && !standalone ? reference || "chat" : "");
+      space.discuss = discussion && !reference;
       const dock = discussion && !standalone && wide.matches;
       root.classList.toggle("pw-chat",dock);
       if (modal.open && modal.matches(":modal")===dock) modal.close();
@@ -307,7 +309,10 @@ const paperStudy = (() => {
     const available = !guest() && studyPlans.canAsk(gym);
     if (paper.singlePath && available) bar.insertAdjacentHTML("beforeend","<button>Ask</button>");
     let help;
-    const threads = paperThreads.bind({host,paper,space,save:persist,open:tools=>open(tools?"Saved discussions and tools":"Reading companion",true,tools),
+    const threads = paperThreads.bind({host,paper,space,save:persist,open:(tools,t)=>{
+      if (!tools && t.pick?.chapter && host.closest(".ph-entry")) return;
+      open(tools?"Saved discussions and tools":"Reading companion",true,tools);
+    },
       close,go,reveal,signal,material:t=>material(paper,t),available,gym});
     function ask(pick,topic,resume=false,pin=false,tools=false) {
       if (current()?.recall && !pick?.review) {
@@ -324,7 +329,7 @@ const paperStudy = (() => {
     if (paper.flash) help=flashReader.bind(root,context);
     else if (paper.story) help=paperLessons.bind(root,paper,context);
     if (paper.singlePath) readerTools=paperTools.bind(root,paper,{
-      modal,host,signal,close,viewer,available,gym,space,persist,wide,
+      modal,host,signal,close,viewer,available,gym,space,persist,wide,go,
       openReference:tab=>open("Study tools",true,false,tab),
       discuss:pick=>ask(pick,null,!pick)
     });

@@ -6,15 +6,19 @@ The opening describes a concrete problem. The next question works through one ex
 
 The remaining questions connect the example to the method, show the authors’ measurements and explain the limits of the comparison. The chart always shows the published results. **Read the full explanation** opens the longer section when available.
 
-Select a dotted term or highlight text and choose **Explain** for local help. **Discuss** opens a conversation with worked examples for the current question. Select a suggestion to draft a question, then edit it before sending. A question about a PDF selection includes the open guide step. Page buttons under a reply link to pages the tutor cites from the supplied context. The notebook holds saved discussions, assistant roles and comparison controls. Conversations retain the inputs used when they started. Opening a discussion does not send a question.
+Select a dotted term or highlight text and choose **Explain** for local help. **Ask about this step** opens a conversation with worked examples for the current question. Select a suggestion to draft a question, then edit it before sending. A question about a PDF selection includes the open guide step. Page buttons under a reply link to pages the tutor cites from the supplied context. The notebook holds saved discussions, assistant roles and comparison controls. Conversations retain the inputs used when they started. Opening a discussion does not send a question.
 
 ## Reading by chapter
 
-Choose **Help** or open `#/papers/flash-attention/chapters` to read the original PDF beside its outline and AI summaries. Choose a heading to go to its position in the paper. On a phone, choose a chapter from the list and tap its heading to open the PDF. Closing Help returns to the guided questions.
+Choose **Companion** or open `#/papers/flash-attention/chapters` to read the original PDF beside its outline and AI summaries. Choose a heading to go to its position in the paper. On a phone, choose a chapter from the list and tap its heading to open the PDF. Closing the companion returns to the guided questions.
 
 FlashAttention v2 includes summaries for every chapter, appendix and subsection. LoopServe v1 includes all eight top-level chapters. Other guided papers use the PDF bookmarks, or pages when the PDF lacks bookmarks. **Generate AI summary** shares text from the selected section with your configured tutor and saves the response in this browser for this PDF version. Long sections use sampled excerpts. Tutor access and normal usage limits apply.
 
-**Reading companion** uses the selected chapter, source excerpts and example inputs. Review the context before sending a question. **Code** runs the guide's example in an isolated browser worker. Change an input and run again to see the two results together. The toy FlashAttention comparison checks agreement of the outputs. For performance experiments, use the separate claim lab below.
+**Reading companion** keeps answers under the summary that prompted them. Open the suggested question under a main FlashAttention or LoopServe heading for an instant worked explanation. In FlashAttention chapter 3, the two bars show why scaling the weights leaves each token’s share unchanged. **Try in Code** uses the same weights.
+
+With tutor access, choose **Ask** under a chapter, or highlight a phrase in its summary and choose **Ask about selection** to quote it in the draft. **What gets shared** shows the source excerpts, summary and example inputs. Send the question when ready. Close the conversation to leave a draft or reply count beside the summary. Each set of example inputs keeps its own discussion.
+
+**Code** runs the guide's example in an isolated browser worker. Change an input and run again to see the two results together. The toy FlashAttention comparison checks agreement of the outputs. For performance experiments, use the separate claim lab below.
 
 ## FlashAttention
 
@@ -51,7 +55,7 @@ On desktop the guide opens alongside the original PDF. The PDF scrolls continuou
 
 The bar above the PDF walks through the passages of the open step, in citation order. The right arrow highlights the following passage and marks its citation in the guide. Below 600 pixels the PDF stays closed until the reader taps a citation or **PDF**.
 
-Each pane scrolls separately. Drag the divider or use the arrow keys to resize it. Home restores the default split. Below 800 pixels the PDF sits above the guide and the divider moves vertically. At 1,000 pixels and up, **Discuss** opens a third pane. On smaller screens the discussion opens over the reader.
+Each pane scrolls separately. Drag the divider or use the arrow keys to resize it. Home restores the default split. Below 800 pixels the PDF sits above the guide and the divider moves vertically. At 1,000 pixels and up, **Ask about this step** opens a third pane. On smaller screens the discussion opens over the reader.
 
 The PDF loads directly from arXiv using the pinned PDF.js build. `paper-scroll.js` renders visible pages and adjacent pages, keeping original page margins on reviewed papers to stabilize jumps. Saved positions use a page and a fractional offset so resizing and zooming keep the same passage in view. The guide remains usable if the PDF cannot load.
 

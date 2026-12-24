@@ -132,9 +132,10 @@ print(full, tiled, abs(full - tiled))`
     tabs.setAttribute("role","tablist");
     tabs.setAttribute("aria-label","Paper tools");
     heading.after(tabs);
-    const panels={help:document.createElement("section"),chat:host};
+    host.id="ph-chat";
+    const panels={help:document.createElement("section")};
     if (hasCode) panels.code=document.createElement("section");
-    const labels={help:"Help",chat:"Reading companion",code:"Code"};
+    const labels={help:"Reading companion",code:"Code"};
     const buttons={};
     for (const [id,panel] of Object.entries(panels)) {
       const button=buttons[id]=document.createElement("button");
@@ -144,8 +145,11 @@ print(full, tiled, abs(full - tiled))`
       button.setAttribute("aria-controls",panel.id);
       button.textContent=labels[id];
       tabs.append(button);
-      if (id!=="chat") modal.append(panel);
-      button.onclick=()=>id==="chat" ? chapters.ask() : openReference(id);
+      modal.append(panel);
+      button.onclick=()=>{
+        if (id==="help" && selected==="code" && !chapters.active()) return discuss();
+        if (id!==selected) openReference(id);
+      };
     }
     tabs.onkeydown=e=>{
       if (!["ArrowLeft","ArrowRight","Home","End"].includes(e.key)) return;
@@ -159,24 +163,28 @@ print(full, tiled, abs(full - tiled))`
     const chapters=paperChapters.bind(root,paper,panels.help,options);
     const code=hasCode && bindCode(panels.code,lab,controls,signal);
     let selected;
+    const all=document.createElement("button");
+    all.className="ph-all";
+    all.textContent="View chapter summaries";
+    all.onclick=()=>openReference("help");
+    host.before(all);
     function show(tab) {
       selected=tab;
       tabs.hidden=!tab;
       heading.hidden=!!tab;
       modal.dataset.reference=tab && tab!=="chat" ? tab : "";
-      for (const [id,panel] of Object.entries(panels)) {
-        panel.hidden=tab ? tab!==id : panel!==host;
-        buttons[id].setAttribute("aria-selected",String(id===tab));
-        buttons[id].tabIndex=id===tab?0:-1;
-        if (tab) {
-          panel.setAttribute("role","tabpanel");
-          panel.setAttribute("aria-labelledby",buttons[id].id);
-        } else {
-          panel.removeAttribute("role");
-          panel.removeAttribute("aria-labelledby");
-        }
-      }
+      all.hidden=tab!=="chat";
       chapters.show(tab);
+      if (!chapters.inline()) host.hidden=!!tab && tab!=="chat";
+      for (const [id,panel] of Object.entries(panels)) {
+        const active=id===tab || (tab==="chat" && id==="help");
+        panel.hidden=id!==tab;
+        buttons[id].setAttribute("aria-selected",String(active));
+        buttons[id].tabIndex=active?0:-1;
+        buttons[id].setAttribute("aria-controls",tab==="chat" && id==="help" ? host.id : panel.id);
+        panel.setAttribute("role","tabpanel");
+        panel.setAttribute("aria-labelledby",buttons[id].id);
+      }
       if (tab==="code") code.refresh();
       else if (code) code.leave();
     }
@@ -190,7 +198,7 @@ print(full, tiled, abs(full - tiled))`
     function update() {
       if (!modal.open) return;
       if (selected==="code") code.refresh();
-      if (selected==="chat") chapters.ask();
+      if (selected==="chat") discuss();
     }
     root.addEventListener("change",e=>{if (controls.includes(e.target)) update();},{signal});
     root.querySelector(".ps-lab [data-reset]")?.addEventListener("click",update,{signal});

@@ -149,3 +149,40 @@
 @media (max-width:999px) {
   .ph-intro select { display:block; width:100%; padding:8px; background:var(--bg); border:1px solid var(--line); border-radius:8px; color:var(--text); margin-bottom:15px; font-size:16px; }
 }
+
+/* One conversation can sit under any summary. Keep the other entries compact. */
+.ps-dialog .ph-all { margin:14px 14px 0; color:var(--good); }
+.ph-actions { display:flex; gap:5px 15px; align-items:baseline; flex-wrap:wrap; margin-top:8px; }
+#ph-help .ph-actions button,#ph-help .ph-tip button {
+  display:inline-flex; align-items:center; gap:6px; padding:5px 0; font-size:14px;
+  background:none; color:var(--good); font-weight:570; text-align:left; border:none; line-height:1.45;
+}
+#ph-help .ph-actions button:hover,#ph-help .ph-tip button:hover { text-decoration:underline; }
+#ph-help .ph-actions svg { width:15px; height:15px; flex:none; }
+.ph-actions [data-tip][aria-expanded=false] svg { transform:rotate(-90deg); }
+#ph-help [data-ask] { color:var(--muted); margin-left:auto; }
+#ph-help [data-ask][aria-expanded=true] { color:var(--good); }
+#ph-help .ph-tip { padding:12px 16px 8px; border-radius:10px; background:var(--wash); margin-top:6px; }
+#ph-help .ph-tip p { margin:0; font-size:15px; white-space:pre-line; }
+#ph-help .ph-thread #ph-chat { padding:0; margin:8px 0 0; }
+#ph-help .ph-thread form { grid-template-columns:1fr auto; gap:8px; margin:0; }
+#ph-help .ph-thread textarea { grid-column:1/-1; }
+#ph-help .ph-thread form button { grid-area:2/2; }
+#ph-help .ph-thread form details { grid-area:2/1; align-self:center; min-width:0; margin:0; }
+#ph-help .ph-thread form details[open],#ph-help .ph-thread form [role=status] { grid-column:1/-1; grid-row:auto; }
+#ph-help .ph-thread form [role=status]:empty { display:none; }
+#ph-help .ph-thread form pre { font-size:13px; max-height:180px; overflow:auto; }
+#ph-help .ph-thread .paper-tag { font-size:11px; margin:4px 0; }
+#ph-help .ph-thread article { padding:12px 0; overflow-wrap:anywhere; }
+#ph-help .ph-thread article div p { font-size:15px; margin:6px 0; }
+#ph-help .ph-thread .ps-log { min-width:0; }
+#ph-help .ph-thread form details summary { padding:6px 0; }
+.ph-actions [data-ask]:not(.ph-selected) .ph-quote,.ph-actions .ph-selected span:first-of-type { display:none; }
+#ph-help .ph-actions [data-ask].ph-selected { background:var(--wash); color:var(--good); padding-inline:7px; }
+.ph-ratio { display:grid; gap:4px; margin:2px 0 10px; }
+.ph-ratio div { display:flex; align-items:center; gap:3px; }
+.ph-ratio small { width:64px; color:var(--text); font-size:12px; }
+.ph-ratio div:last-child { flex-wrap:wrap; justify-content:space-between; }
+.ph-ratio div:last-child small { width:auto; }
+.ph-ratio span { min-width:0; text-align:center; font:600 12px/26px var(--mono); background:var(--panel); border-radius:4px; }
+.ph-ratio span:first-of-type { background:var(--good); color:var(--panel); }
