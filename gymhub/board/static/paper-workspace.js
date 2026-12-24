@@ -55,11 +55,11 @@ const paperWorkspace = (() => {
   }
 
   function nav(paper,progress) {
-    return `<nav class="pw-nav" aria-label="Explore paper"><button data-back aria-label="Back in guide" hidden>←</button><button data-forward aria-label="Forward in guide" hidden>→</button>
-      <select aria-label="Jump to section"><option value="">Jump to…</option>${paper.singlePath ? "" : `${html(paper) ? '<option value="@map">Overview</option>' : ""}
+    return `<nav class="pw-nav" aria-label="Explore paper"><button data-back aria-label="Back in guide" hidden>${studioIcon("arrow")}</button><button data-forward aria-label="Forward in guide" hidden>${studioIcon("arrow")}</button>
+      <div class="pw-jump">${studioIcon("list")}<select aria-label="Jump to section"><option value="">Jump to…</option>${paper.singlePath ? "" : `${html(paper) ? '<option value="@map">Overview</option>' : ""}
       <option value="@summary">Results &amp; limitations</option>`}
-      ${paper.steps.map(s=>`<option value="${esc(s.id)}">${esc(s.title)}</option>`).join("")}</select>
-      <button data-open-paper title="Toggle original paper">PDF</button><button data-companion title="Reading companion">Discuss</button>${progress}</nav>`;
+      ${paper.steps.map(s=>`<option value="${esc(s.id)}">${esc(s.title)}</option>`).join("")}</select>${studioIcon("chevron")}</div>
+      <button data-open-paper title="Toggle original paper">${studioIcon("file")}PDF</button><button data-companion title="Reading companion">${studioIcon("chat")}Discuss</button>${progress}</nav>`;
   }
 
   function bind(root,paper,viewer,space,save,signal,ask,restore) {
@@ -87,7 +87,7 @@ const paperWorkspace = (() => {
       reading.scroll = guide.scrollTop;
       reading.summary = find(".pr-summary")?.open;
       const i = paper.steps.findIndex(s=>s.id===reading.step);
-      nav.querySelector("option").textContent = i<0 ? "Jump to…" : `${i+1} of ${paper.steps.length} · ${paper.steps[i].title}`;
+      nav.querySelector("option").textContent = i<0 ? "Jump to…" : paper.singlePath ? `Question ${i+1} of ${paper.steps.length}` : `${i+1} of ${paper.steps.length} · ${paper.steps[i].title}`;
     }
     function snapshot() {
       return {step:reading.step,scroll:reading.scroll,summary:reading.summary,node:space.node};
