@@ -263,6 +263,7 @@ const paperReader = (() => {
       section.addEventListener("toggle", () => {
         if (!section.open || !root.isConnected) return;
         setTour(section);
+        if (root.classList.contains("ph-reading")) return;
         if (step.recall) {
           pdf.suspend();
           root.querySelector(".pr-summary").open = false;

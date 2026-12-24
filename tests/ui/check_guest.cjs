@@ -44,6 +44,7 @@ async function check(browser, width) {
   const read = paper.getByRole("link", {name: "Start reading"});
   assert.equal(await read.getAttribute("href"), "/guest#/papers/flash-attention/quick");
   await read.click();
+  await page.getByRole("button",{name:"Open five-question guide"}).click();
   await page.locator(".paper-path h1").filter({hasText:"FlashAttention"}).waitFor();
   await shot("paper");
   // Guests code the paper's idea in the browser. Only the hidden tests need an account.

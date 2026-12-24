@@ -67,7 +67,7 @@ async function check(browser, width) {
     if (fixtures) assert(await canvas.evaluate(c =>
       c.getContext("2d").getImageData(0,0,c.width,c.height).data.some(v=>v<100)));
   };
-  await page.goto(origin + "/#/papers/loopserve/skim");
+  await page.goto(origin + "/#/papers/loopserve/guide");
   await page.waitForSelector("#step-problem[open]");
   assert.equal(await page.locator(".pr-modes,.pw-map,.pl-review,[data-pick]").count(),0);
   if (width<600) assert.deepEqual(requests,[]);
@@ -185,7 +185,7 @@ async function check(browser, width) {
     await page.click("#step-recall summary");
     await source(10);
   } else await page.click("[data-close]");
-  await page.goto(origin + "/#/papers/flash-attention/skim");
+  await page.goto(origin + "/#/papers/flash-attention/guide");
   await page.locator(".pr-chart").filter({hasText:"40.3 GB"}).waitFor();
   if (width<600) await page.click("[data-open-paper]");
   await source(6);
@@ -265,7 +265,7 @@ async function check(browser, width) {
   assert(requests.includes("/pdf/2612.20507v1"));
   await page.click("[data-close]");
   fail = true;
-  await page.goto(origin+"/#/papers/flash-attention/master/problem");
+  await page.goto(origin+"/#/papers/flash-attention/guide/problem");
   await page.waitForSelector("#step-problem[open]");
   await page.click("[data-open-paper]");
   await page.locator(".pr-pages button").waitFor();
@@ -274,7 +274,7 @@ async function check(browser, width) {
   await page.click(".pr-pages button");
   await source(6);
   await page.click("[data-close]");
-  await page.goto(origin + "/#/papers/flash-attention/quick");
+  await page.goto(origin + "/#/papers/flash-attention/guide");
   await page.locator(".paper-head > small").filter({hasText:"15 min"}).waitFor();
   assert.equal(await page.locator(".pr-modes").count(),0);
   assert.deepEqual(errors,[]);

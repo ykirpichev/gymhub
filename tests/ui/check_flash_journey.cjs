@@ -33,6 +33,7 @@ async function check(browser, base, width) {
   }
 
   await page.goto(reader + "/quick");
+  await page.getByRole("button",{name:"Open five-question guide"}).click();
   await page.locator("#step-equation > summary").click();
   await page.click("#step-equation .fa-check summary");
   await page.locator("#step-equation .paper-number").fill("123.45");
@@ -59,6 +60,7 @@ async function check(browser, base, width) {
   assert.equal(await page.locator("#step-equation .paper-number").inputValue(), "123.45");
 
   await page.goto(reader+"/master/problem");
+  await page.getByRole("button",{name:"Open five-question guide"}).click();
   await page.locator("#step-problem[open]").waitFor();
   await feedback(page);
   assert.equal(await step.inputValue(), "0");
@@ -105,6 +107,7 @@ async function check(browser, base, width) {
 
   for (const [gym, slug, lang] of [["flash-attention","shard_merge","python"], ["flash-kernels","shard_merge_triton","triton"]]) {
     await page.goto(reader + "/quick");
+    await page.getByRole("button",{name:"Open five-question guide"}).click();
     await page.selectOption(".pw-nav select","recall");
     if (await page.isVisible("[data-finish]")) await page.click("[data-finish]");
     await page.click("#step-recall .fa-extra > summary");

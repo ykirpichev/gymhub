@@ -61,7 +61,7 @@ async function check(browser,width) {
   const guide = p.locator(".pr-guide");
   const fits = async ()=>assert(await guide.evaluate(el=>el.scrollWidth<=el.clientWidth+1),"guide overflow "+width);
   const open = async id=>{
-    await p.goto(origin+"/#/papers/"+id+"/understand");
+    await p.goto(origin+"/#/papers/"+id+"/guide");
     await p.waitForSelector(".fa-reader");
     await p.waitForSelector("#step-problem[open] .paper-aid");
     assert.equal(await p.locator(".pr-modes, .pl-review, [data-lost]").count(),0);

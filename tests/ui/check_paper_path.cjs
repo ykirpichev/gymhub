@@ -29,8 +29,26 @@ async function check(browser, width) {
     return route.fulfill({json: fixtures[key] || {}});
   });
   const fits = async () => assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "overflows at " + width);
+  async function openGuide() {
+    await page.waitForSelector("#ph-help [aria-current]");
+    assert.equal(await page.locator("#ph-help [data-chapter]").count(),31);
+    await fits();
+    await page.getByRole("button",{name:"Open five-question guide"}).click();
+    await page.waitForSelector(".pr-guide");
+  }
   await page.goto(origin + "/#/papers");
   await page.locator(".paper-card").click();
+  await page.waitForSelector("#ph-help [aria-current]");
+  if (width>=1000) await page.click('.ph-outline [data-chapter="4"]');
+  else await page.selectOption("#ph-help select","4");
+  await page.goto(origin+"/#/papers/flash-attention/understand/problem");
+  await page.waitForSelector('#ph-help [data-chapter="4"][aria-current]');
+  await page.reload();
+  await page.waitForSelector('#ph-help [data-chapter="4"][aria-current]');
+  await page.goto(origin+"/#/papers");
+  await page.locator(".ps-history a").first().click();
+  await page.waitForSelector('#ph-help [data-chapter="4"][aria-current]');
+  await openGuide();
   await page.locator(".paper-path h1").filter({hasText: "FlashAttention"}).waitFor();
   assert.equal(await page.locator(".paper-step").count(), 5);
   assert.equal(await page.locator(".paper-step[open]").count(), 1);
@@ -130,6 +148,7 @@ async function check(browser, width) {
   await page.evaluate(() => localStorage.setItem("gymhub:papers:v1:flash-attention",
     JSON.stringify({done:["problem"], recall:"revealed"})));
   await page.locator(".paper-feature a.button").click();
+  await openGuide();
   await page.locator("#step-problem").waitFor();
   assert.equal(await page.locator(".paper-step.done").count(), 0);
   assert(await page.locator("#step-problem .paper-feedback").isHidden());
@@ -146,6 +165,7 @@ async function check(browser, width) {
   await page.reload();
   await page.locator(".paper-head").filter({hasText:"5 of 5 read"}).waitFor();
   await page.goto(origin + "/guest#/papers/flash-attention/quick");
+  await openGuide();
   await page.locator("#step-problem[open]").waitFor();
   assert.equal(await page.locator(".paper-step.done").count(), 0);
   await page.click("#step-problem .paper-next");
@@ -155,6 +175,7 @@ async function check(browser, width) {
   await page.locator("#step-problem.done").waitFor();
   uid = "maya";
   await page.goto(origin + "/#/papers/flash-attention");
+  await openGuide();
   assert.match(await page.locator(".paper-head > [role=status]").innerText(), /5 of 5 read/);
   assert.match(await page.locator("[data-recall]").textContent(), /First prediction missed/);
   assert.deepEqual(errors, []);

@@ -48,9 +48,11 @@ const paperStudy = (() => {
     }
     if (!rows.length) return "";
     rows.sort((a,b) => b.time-a.time);
-    const link = d => `<a href="${href(d.id,d.mode,d.step)}">
+    // Older records can predate the shared five-question path.
+    const hasReader = d => d.workspace?.reading?.singlePath || paperSummaries[d.workspace?.version];
+    const link = d => `<a href="${href(d.id,d.mode,hasReader(d) ? null : d.step)}">
       <span><b>${esc(d.title || (d.id==="flash-attention" ? "FlashAttention" : d.id==="loopserve" ? "LoopServe" : d.id))}</b>${d.saved ? " · Saved for later" : ""}
-        <small>${esc(d.label)} · ${d.notes.length} notebook item${d.notes.length===1 ? "" : "s"}</small></span>
+        <small>${esc(d.workspace?.chapter?.title || d.label)} · ${d.notes.length} notebook item${d.notes.length===1 ? "" : "s"}</small></span>
       <time>${new Date(d.time).toLocaleDateString(undefined,{month:"short",day:"numeric"})}</time>
     </a>`;
     return `<section class="panel ps-history"><h2>Continue reading</h2>
@@ -217,6 +219,10 @@ const paperStudy = (() => {
     const owner = key(id);
     if (doc.workspace?.version!==paper.guide.version) doc.workspace = {version:paper.guide.version};
     const space = doc.workspace;
+    // Earlier Continue reading links include the opening question. Keep notebook
+    // anchors and links into later exercises on their specific guide steps.
+    const readingLink = !parts[4] && (!parts[2] || modes.includes(parts[2])) &&
+      (!parts[3] || parts[3]==="problem" || parts[3]==="overview");
     const find = selector => root.querySelector(selector);
     const tools = find(".ps-tools");
     const status = tools.querySelector("[role=status]");
@@ -267,7 +273,7 @@ const paperStudy = (() => {
         if (!root.isConnected || !section.open) return;
         visit(paper.steps.find(s => s.id === section.dataset.id));
         bar.hidden = true;
-        if (current()?.recall) modal.close();
+        if (current()?.recall && !root.classList.contains("ph-reading")) modal.close();
       },{signal});
     }
     bookmark.onclick = () => { doc.saved = !doc.saved; persist(); };
@@ -293,7 +299,12 @@ const paperStudy = (() => {
       space.discuss = false;
       persist();
     }
-    modal.querySelector("[data-close-study]").onclick = close;
+    modal.querySelector("[data-close-study]").onclick = () => {
+      if (root.classList.contains("ph-reading") && (readingLink || parts[2]==="chapters")) {
+        history.replaceState(history.state,"",href(id,"guide"));
+      }
+      close();
+    };
     modal.onclose = () => {
       if (modal.open || signal.aborted) return;
       root.classList.remove("pw-chat");
@@ -302,7 +313,11 @@ const paperStudy = (() => {
       host.replaceChildren();
       persist();
     };
-    wide.addEventListener("change",()=>{ if (modal.open) close(); },{signal});
+    wide.addEventListener("change",()=>{
+      if (!modal.open) return;
+      if (root.classList.contains("ph-reading")) readerTools.open();
+      else close();
+    },{signal});
     const go = n => { if (!wide.matches) close(); viewer.show(n); };
     const lab = find(".ps-lab"), experiment = paper.guide.experiment;
     const gym = state.me?.plan_agent ? undefined : paper.course;
@@ -315,7 +330,7 @@ const paperStudy = (() => {
     },
       close,go,reveal,signal,material:t=>material(paper,t),available,gym});
     function ask(pick,topic,resume=false,pin=false,tools=false) {
-      if (current()?.recall && !pick?.review) {
+      if (current()?.recall && !pick?.review && !pick?.chapter) {
         status.textContent = "Finish recall or open a reading step to ask for help.";
         status.scrollIntoView({block:"nearest"});
         return;
@@ -333,7 +348,8 @@ const paperStudy = (() => {
       openReference:tab=>open("Study tools",true,false,tab),
       discuss:pick=>ask(pick,null,!pick)
     });
-    if (readerTools && parts[2]==="chapters") readerTools.open();
+    const summaries = paperSummaries[space.version] || space.summaries || available;
+    if (readerTools && (parts[2]==="chapters" || (readingLink && summaries))) readerTools.open();
     root.addEventListener("paperjump",e=>workspace.jump(e.detail),{signal});
     if (!paper.singlePath && space.discuss && wide.matches && threads.active() && !current()?.recall && !parts[4]) ask(null,null,true);
     else space.discuss=false;

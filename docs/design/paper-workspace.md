@@ -1,6 +1,8 @@
 # Exploring a paper
 
-All 70 bundled papers use one sequence of five questions. Old Skim, Quick, Understand and Master links lead into the same reading path. Each **Next** button records progress. The two checks are optional. **Finish reading** reveals practice or related papers.
+Paper links and **Continue reading** open the **Reading companion** when summaries are included, saved or available through your tutor. The last selected chapter is remembered per account and PDF version in this browser. Older links such as `#/papers/flash-attention/understand/problem` also open the companion. Links to notebook entries and later exercises still open their targets.
+
+Choose **Guide** to work through five questions on any of the 70 bundled papers. This is also the starting view when summaries are unavailable. Each **Next** button records progress. The two checks are optional. **Finish reading** reveals practice or related papers.
 
 The opening describes a concrete problem. The next question works through one example with adjustable inputs. Try `#/papers/superart/understand/method` to rotate a hinge or `#/papers/streamjit/understand/method` to explore duplicate alerts. Follow the calculations one at a time and try the optional question with a changed input. The guide remembers your settings. **Reset** restores the starting example.
 
@@ -10,7 +12,7 @@ Select a dotted term or highlight text and choose **Explain** for local help. **
 
 ## Reading by chapter
 
-Choose **Companion** or open `#/papers/flash-attention/chapters` to read the original PDF beside its outline and AI summaries. Choose a heading to go to its position in the paper. On a phone, choose a chapter from the list and tap its heading to open the PDF. Closing the companion returns to the guided questions.
+Choose **Companion** or open `#/papers/flash-attention/chapters` to read the original PDF beside its outline and AI summaries. Choose a heading to go to its position in the paper. On a phone, choose a chapter from the list and tap its heading to open the PDF. Choose **Guide** to return to the guided questions.
 
 FlashAttention v2 includes summaries for every chapter, appendix and subsection. LoopServe v1 includes all eight top-level chapters. Other guided papers use the PDF bookmarks, or pages when the PDF lacks bookmarks. **Generate AI summary** shares text from the selected section with your configured tutor and saves the response in this browser for this PDF version. Long sections use sampled excerpts. Tutor access and normal usage limits apply.
 
