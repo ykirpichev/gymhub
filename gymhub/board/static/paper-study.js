@@ -120,7 +120,7 @@ const paperStudy = (() => {
     }
   }
 
-  function explain(paper, worked, row, step) {
+  function explain(paper, worked, row, examples) {
     const g = paper.guide, lab = g.experiment;
     if (lab) {
       const problem = paper.steps.find(s=>s.id==="problem");
@@ -135,7 +135,7 @@ const paperStudy = (() => {
       ];
     }
     return row ? [
-      [step?.read[0][1] || 6,flashReader.cues[step?.id || "problem"]],
+      examples[0].slice(1),
       [5,"The first block has average 4 and weight 2. The last value is 10 with weight "+row.k+". "+row.calculation],
       [5,"1. Choose the larger block maximum, m_new.\n2. Rewrite exp(s − m_new) as exp(s − m) × exp(m − m_new).\n3. Multiply each block’s mass and weighted sum by exp(m − m_new).\n4. Divide the combined weighted sum by the combined mass.\n\nFor this row, "+row.calculation],
       [4,"A query scores each key. Softmax turns the scores into weights that sum to one. The output is a weighted sum of values. HBM is large GPU memory. SRAM is smaller, faster memory where the kernel works on each tile."],
@@ -163,24 +163,34 @@ const paperStudy = (() => {
     if (selection?.source) pages.add(selection.source);
     if (selection?.diagramPage) pages.add(selection.diagramPage);
     if (!step) pages.add(g.page);
-    const includeExample = worked && (!selection || selection.topic===1 || selection.unit==="lab-intro");
+    const includeExample = worked && (!selection || step?.id==="method" || selection.topic===1 || selection.unit==="lab-intro");
     if (includeExample) pages.add(g.experiment.page);
+    const examples = row ? flashReader.helpFor(step?.id || "problem",row) : [];
+    for (const [,page] of examples) pages.add(page);
     const context = [paper.full + " · arXiv " + g.version,
       selection?.quote && (selection.raw ? "Selected text" : "Guide excerpt") + (selection.raw && selection.page ? " on p. " + selection.page : "") + ": " + selection.quote,
-      selection?.source && "Guide definition for this selection, p. "+selection.source+": "+selection.local,
+      selection?.source && "Guide explanation related to p. "+selection.source+": "+selection.local,
       thread.seed && "Prior AI reply for discussion only, not source evidence: "+thread.seed,
       row && ["equation","backward"].includes(step?.id) && "Illustrative row with values 2, 6 and 10 and weights 1, 1 and "+row.k+". Output "+row.calculation+". First probability "+row.probability,
       includeExample && "GymHub illustration only, related to p. "+g.experiment.page+": "+g.experiment.concept+"\n"+worked.example,
       step ? "GymHub guide, "+step.title+": "+step.aid : "GymHub overview: "+g.idea,
-      ...sources, !step && "Reported result, p. "+g.page+": "+g.result,
+      ...sources, (!step || step?.read?.some(([,n])=>n===g.page) || selection?.page===g.page) && "Reported result, p. "+g.page+": "+g.result,
+      ...examples.map(([label,n,text])=>"GymHub example related to p. "+n+" · "+label+" "+text),
       !step && "GymHub interpretation: "+g.limit].filter(Boolean).join("\n\n").slice(0,16000);
-    const answers = explain(paper,worked,row,step);
+    const answers = explain(paper,worked,row,examples);
     if (paper.story && step) answers[0]=[step.read[0]?.[1] || g.page,step.aid];
     else if (!row && step && g.short[step.id]) answers[0] = [step.read?.[0]?.[1] || g.page, g.short[step.id][1]];
     if (selection?.diagramPage===g.page) answers[0]=[g.page,g.result+" "+g.limit];
     if (selection?.local && answers[selection.topic]) answers[selection.topic]=[selection.page || selection.source || answers[selection.topic][0],selection.local];
     const title = paper.title+" · "+(selection?.label || step?.title || "Overview");
-    return {answers,pages,context,title};
+    if (paper.story && worked && step) {
+      const illustration=["What happens with my inputs?",g.experiment.page,worked.example+"\n"+g.experiment.steps.split("|").at(-1)];
+      const evidence=["What did the authors measure?",g.page,g.result+" "+g.limit];
+      const idea=["What problem does this solve?",paper.steps[0].read[0]?.[1],paper.story.snag+" "+paper.story.insight];
+      examples.push(...(step.id==="method" ? [illustration,idea,evidence] :
+        step.id==="results" ? [evidence,illustration,idea] : [idea,illustration,evidence]));
+    }
+    return {answers,pages,context,title,examples};
   }
 
   let detach;
@@ -291,7 +301,7 @@ const paperStudy = (() => {
         status.scrollIntoView({block:"nearest"});
         return;
       }
-      const step = pick ? paper.steps.find(s=>s.id===pick.area) : current();
+      const step = pick && !pick.page ? paper.steps.find(s=>s.id===pick.area) : current();
       const params = paper.flash ? [help.weight()] : experiment && [...lab.querySelectorAll("select")].map(el=>Number(el.value));
       threads.start(step,pick,params,topic,resume,pin,tools);
     }

@@ -20,7 +20,7 @@ async function check(browser, width) {
       if (key === "/" || key.startsWith("/static/"))
         return route.fulfill({path:path.join(dir,key === "/" ? "index.html" : path.basename(key))});
       return route.fulfill({json:({
-        "/api/me":{user:{uid:"ana",name:"Ana"}, auth:"local", can_run:true},
+        "/api/me":{user:{uid:"ana",name:"Ana"}, auth:"local", can_run:true, plan_agent:true},
         "/api/home":{gyms:[], runners:[]}, "/api/runners":{runners:[]},
         "/api/guest/papers/loopserve":loop
       })[key] || {}});
@@ -240,7 +240,11 @@ async function check(browser, width) {
     return r.left>=0 && r.right<=innerWidth && r.top>=0 && r.bottom<=innerHeight &&
       el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
   }));
-  await explanation.locator(".fa-close").click();
+  await explanation.locator("[data-followup]").click();
+  const context=await page.locator(".pt-context pre").textContent();
+  assert.match(context,/Selected text on p. 6/);
+  assert.match(context,/GymHub guide, Why is attention expensive/);
+  await page.click("[data-close-study]");
   await passage.evaluate(node=>window.getSelection().selectAllChildren(node));
   await page.click(".ps-select button:first-child");
   await page.click("[data-close]");
