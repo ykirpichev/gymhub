@@ -17,7 +17,8 @@
       "top": 0.793933886849826,
       "left": 306.142,
       "title": "Related Work",
-      "children": []
+      "children": [],
+      "summary": "SENS combines on-policy distillation and verifiable reinforcement learning in a repeated loop: token-level student–teacher distribution divergence guides reasoning-data synthesis and OPD selection, then a disjoint pool is selected for RL using divergence and outcome advantage. Deterministic verification grounds rewards, while each RL-updated model becomes the next teacher, coupling evolving policies to data selection without relying on self-generated labels."
     },
     {
       "page": 2,
@@ -90,7 +91,8 @@
           "children": [],
           "summary": "The authors report transfer beyond the finite-integer synthesis grammar: on 40 AIME geometry and continuous-math problems, T10 improved avg@16 by 31.09 percentage points over T1, contributing 45.33% of the 439 net additional correct answers on AIME24–26. Hard MATH500 subsets also improved, including Level 4–5 geometry (+18.48 points) and precalculus (+25.00 points); the study reports zero exact normalized text overlap between synthetic candidates and test problems. In a separate probe without code training data, math-only rounds shifted CodeContests prefix distributions and accompanied zero-shot gains, but these measurements do not establish the transfer mechanism."
         }
-      ]
+      ],
+      "summary": "Across nine rounds, each OPD stage used 256 synthetic problems and 32 steps to fit its same-architecture teacher closely, while subsequent reinforcement learning accumulated distributional change rather than merely repeating the previous shift. On AIME, the cumulative shift reached about 3.77 times the cold-start shift, alongside gains from both stabilizing previously solved problems and solving new ones; targeted outcome re-selection helped focus learning on residual weaknesses."
     },
     {
       "page": 8,

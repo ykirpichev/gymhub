@@ -145,7 +145,8 @@
           "page": 13,
           "left": 55.44,
           "top": 0.48662626262626263,
-          "children": []
+          "children": [],
+          "summary": "Delta-Softmax exactly recovers Forgetting Attention in a boundary limit, where scalar gates cannot change the decay gap between two entries after both are written. Unlike scalar gating, repeated overwrites of positive minimum strength can drive one entry’s log weight arbitrarily low without decaying the other, provided all queries stay at or below the other key’s erasure threshold."
         },
         {
           "title": "A.3. Proof of Theorem 3.3: Streaming Equivalence and Eviction Perturbation Bound",

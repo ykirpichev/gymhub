@@ -187,7 +187,8 @@
           "top": 0.41093434343434343,
           "left": 70.87,
           "title": "Lifecycle of a task: cubic-lattice fermion encoding",
-          "children": []
+          "children": [],
+          "summary": "The task’s first scoring rule counted edge- and vertex-operator weights but not the physical Hamiltonian terms, allowing apparent improvements below two qubits per mode that used heavier hopping and density-density terms than the published encoding. After the rule was corrected to include those terms, no run among 24 reached below two qubits per mode at weight four, and the result represented 20% fewer qubits per mode than the published reference."
         }
       ],
       "summary": "The appendix documents benchmark validation through expert review, adversarial verifier testing, replay of archived submissions, and trajectory audits. It reports corrections to verifier defects and scoring criteria, including a spherical-dynamo threshold revision that moved 16 runs from L3 to L2, and a fermion-encoding task revision that invalidated earlier apparent gains based on an overly permissive weight definition."

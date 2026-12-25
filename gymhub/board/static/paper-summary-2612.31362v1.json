@@ -474,7 +474,8 @@
               "top": 0.5287676767676768,
               "left": 57.6,
               "title": "Overview",
-              "children": []
+              "children": [],
+              "summary": "The overview organizes cross-modal spatial representation learning along four axes: alignment strategy (contrastive, generative, or programmatic), spatial modality (2D through 4D), language interface (free-form or structured), and training regime (paired or weakly paired). These choices involve trade-offs in spatial fidelity, flexibility, supervision cost, data coverage, and computational demands, and the chapter uses modality pair and alignment objective to organize its discussion."
             },
             {
               "page": 72,
@@ -1340,7 +1341,8 @@
           ],
           "summary": "Spatial reconstruction and generation maps intent or partial observations into spatial artifacts, complementing perception, which structures observations, and reasoning, which draws inferences over them. The chapter’s organizing axis runs from images and 3D objects and scenes through video, motion, space-time content, world models, and programmatic generation. Its stated recurring backbone is an encoder that maps conditions into a latent representation; the excerpt does not provide the rest of that framework."
         }
-      ]
+      ],
+      "summary": "Spatial intelligence is presented as a progression from converting visual measurements into calibrated geometry to reasoning with explicit states, constraints, and operators, and then reconstructing or editing spatial content. Examples include camera calibration and ground-plane mapping, coordinate-based representations for action, and language models that plan geometry-aware 3D editing operations; explicit structure supports verification and control."
     },
     {
       "page": 324,
@@ -2154,7 +2156,8 @@
                   "top": 0.753145202020202,
                   "left": 57.6,
                   "title": "Established Tools and Systems",
-                  "children": []
+                  "children": [],
+                  "summary": "The section maps a toolchain from research software for medical-image segmentation, registration, planning, and deep learning to clinical navigation systems, surgical robots, and imaging-AI platforms. It shows how distinct tools support steps from image-based modeling and instrument guidance to triage and biomarker analysis, clarifying the range of systems involved in translating spatial findings into care."
                 },
                 {
                   "page": 416,
@@ -2254,7 +2257,8 @@
               "top": 0.14260858585858588,
               "left": 86.4,
               "title": "Pivotal Task-2: Co-habiting and Collaborating",
-              "children": []
+              "children": [],
+              "summary": "A collaborative assistant aligns its spatial view with the person’s, tracks likely human goals under uncertainty, and responds by yielding, slowing, or keeping more distance when intent is unclear."
             },
             {
               "page": 431,
@@ -2340,7 +2344,8 @@
           ],
           "summary": "The excerpt introduces spatial intelligence as a horizontal capability used across domains that must reconstruct, localize, or reason about physical geometry, then identifies five application areas: construction, sports, cultural heritage, underwater systems, and retail or smart spaces. Their distinctive problems include registering a site against its design, tracking similar agents through occlusion, reconstructing fragile objects, localizing without clear light or submerged GPS, and associating people with products across cameras. The examples show how shared spatial methods support domain-specific systems, but the excerpt does not establish uniform maturity or performance across these fields."
         }
-      ]
+      ],
+      "summary": "In the autonomous-driving example, sensor streams inform perception and mapping, which guide planning and control, while vehicle–environment interaction supplies new observations for the loop."
     },
     {
       "page": 442,

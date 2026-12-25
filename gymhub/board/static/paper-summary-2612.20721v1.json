@@ -148,7 +148,8 @@
       "top": 0.7565164141414142,
       "left": 317.25,
       "title": "Conclusion",
-      "children": []
+      "children": [],
+      "summary": "BiSeek jointly contextualizes video and query information while preserving native temporal and spatial positions, then uses structure-preserving readouts to predict intervals, box tubes, and mask sets from one encoding. The conclusion reports strong 4B results on Charades-TimeLens and leading listed comparisons on ReVOS and GroundMoRe, with controlled comparisons attributing benefits to bidirectional encoding and task-specific readouts."
     }
   ]
 }

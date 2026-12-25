@@ -95,7 +95,8 @@
           "top": 0.7498585858585859,
           "left": 54,
           "title": "On-Demand 2D KV Translation",
-          "children": []
+          "children": [],
+          "summary": "LoopServe maps token positions and loop steps to individual entries within 16-token physical KV blocks, reducing host block tracking by a factor of 16 compared with single-token paging. Under per-loop or ragged KV policies, later steps share the exit step’s data without copying, and rejected speculative writes can be rolled back in constant time."
         },
         {
           "page": 10,
@@ -143,7 +144,8 @@
           "top": 0.4355075757575758,
           "left": 317.88,
           "title": "Performance Breakdown",
-          "children": []
+          "children": [],
+          "summary": "On GSM8K, LoopServe increased the share of wall-clock time spent running GPU kernels from 24–64% with naive vLLM exact-step batching to 77–90%. Disabling individual execution, memory, or control optimizations reduced throughput by up to 44% relative to full LoopServe, with the largest losses depending on the model’s bottleneck."
         },
         {
           "page": 13,

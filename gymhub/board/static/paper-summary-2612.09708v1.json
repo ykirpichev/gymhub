@@ -72,7 +72,8 @@
           "top": 0.6787045454545454,
           "left": 70.866,
           "title": "Data Mix",
-          "children": []
+          "children": [],
+          "summary": "Motivated by prior work reporting that general training data improves agentic-task performance, the mix combines public and previously collected math, search, coding, and chat queries, with a new rollout generated for each using Qwen3.8-27B. The resulting mixture contains 23,996 sequence windows, 481.98 million supervised tokens, and 1.08 billion total tokens, documenting the scale of the training data."
         }
       ],
       "summary": "The data pipeline develops tasks separately for each benchmark, using model failures to identify capability gaps and construct validated, decontaminated task variants with executable environments. It collects accepted trajectories through direct teacher distillation, skill-assisted teacher distillation, or skill-assisted self-distillation; explicit skill instructions are removed before SFT. Benchmark datasets are then combined for joint SFT from the original Qwen3.8-27B checkpoint, with smaller datasets upsampled. The excerpt also reports 3.23× speedup for joint SFT and 3.16× for inference, without specifying the comparison baseline here."

@@ -61,7 +61,8 @@
               "top": 0.27375252525252525,
               "left": 317.25,
               "title": "Policy and reward",
-              "children": []
+              "children": [],
+              "summary": "The policy treats the first three sampling steps as stochastic, while the final step that returns the output is deterministic and is not a policy step. To score a generated two-view chunk, VGGT-Ω estimates both cameras in a shared coordinate frame and scale; the reward penalizes rotation error and translation-direction error, weighting the latter by 0.5 because reconstructed scale is arbitrary."
             },
             {
               "page": 5,
@@ -202,7 +203,8 @@
           "top": 0.8012790404040405,
           "left": 317.25,
           "title": "Pose errors of the DMD student and its teacher",
-          "children": []
+          "children": [],
+          "summary": "Although the DMD student is not more accurate than its teacher in rotation about the requested axis, its observed rotation axis is closer to the request: median tilt is 4.7° versus 9.9° under azimuth and 2.8° versus 8.2° under elevation. The student also places its camera centre closer to the orbit implied by its rotation, while GRPO improves requested-axis rotation; the final frame-quality stage partly reverses that improvement but retains lower tilt than the teacher."
         },
         {
           "page": 19,

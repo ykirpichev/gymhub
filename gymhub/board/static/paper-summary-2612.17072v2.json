@@ -31,7 +31,8 @@
           "top": 0.4512575757575758,
           "left": 65.197,
           "title": "3.1 Problem Formulation",
-          "children": []
+          "children": [],
+          "summary": "The formulation has a coding agent adapt a task skill distilled on a source platform into a program for a target platform, using the target environment, task description, and execution feedback. A skill is useful if, versus developing from scratch on the target, it reduces adaptation time, token use and cost, and user interactions while maintaining or improving success rate, without collecting data or training models."
         },
         {
           "page": 5,
@@ -46,7 +47,8 @@
           "top": 0.8742436868686868,
           "left": 65.197,
           "title": "3.3 Skill Distillation from Agentic Development",
-          "children": []
+          "children": [],
+          "summary": "The method distills an agent’s development session—successful and failed attempts, logs, revisions, and notes—into a task skill describing the strategy, observed failure modes and likely causes, and applicability conditions. It rewrites reference code around abstract environment capabilities rather than source-platform details, aiming to support transfer; the procedure is deliberately simple and is not presented as optimal."
         },
         {
           "page": 7,
@@ -64,7 +66,8 @@
           "children": [],
           "summary": "The OpenSauce platform hosts task skills, environment MCPs, and reproduction records from independent deployments. Developers can publish a skill with source-platform metadata, adapt it using their own platform description and coding agent, then record the target platform, adaptation cost, outcome, and newly observed failures. Linked records accumulate evidence about where and under what conditions a skill has worked, helping future users assess applicability and informing revisions. The platform and experimental skill packages are released under Apache License 2.0; community contributions retain author-selected licenses and attribution."
         }
-      ]
+      ],
+      "summary": "OpenSauce separates platform-independent task skills, which describe strategies, applicability conditions, and observed failure remedies, from environment MCPs, which describe a robot or simulator’s capabilities. A coding agent distills a skill from development experience and combines it with a target platform’s MCP to adapt the task, allowing task knowledge and platform descriptions to be reused separately across labs without collecting data or training models."
     },
     {
       "page": 8,
@@ -150,7 +153,8 @@
               "children": [],
               "summary": "In six source-to-target task pairs, a brief human hint about object geometry or physical properties reduced mean source-side development time by 25.3% and target adaptation time by 39.8%; mean target test success increased from 33.3% to 43.3%. The comparison used matched scaffolds and prompts differing in the presence of the hint, with ten independent target trials per frozen program. Gains varied: Moka Pots reached first success sooner but remained at 10% test success, while Can Placement improved by 20 percentage points despite higher adaptation token use. The authors suggest hints can enter the distilled skill, but results are limited to these task pairs and settings."
             }
-          ]
+          ],
+          "summary": "Skill-distillation choices affect both development cost and transfer: joint development solved all four tasks on each of three platforms, while separately developed and merged skills solved three or fewer, and joint development used less time and cost in each comparison. Across six curriculum tasks, starting with the hardest variant cut summed development time by 51% and cost by 58%, though transfer outcomes also varied with the task and freeze point."
         }
       ],
       "summary": "The experiments test whether robot-development experience can be distilled into skills that transfer across simulators and robots, how skill-based adaptation compares with learning-based adaptation, whether cheaper open-weight models can reuse skills, and how distillation choices affect cost and transfer. The study spans five simulation benchmarks and sim-to-sim, sim-to-real, and real-to-real settings; skills are developed on a source platform, frozen, and then adapted on targets. Reported results suggest skills can improve target success while reducing adaptation effort, but outcomes depend on the task and distillation process."

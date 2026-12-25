@@ -138,7 +138,8 @@
               "children": [],
               "summary": "Memory evaluation generates 30- or 60-second videos along a prescribed closed camera path and uses estimated poses to pair return views with earlier views from similar viewpoints. Separate measures assess whether a departure and revisit occurred, scene geometry, visual fidelity, geometric closure, rendering recovery, and the decay of revisit fidelity over time; the return gate is reported separately because image similarity alone cannot verify a revisit. Pose-estimator errors, fallback pose pairs, missing data, and reference requirements limit interpretation, and the reported half-life is an exploratory fit rather than a causal memory lifetime."
             }
-          ]
+          ],
+          "summary": "WorldAtlas Arena evaluates generated videos under a unified next-state protocol, measuring static cross-view consistency and camera-trajectory adherence alongside dynamic temporal coherence, physical plausibility, and prompt consistency. Its complementary metrics cover reconstruction, motion, control, and appearance or memory, while documenting unavailable cases and limits such as sensitivity to flow outliers and reference dependence."
         }
       ],
       "summary": "WorldAtlas Arena treats world generation as next-state generation: from an observed image, a text-described target transition, and layout or control inputs, a system produces video showing a state not present in the input. Evaluation checks consistency with evidence and required changes across representations, using separate static, dynamic, and interactive tasks and reporting four capability dimensions plus memory. The excerpt also describes human evaluation by 30 experts, but provides no results for it."

@@ -47,7 +47,8 @@
           "page": 2,
           "left": 307.44,
           "top": 0.8642083333333334,
-          "children": []
+          "children": [],
+          "summary": "Candidates are screened and expanded under a two-point quality-loss limit and a 3% cost allowance, then the cheapest qualifying finalist is selected on Selection."
         }
       ],
       "summary": "The evaluation holds task-model weights, scoring, tool permissions, and task limits fixed while varying harnesses, pairing executions by task and seed. Task execution uses qwen3.8-27b at medium reasoning effort, while harness improvement uses gpt-6.1-sol at high effort; two independent search and execution seed pairs are reported. Five benchmarks use their official quality metrics and native harnesses. Search, selection, and test are separated, and the protocol reports arithmetic means over tasks, including failures."
@@ -308,7 +309,8 @@
           "page": 23,
           "left": 55.44,
           "top": 0.2138257575757576,
-          "children": []
+          "children": [],
+          "summary": "AFlow reduces repeated demonstrations by capping how many are included and omitting them from selected calls. In the described revisions, S01 kept up to three only on the first reasoning call, while S02 progressively reduced its reasoning-call cap from two to one and removed demonstrations from final answering, limiting repeated demonstration input across the workflow."
         },
         {
           "title": "E.2. Stopping and retrieval instructions in RRSI on HotpotQA",

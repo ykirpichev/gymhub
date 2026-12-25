@@ -23,7 +23,8 @@
           "top": 0.4939002525252525,
           "left": 58.5,
           "title": "Superquadric Decomposition",
-          "children": []
+          "children": [],
+          "summary": "Superquadrics can represent articulated objects while preserving their intrinsic geometry under rigid motion, but the described prior learning methods process each articulation state independently. In contrast, SUPERART jointly predicts a shared superquadric decomposition across multiple states of the same object, addressing that per-state limitation."
         },
         {
           "page": 2,
@@ -38,7 +39,8 @@
           "top": 0.23979040404040403,
           "left": 317.25,
           "title": "Screw-based Articulation Modeling",
-          "children": []
+          "children": [],
+          "summary": "Earlier methods often model revolute and prismatic joints separately, while screw theory represents both with a unified motion formulation. Prior work uses this formulation for articulation recovery from depth images, point clouds, and RGB observations; this work builds on it by modeling both motion types with unified group-wise screw parameters."
         }
       ],
       "summary": "The related work distinguishes per-instance superquadric fitting and learning-based decomposition from SUPERART, which predicts a shared decomposition across multiple states. Prior articulation methods use video optimization or separate joint models; SUPERART instead predicts motion from multi-state point clouds using unified screw parameters for revolute and prismatic motion."
@@ -54,7 +56,8 @@
           "top": 0.6382550505050505,
           "left": 317.25,
           "title": "Superquadrics",
-          "children": []
+          "children": [],
+          "summary": "A superquadric represents an object with axis-specific scales and shape exponents, then extends the primitive with tapering and bending to capture additional geometric variation. Its deformed surface is rotated and translated into the scene, giving a compact description using 19 scalar parameters per primitive."
         },
         {
           "page": 3,
@@ -86,7 +89,8 @@
           "top": 0.42448611111111106,
           "left": 317.25,
           "title": "SuperArt",
-          "children": []
+          "children": [],
+          "summary": "SUPERART encodes each observed articulation state into superquadric tokens, then aligns information across frames and corresponding superquadric slots so reference tokens predict shared geometry and motion tokens support grouping. It pools superquadrics assigned to each motion group to predict shared screw axes and state-specific joint parameters, and can refine geometry and motion jointly using all observed states at test time; this provides a unified decomposition of articulated shapes and their motion."
         },
         {
           "page": 5,
@@ -265,7 +269,8 @@
           "top": 0.37103030303030304,
           "left": 317.25,
           "title": "Limitations",
-          "children": []
+          "children": [],
+          "summary": "SUPER ART has difficulty recovering motion when superquadric symmetry makes articulation ambiguous: in the bottle example, it reconstructs the cap across articulation states without predicting its rotation. It also struggles to reconstruct a moving part that is small relative to the object, as shown by the toaster, marking limits in motion recovery and part reconstruction."
         }
       ],
       "summary": "The appendix reports that, although the main quantitative evaluations use 12 input states, SUPERART was trained with 2–4 states and tested with 2–100; mean L1-w changed little as input count varied, while mean motion endpoint error tended to decrease with more states. At 12 states, total processing time averaged 2.262 seconds per object on PartNet-Mobility and 2.317 seconds on Articraft; the authors also note failures involving symmetric parts and small moving parts."

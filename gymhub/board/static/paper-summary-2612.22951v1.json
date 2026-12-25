@@ -56,7 +56,8 @@
           "top": 0.13272727272727272,
           "left": 317.25,
           "title": "Boxes as an Interface for World Intent",
-          "children": []
+          "children": [],
+          "summary": "JiT-World uses persistent object identities, semantic descriptions, and 3D bounding boxes to let agents specify object-level positions and spatial extent without prescribing detailed geometry, pose, or motion. This separates intended world constraints from visual details generated using text and visual history, while projected 2D boxes paired with video can be obtained through detection and tracking without reconstructed training scenes or paired 3D annotations."
         },
         {
           "page": 3,

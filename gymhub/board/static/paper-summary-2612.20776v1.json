@@ -17,7 +17,8 @@
       "top": 0.5112575757575758,
       "left": 58.5,
       "title": "Related work",
-      "children": []
+      "children": [],
+      "summary": "The section reviews prior work on removing objects and their effects, locating and removing overlays, and making video editing efficient with few inference steps. It positions this work as combining spatially conditioned full-frame reconstruction with instance-selected object removal and instruction-selected overlay removal, trained by differentiating through the same four Euler updates used at inference."
     },
     {
       "page": 3,
@@ -244,7 +245,8 @@
           "top": 0.33662121212121215,
           "left": 58.5,
           "title": "Video inference",
-          "children": []
+          "children": [],
+          "summary": "Video inference processes overlapping 41-frame windows, using four reconstruction updates per window and retaining decoded positions 10–29 as 20 output frames before advancing by 20 frames. Boundary-clamped source indices and a final block shortened to the remaining video length preserve the source length and temporal order for short and long videos."
         }
       ],
       "summary": "EraseAnything conditions reconstruction on the source video, an erasure instruction, and a spatial cue; the cue can be a mask or rasterized box, and is zero for automatic overlay removal. Paired clean videos supervise the complete reconstruction, with higher loss weights for annotated targets and source-to-clean changes. The model uses asymmetric attention across source, selection, and noisy reconstruction streams, adds occupancy supervision, and trains through four Euler updates. Inference processes 41-frame windows and retains their central 20 frames to assemble the output video."

@@ -9,7 +9,8 @@
       "top": 0.3515114801221062,
       "left": 62.362,
       "title": "Introduction",
-      "children": []
+      "children": [],
+      "summary": "Gemma 4 is an open-weight model family spanning dense and Mixture-of-Experts architectures, designed for multimodal understanding and a range of on-device hardware. Its reported innovations include reasoning traces, long-context and decoding optimizations, quantization-aware training, and an encoder-free architecture for the 12B model; the report says evaluations find performance comparable to larger frontier open-source models across text, image, and audio."
     },
     {
       "page": 1,
@@ -81,7 +82,8 @@
       "top": 0.714354606896388,
       "left": 62.362,
       "title": "Instruction Tuning",
-      "children": []
+      "children": [],
+      "summary": "Instruction tuning adds a thinking mode that lets models produce a reasoning trace before answering, and its post-training data is filtered to remove personal information, unsafe or toxic outputs, mistaken self-identifications, and duplicates. Including data that encourages attribution, hedging, and refusals improves factuality metrics without degrading other measured performance metrics."
     },
     {
       "page": 5,
@@ -105,7 +107,8 @@
           "children": [],
           "summary": "The authors report that Gemma 4 31B substantially outperforms the similarly sized Gemma 3 27B across the listed static benchmarks, while E2B roughly matches Gemma 3 27B with one-tenth as many parameters. They also report strong vision results for E4B and improved long-context performance, but this excerpt does not include the full benchmark tables or scores."
         }
-      ]
+      ],
+      "summary": "The evaluation combines blind human side-by-side ratings with static and domain-specific benchmarks. Gemma 4 31B is reported as the top open dense model on Arena and significantly outperforms Gemma 3 27B across the reported static benchmarks, while smaller-model comparisons show selected efficiency and vision results rather than a uniform gain across all evaluations."
     },
     {
       "page": 6,
@@ -142,7 +145,8 @@
           "top": 0.5611469431873523,
           "left": 62.362,
           "title": "Ethical Considerations and Risk Mitigation",
-          "children": []
+          "children": [],
+          "summary": "The section identifies bias, misinformation or misuse, and privacy as ethical risks associated with LLMs. It recommends ongoing evaluation and human review, debiasing during fine-tuning, responsible-use guidance, and privacy safeguards; the training data were filtered to remove certain personal and sensitive information, but developers are still urged to follow local regulations."
         },
         {
           "page": 8,

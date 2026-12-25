@@ -31,7 +31,8 @@
           "top": 0.2673068181818182,
           "left": 58.5,
           "title": "Decoupled Perception and Response",
-          "children": []
+          "children": [],
+          "summary": "Decoupling perception from response generation supports ongoing video monitoring while response preparation or initiation is handled separately: prior systems use asynchronous triggered responses, lightweight activation, or proposal matching, while other work enables concurrent observation and reasoning or generation. StreamJIT shares visual encoding to parallelize notification decisions and answer preparation, reducing the computation left after a trigger and supporting low-latency responses."
         },
         {
           "page": 3,
@@ -55,14 +56,16 @@
           "top": 0.16097348484848484,
           "left": 317.25,
           "title": "Low-Latency Duplex Architecture",
-          "children": []
+          "children": [],
+          "summary": "The architecture prepares a candidate answer at every visual update while a separate notification stream evaluates the same visual evidence, so answer preparation overlaps with perception and notification processing. Delivery occurs only when the notification threshold is met, the matching candidate is complete, and request-mode constraints allow it; this reduces the answer-generation work remaining after a notification decision without making output continuous."
         },
         {
           "page": 4,
           "top": 0.5640845959595959,
           "left": 58.5,
           "title": "Temporal Proactive Notification Module",
-          "children": []
+          "children": [],
+          "summary": "The module combines causal temporal features and event-state predictions to estimate notification timing, with a bounded residual branch refining the score. For complete reviewed tasks, sequence-level training accepts alternative valid notification times while requiring ordered target coverage and excluding duplicate or out-of-window alerts; the benchmark allows a 2-second notification window."
         },
         {
           "page": 5,
@@ -80,7 +83,8 @@
       "top": 0.46816035353535357,
       "left": 317.25,
       "title": "JIT-Respond Dataset",
-      "children": []
+      "children": [],
+      "summary": "JIT-Respond benchmarks whether video-monitoring systems follow each request’s notification policy: alert once at the first occurrence, alert for every occurrence, or remain silent when the event is absent. Its Request Fulfillment Rate requires every target to receive a notification within 2 seconds of onset, with no extra alerts, making both timing and notification counts part of evaluation rather than rewarding detection alone."
     },
     {
       "page": 7,
@@ -93,7 +97,8 @@
           "top": 0.3793358585858586,
           "left": 58.5,
           "title": "Experimental Setup",
-          "children": []
+          "children": [],
+          "summary": "StreamJIT is trained on the JIT-Respond training split by freezing Qwen3-VL-4B-Instruct and training its notification head and residual branch in two stages. It is evaluated across alerting, risk anticipation, streaming interaction, and video-QA benchmarks using task-specific metrics; baselines use public checkpoints without JIT-Respond training, and all methods follow shared requests and scoring protocols without access to future frames in streaming evaluations."
         },
         {
           "page": 7,

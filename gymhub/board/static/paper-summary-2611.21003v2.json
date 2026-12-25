@@ -48,7 +48,8 @@
           "top": 0.412030303030303,
           "left": 56.693,
           "title": "Softplus Activation in Attention Gate",
-          "children": []
+          "children": [],
+          "summary": "The K2-Horizon-MoVA-36B-A4B model uses softplus to gate attention outputs by element-wise scaling. Unlike sigmoid, softplus is positive but unbounded above, so the gate can attenuate or amplify attention; with β = log 2, it equals 1 at zero pre-activation, making gated attention approximately standard attention near initialization."
         }
       ],
       "summary": "The family combines dense and sparse transformer designs, with the 36B-A4B using MoE feed-forward layers and Mixture-of-Value Attention (MoVA); it activates about 4.6B backbone parameters per token. The report also describes Grouped RMSNorm for four models and a softplus attention gate for the 36B-A4B. On identical training data and settings, MoVA’s pre-training loss closely tracked the dense 32B model, which retained a modest lead; at 1.1M steps, MoVA trailed by 1.2–3.7 points on four reported benchmarks."

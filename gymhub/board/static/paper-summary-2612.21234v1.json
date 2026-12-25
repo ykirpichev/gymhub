@@ -88,7 +88,8 @@
           "top": 0.5854217171717172,
           "left": 108,
           "title": "Effect of the information condition (RQ3)",
-          "children": []
+          "children": [],
+          "summary": "For pointwise prediction, plans produced the largest gain: mean AUROC across proprietary judges rose from 0.58 with the idea to 0.69 with the plan, with significant paired improvements for eight of twelve judges; adding a diff barely changed the mean. For pairwise accuracy on unrelated changes, diffs yielded the largest gain, and replacing a diff with one from another change caused GPT-6 Astra’s accuracy to fall from 0.746 to 0.379, indicating sensitivity to diff content."
         },
         {
           "page": 9,

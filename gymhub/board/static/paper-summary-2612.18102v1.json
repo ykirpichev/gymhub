@@ -219,7 +219,8 @@
           "top": 0.6899419191919192,
           "left": 108,
           "title": "Metric Definitions",
-          "children": []
+          "children": [],
+          "summary": "The section defines embedding-based comparisons using cosine similarity and a k = 3 nearest-neighbor manifold test, alongside equal-sample 1-NN cohort separability. In the pooled mechanism-space results, 81.0% of 442 C YBER P LAYGROUND points fell inside the real-world manifold, versus an 88.6% real-world leave-one-out baseline, providing a qualified measure of synthetic-to-real coverage."
         },
         {
           "page": 26,

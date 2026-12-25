@@ -617,7 +617,8 @@
           "top": 0.3684368686868687,
           "left": 70.866,
           "title": "Data Management and Industrial Automation Control",
-          "children": []
+          "children": [],
+          "summary": "The authors propose extending CAMEL to study how agents manage data across diverse systems using executable code and make sequential factory decisions from multimodal inputs."
         },
         {
           "page": 102,

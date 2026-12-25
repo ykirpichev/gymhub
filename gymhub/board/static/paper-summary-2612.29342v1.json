@@ -64,7 +64,8 @@
           "top": 0.37759848484848485,
           "left": 70.866,
           "title": "Benchmark and Protocol",
-          "children": []
+          "children": [],
+          "summary": "SwiftWAM is evaluated across three simulation benchmark families—RoboTwin 2.0, the LIBERO family, and MIKASA-Robo-VLA—and on a physical bimanual robot, covering varied tasks and evaluation settings. The protocol distinguishes pretrained from from-scratch methods and compares standard demonstrations with 2D augmentation, 3D re-rendering, and synthetic LIBERO data, making training-data conditions explicit."
         },
         {
           "page": 7,

@@ -17,7 +17,8 @@
       "top": 0.8396565656565657,
       "left": 58.5,
       "title": "Related work",
-      "children": []
+      "children": [],
+      "summary": "CoSiT uses a shared renderer for scene appearance, allowing VLM-built proxies to focus on task-relevant geometry and dynamics. A policy explores in simulation using proxy-conditioned external and wrist views, records actions and outcomes, then uses that record as context on the real robot; the section says performance is compared with and without the record."
     },
     {
       "page": 2,
@@ -145,7 +146,8 @@
           "top": 0.1679924242424242,
           "left": 58.5,
           "title": "Sim-to-real transfer",
-          "children": []
+          "children": [],
+          "summary": "The section compares how exploration records from CoSiT, video world models, and a physics simulator affect real-robot execution across four tasks. CoSiT records require fewer action segments than no context on all four tasks, while video-model and physics-simulator context often add execution cost; implausible outcomes, visual drift, and simulator-to-camera differences may explain why simulated experience does not consistently transfer."
         },
         {
           "page": 14,

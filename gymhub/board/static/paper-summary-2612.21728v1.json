@@ -148,7 +148,8 @@
       "top": 0.11250505050505055,
       "left": 72,
       "title": "References",
-      "children": []
+      "children": [],
+      "summary": "The references list research on robotic manipulation and vision-language-action policies, including work on world-action models, video-based prediction, 3D geometry, and spatial representations. They also cite a manipulation data generator and benchmark, indicating that the paper draws on both modeling approaches and resources for evaluating robot systems."
     },
     {
       "page": 12,

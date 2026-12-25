@@ -48,7 +48,8 @@
               "children": [],
               "summary": "The authors evaluate pretraining interventions on a scaling ladder with constant tokens per active parameter and a fixed width-to-depth aspect ratio, from roughly 300M to 6B active parameters before the 23B target tier. They compare validation loss against a fitted FLOPs-to-loss baseline and accept changes only when compute-efficiency gains are reliable across tiers, exceed a 5% noise threshold, and do not harm stability or downstream evaluations. Data-limited subsampling reduces available data at smaller tiers to approximate the repeated-data exposure of the target run; the authors report predictable scaling across four orders of magnitude in compute."
             }
-          ]
+          ],
+          "summary": "Beam is a decoder-only sparse Mixture-of-Experts Transformer with 501.3B total parameters and 23.4B activated per token, using interleaved local and global attention to support efficient long-horizon reasoning. Its training recipe combines adaptive expert-bias updates with scaling-ladder ablations to improve routing stability and test whether recipe changes improve compute efficiency; at pretraining completion, the busiest expert’s load was 1.04 times uniform load on average across MoE layers."
         },
         {
           "page": 10,
@@ -322,7 +323,8 @@
               "top": 0.6077689393939394,
               "left": 72,
               "title": "RL Training",
-              "children": []
+              "children": [],
+              "summary": "RL training targets several behaviors: maintaining Beam’s assistant identity, aligning to safety guidelines, calibrating when to answer, and following user requests through verifier- and judge-based rewards. For knowledge calibration, the model learned to abstain when uncertain rather than acquire new facts; on test questions it had abstained on at low reasoning effort, the share that became wrong answers at high effort fell from 41% before RL to 12% after RL."
             },
             {
               "page": 60,
@@ -897,7 +899,8 @@
               "top": 0.35797853535353535,
               "left": 72,
               "title": "Safety Pretraining Data Filtering",
-              "children": []
+              "children": [],
+              "summary": "Beam's pretraining curation removed duplicate and near-duplicate sequences to mitigate memorization, and used automated filters to detect, remove, or redact unnecessary or integrity-sensitive personal data, NSFW content, and sensitive PII across the pretraining data. The section says future filtering will add proactive detection tailored to individual harms."
             },
             {
               "page": 97,
@@ -1053,7 +1056,8 @@
               "top": 0.797564393939394,
               "left": 72,
               "title": "Gray Swan IPI Arena: Prompt Injection",
-              "children": []
+              "children": [],
+              "summary": "The Gray Swan IPI Arena is a recurring public red-teaming competition that tests whether frontier models can be induced by indirect prompt injections to take harmful, potentially irreversible actions in realistic coding, computer-use, and tool-use tasks. On Q1+Q2 2026 arena scenarios, transfer attack success was 22.1% at ASR@1 and 73.1% at ASR@10 across all settings, showing why these attacks warrant evaluation beyond a single attempt."
             },
             {
               "page": 133,
@@ -1163,7 +1167,8 @@
           "children": [],
           "summary": "At the modeled steady state, effective learning rate depends on weight decay as η_eff,t ≈ s_t√(2λ_max). The authors therefore tune it with a multiplier α, setting λ′max = α²λ_max,base and η′max = αη_max,base to preserve the predicted parameter norm (assuming update norms remain similar). A six-point α grid and quadratic fits in log α reduce the search from a two-dimensional grid to one dimension; a second norm-tuning stage was generally unnecessary because validation loss was flat across a broad range. They report token-count exponents −0.32 for peak learning rate and −0.64 for weight decay, and batch-size exponents 0.5 and 1, respectively."
         }
-      ]
+      ],
+      "summary": "The tuning method reparameterizes AdamC’s peak learning rate and weight decay as effective learning rate and steady-state parameter norm, using approximate scale-invariance and equilibrium assumptions to relate the original settings. This coupling enables a one-dimensional sweep for effective learning rate instead of a two-dimensional grid; the report says a separate norm-tuning stage was generally unnecessary because validation loss was often flat across its tested range."
     },
     {
       "page": 150,
@@ -1214,7 +1219,8 @@
               "top": 0.09090909090909091,
               "left": 72,
               "title": "Time Varying Schedule",
-              "children": []
+              "children": [],
+              "summary": "For a time-varying schedule, the section approximates the equilibrium by a schedule-independent leading-order value and neglects second-order forcing in the deviation recurrence. Under this approximation, the deviation decays exponentially according to the sum of squared schedule values, with the logarithmic approximation requiring the schedule term to be small; this links convergence speed to the schedule over time."
             }
           ],
           "summary": "Defining deviation from the fixed point as Δₜ=xₜ−x_eq, the recurrence implies Δₜ₊₁=aΔₜ, so deviations contract geometrically (and exponentially for a constant factor a). For a constant schedule, the authors derive an e-folding time τ=−1/ln(a), which under s²λ_max≪1 becomes approximately 1/(2s²λ_max). They also present a time-varying schedule approximation using a schedule-independent leading-order equilibrium and neglecting second-order forcing; in that approximation, one e-fold corresponds to 2λ_maxΣs(t)²≈1."

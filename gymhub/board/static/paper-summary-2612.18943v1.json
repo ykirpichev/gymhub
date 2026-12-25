@@ -182,7 +182,8 @@
           "children": [],
           "summary": "The ablations suggest that replacing either RGB or RGBA VAE components causes some RGB reconstruction degradation, while the tested configurations remain competitive; the authors interpret this as evidence of latent-space compatibility. Hybrid-granularity causal attention with KV-cache reuse preserves reported benchmark scores while reducing latency, especially for GEdit (56.12 s versus 94.14 s without reuse and 107.99 s with full attention). The post-training ablation shows that removing the RGBA anchor sharply lowers transparency scores, including TransEdit-Bench from 8.78 to 5.36, while the full model scores 60.28 on Qwen-Image-Bench and 0.89 on GenEval."
         }
-      ]
+      ],
+      "summary": "Experiments combine broad image-generation and editing data with transparency-aware training, then evaluate raster-centric and transparency tasks. Qwen-Image-2.1 reports the best RefMatte-RW100 MSE and MAD in the compared table (0.016 and 0.021); ablations also show that removing the RGBA anchor lowers the transparency-aware score from 8.78 to 5.36, despite a small increase in the raster-centric score."
     },
     {
       "page": 16,
@@ -197,7 +198,8 @@
       "top": 0.45181555785197586,
       "left": 70.866,
       "title": "7 Authors",
-      "children": []
+      "children": [],
+      "summary": "The author roster marks Chenfei Wu as the corresponding author."
     }
   ]
 }

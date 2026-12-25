@@ -17,7 +17,8 @@
       "top": 0.4965681818181818,
       "left": 72,
       "title": "Related Work",
-      "children": []
+      "children": [],
+      "summary": "X-OPD and X³-OPD rely on compatible text tokens between teacher and student models, limiting direct supervision to text rather than speech. WaveRL instead uses waveforms to derive reinforcement learning rewards from a frozen text-to-speech teacher, allowing it to transfer speech expressiveness without shared speech tokenizers or explicit token alignment."
     },
     {
       "page": 3,
@@ -57,7 +58,8 @@
           "children": [],
           "summary": "Group Relative Policy Optimization (GRPO) computes each candidate’s advantage by subtracting the mean reward for responses to the same input and dividing by the population standard deviation plus a stability constant. The objective averages the smaller of the unclipped and clipped probability-ratio-weighted advantages across sampled actions and candidates. A weighted KL penalty regularizes the student against its frozen initial policy."
         }
-      ]
+      ],
+      "summary": "WaveRL uses waveforms to let a frozen text-to-speech teacher score a student model’s speech without requiring shared speech tokens or explicit token alignment. It combines the teacher’s conditional likelihood score with semantic rewards and speech quality penalties, then uses Group Relative Policy Optimization to train the student to generate expressive speech."
     },
     {
       "page": 5,
@@ -70,7 +72,8 @@
           "top": 0.8386931818181819,
           "left": 72,
           "title": "Experimental Setup",
-          "children": []
+          "children": [],
+          "summary": "WaveRL is trained primarily on expressive speech data and evaluated with two student models that generate speech differently and two frozen text-to-speech teachers that use different speech representations. Comparisons with unmodified models and alternative training methods test whether WaveRL improves expressiveness without compromising speech quality, intelligibility, or general capabilities."
         },
         {
           "page": 6,
@@ -224,7 +227,8 @@
           "top": 0.4977348484848485,
           "left": 72,
           "title": "Speech Quality Constraints",
-          "children": []
+          "children": [],
+          "summary": "WaveRL sums five penalties for mismatches between speech and response text, poor audio quality, excessive leading or trailing silence, missing speech termination tokens, and waveform clipping. Each penalty drops to zero when its requirement is met, and the text comparison checks faithful delivery rather than whether the answer is correct."
         },
         {
           "page": 21,
@@ -234,7 +238,8 @@
           "children": [],
           "summary": "Candidates receive an overriding reward of −40 for empty response text, empty waveforms or waveforms shorter than 0.3 s, nonfinite samples, RMS amplitude below 10⁻⁵, or insufficient original or retained teacher representation lengths. If initial checks pass but no speech is detected and the word error rate exceeds 30%, the reward is −40 minus the word error rate capped at 1. Teacher and infrastructure failures are handled separately from candidate invalidity."
         }
-      ]
+      ],
+      "summary": "WaveRL combines an acoustic reward from a text-to-speech teacher with an independent assessment of response content, then subtracts penalties for speech fidelity and audio quality problems. Invalid candidates receive a negative reward instead, preventing empty or degenerate speech from earning artificially high acoustic rewards."
     },
     {
       "page": 21,

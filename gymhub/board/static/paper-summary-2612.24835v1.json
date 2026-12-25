@@ -55,7 +55,8 @@
           "top": 0.12271464646464654,
           "left": 73.44,
           "title": "Two-Timescale Weights and Optional Geometric Refinement",
-          "children": []
+          "children": [],
+          "summary": "Anneal uses EMA-smoothed pose modules to reduce high-frequency wrist-placement jitter while retaining live language-adapter weights for sharp language transitions; because these components are decoupled around shared UND weights, it pairs the smoothed pose modules with synchronized adapters for deployment. For calibrated footage needing sub-degree world-space camera orientation, it also offers optional KLT visual bundle adjustment initialized from its metric camera trajectory without ground truth, with an optional gated soft IMU orientation factor solved jointly."
         }
       ],
       "summary": "Anneal processes monocular or synchronized stereo video to produce synchronized 3D hand skeletons, metric head-camera trajectories, and structured action language. Its frozen Cosmos 3 backbone uses clip-level processing and task-specific low-rank adapters; pose is read out deterministically in one forward pass, while language uses explicit left/right timelines. The excerpt describes optional camera refinement and the distinct weight handling used for pose and language."
@@ -111,7 +112,8 @@
           "top": 0.45074494949494953,
           "left": 73.44,
           "title": "Data Scaling to 20,000 Hours",
-          "children": []
+          "children": [],
+          "summary": "Across cumulative training from initial adaptation to 20,000 hours of egocentric video, held-out absolute wrist-position error fell 61% (57.9 to 22.5 mm) and root-relative finger-articulation error fell 48% (12.7 to 6.6 mm). Both accuracy curves remained tightly log-linear without flattening at 20,000 hours, suggesting the adaptation continued to benefit from added high-quality egocentric data over the tested range."
         }
       ],
       "summary": "The experiments evaluate camera-space hand pose on 231 windows, world-space camera and hand geometry on 211 calibrated windows, action language on 49 clips, and controlled design ablations. The excerpt reports benchmark protocols and selected comparative results, including camera translation errors after optional bundle adjustment; these results depend on the specified datasets, splits, metrics, and evaluation conditions."
@@ -127,7 +129,8 @@
           "top": 0.1228535353535353,
           "left": 73.44,
           "title": "Limitations and Open Directions",
-          "children": []
+          "children": [],
+          "summary": "The section identifies four limitations and directions: global token budgets miss tiny labels and components, long recordings depend on overlapping-window stitching for persistent state, monocular occlusion complicates left/right hand attribution, and the geometry-to-language bridge is one-way. It proposes native-resolution region-of-interest readout, recurrent or cached cross-window memory, and bidirectional geometry–language conditioning as ways to address these gaps, while noting that idle-hand descriptions remain challenging."
         }
       ],
       "summary": "The authors present Anneal as a parameter-efficient adaptation of a frozen Cosmos 3 world model that produces bimanual 3D hand poses, metric camera trajectories, and structured per-hand action language from 16-second clips. They report 6.7-second single-GPU processing and scaling gains through 20,000 hours of egocentric footage; optional KLT bundle adjustment improves metric geometry. The proposed roadmap extends from video annotation to policies, visual rollouts, and a joint world-action model. The excerpt’s stated limitations include fine-detail reading, cross-window memory, asymmetric hand attribution under occlusion, and one-way geometry-language coupling."
@@ -192,14 +195,16 @@
           "top": 0.4923106060606061,
           "left": 73.44,
           "title": "Action Language Objectives and Exposure-Bias Mitigation",
-          "children": []
+          "children": [],
+          "summary": "Anneal trains its action-language branch with role-weighted next-token cross-entropy, emphasizing structurally consequential symbols, and uses carry-safe synthetic prefixes whose masked corruption preserves valid downstream carry references. To mitigate exposure bias, it also applies unlikelihood loss at eligible no-op contrast positions, capping each penalty relative to that token’s cross-entropy weight so it cannot overpower positive learning."
         },
         {
           "page": 22,
           "top": 0.9020959595959597,
           "left": 73.44,
           "title": "Simultaneous Optimizer Ownership and Gradient Accumulation",
-          "children": []
+          "children": [],
+          "summary": "The method keeps one frozen 15.2B backbone and assigns language and pose parameters to strictly disjoint AdamW optimizers, while both tasks update shared UND adapters. Each step accumulates pose gradients through the differentiable UND→GEN interface first, then language gradients, before clipping and stepping both optimizers; disjoint ownership prevents double-stepping while letting both tasks shape the shared representation."
         }
       ],
       "summary": "Pose training uses masked, channel-weighted clean-action regression normalized by the number of valid elements, so missing labels and padded tails do not become zero targets. Additional camera losses supervise relative poses at 1- and 4-second horizons, translation at 8 and 16 seconds, direct anchors, and delta-anchor consistency; independent image keypoints provide ray-alignment supervision with depth gradients detached, and peripheral wrist-position loss can be gated at angles of at least 40°. Language training uses role-weighted token losses and structured prefix corruption, while disjoint optimizers co-train language and pose adapters over shared representations without double-stepping parameters."
@@ -215,7 +220,8 @@
           "top": 0.3735479797979798,
           "left": 73.44,
           "title": "Metric-Initialized KLT Bundle Adjustment",
-          "children": []
+          "children": [],
+          "summary": "An optional refinement uses calibrated intrinsics, sparse KLT tracks from static background regions, and sliding-window bundle adjustment initialized from Anneal’s camera poses, while masking predicted hand regions. It reduces rotational error while preserving metric scale, and a reprojection and trajectory consistency guard retains the raw predictions when visual tracking is ill-conditioned."
         },
         {
           "page": 23,

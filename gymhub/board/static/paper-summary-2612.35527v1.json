@@ -205,7 +205,8 @@
       "top": 0.10336111111111107,
       "left": 108,
       "title": "Accuracy–Throughput Tradeoff",
-      "children": []
+      "children": [],
+      "summary": "On Llama-3-8B-1M and GLM-4-9B-1M, StrideKV periodically retrieves KV entries, trading lower mean 128K RULER accuracy for higher mean decoding throughput than ShadowKV. With stride 2, throughput rises by 54.0% and accuracy falls by 0.255 percentage points; increasing the stride to 3 adds 24.0% throughput and loses a further 0.750 percentage points of accuracy."
     },
     {
       "page": 22,

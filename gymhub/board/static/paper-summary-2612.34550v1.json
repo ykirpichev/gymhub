@@ -17,7 +17,8 @@
       "top": 0.9115632683604747,
       "left": 70.866,
       "title": "Design Principles",
-      "children": []
+      "children": [],
+      "summary": "Ichnia pairs adaptive information seeking with an explicit, evidence-grounded research state: it combines web and curated medical sources, adjusts searches to the task and emerging evidence, and tracks answers, evidence, and pending checks. A harness validates each proposed update for structural consistency and source traceability before committing it, helping preserve reliable context as research accumulates."
     },
     {
       "page": 4,
@@ -63,7 +64,8 @@
           "top": 0.7888429604817732,
           "left": 70.866,
           "title": "Extending search to medicine",
-          "children": []
+          "children": [],
+          "summary": "Ichnia-med extends Ichnia-base’s search loop, proactive context folding, and verified research state with curated medical-literature retrieval and specialized training for long-form evidence synthesis. These additions address limitations of open-web search and short-answer-focused training when clinical research requires comprehensive sources, structured evidence metadata, and organization and verification of interrelated claims."
         },
         {
           "page": 6,
@@ -212,7 +214,8 @@
       "top": 0.8232132463861074,
       "left": 70.866,
       "title": "References",
-      "children": []
+      "children": [],
+      "summary": "The bibliography cites both large-language-model research tools and work on systematic reviews and medical-guideline evidence integration."
     },
     {
       "page": 18,

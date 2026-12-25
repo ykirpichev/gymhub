@@ -23,9 +23,11 @@
           "top": 0.8319280303030302,
           "left": 108,
           "title": "Additional audit results",
-          "children": []
+          "children": [],
+          "summary": "In an audit of 11,861 pairs, Qwen3-32B judged 2,151 benchmark-negative pairs positive, compared with 279 benchmark-positive pairs it judged positive. These benchmark-negative, Qwen-positive pairs are candidate hidden positives, making up 88.5% of all Qwen-positive pairs and suggesting the original labels may miss relevant pairs, though the audit does not establish that every candidate is truly positive."
         }
-      ]
+      ],
+      "summary": "In the 11,861-pair audit, 2,151 benchmark-negative pairs were Qwen3-32B-positive, and these candidate hidden positives accounted for 88.5% of all Qwen-positive pairs."
     },
     {
       "page": 15,

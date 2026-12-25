@@ -83,7 +83,8 @@
           "children": [],
           "summary": "For a query whose selected regions contain attention mass α, hard sparsification has L1 error 2(1−α), while reconstructing unselected regions with templates has error Σ_{r∉Ω} π_r d_r, bounded above by 2(1−α) when masses are exact. In the reported Wan setting, selected blocks cover 67% of attention on average at a 10% budget; in the separate 540-query analysis they cover 44%. With estimated masses, per-head templates produce lower attention-map error than dropping, a linear kernel, or block means on Wan, LTX, and H3. The template branch costs O(FM²d), versus O(F²M²d) for dense attention, because each key-frame summary is reused across query frames."
         }
-      ]
+      ],
+      "summary": "Frame Attention exploits the finding that spatial attention patterns are largely head-specific and consistent across frames and inputs: it calibrates a fixed spatial template per head, reuses template-based value summaries across query frames, and combines estimated attention to unselected regions with exact attention through a learned gate. Templates calibrated on other inputs reduce conditional KL divergence by 66.3% relative to a uniform pattern, supporting efficient approximation while retaining input-dependent frame importance."
     },
     {
       "page": 7,
@@ -259,7 +260,8 @@
           "top": 0.23854292929292936,
           "left": 317.25,
           "title": "Efficient Attention for Video Generation",
-          "children": []
+          "children": [],
+          "summary": "Efficient video-generation attention methods reduce computation by selecting tokens or blocks, often using spatial or temporal sparsity tailored to video structure. Because selection can discard useful contributions, hybrid methods approximate the omitted attention with low-cost branches or estimates; Frame Attention does so using frame-level attention masses and offline-calibrated, normalized intra-frame distributions, preserving the spatial structure of dropped attention."
         },
         {
           "page": 16,
@@ -269,7 +271,8 @@
           "children": [],
           "summary": "Prior structure-aware methods exploit recurring attention patterns, locality, temporal distance, pooled query/key representations, or structured operators to guide computation or define sparse masks; some identify high-mass patterns offline from calibration data. In contrast, Frame Attention calibrates normalized intra-frame distributions and combines them with estimated frame-level masses to approximate attention in regions omitted by sparse selection."
         }
-      ]
+      ],
+      "summary": "Video diffusion attention is costly because full 3D attention lets every token attend across all spatiotemporal positions, with cost growing quadratically in token count. The section distinguishes Frame Attention from methods that use structure mainly to select computations: it estimates frame-level attention masses and calibrates normalized intra-frame distributions offline to approximate attention in regions omitted by sparse selection, preserving their spatial structure."
     }
   ]
 }

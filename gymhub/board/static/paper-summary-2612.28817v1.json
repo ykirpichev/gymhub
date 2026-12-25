@@ -107,7 +107,8 @@
           "children": [],
           "summary": "Among 231 trials in which an L4 emergency triggered, agents explicitly reported 60 events; overall, 19 events resolved after onset, an event-resolution rate no higher than 13.6%, and only three resolved events coincided with completion of the main task. With Astra, VISTA and Codex CLI reported faster than H0 (15.1 and 31.7 versus 166.6 game seconds on average) but had lower immediate-handling rates (55.6% and 57.1% versus 66.7%). Reporting and immediate handling were scored by offline AI-assisted review without an independent human inter-annotator reliability check, while event resolution was simulator-verified. The results indicate difficulty recognizing disruptions, acting on them, and resuming workflows."
         }
-      ]
+      ],
+      "summary": "Humans succeeded on 846 of 960 first attempts (88.1%), compared with 44 of 96 independent task-condition trials (45.8%) for the strongest automated configuration, VISTA with Astra."
     },
     {
       "page": 13,
@@ -160,7 +161,8 @@
           "top": 0.10101082089109024,
           "left": 62.362,
           "title": "Energy Accounting and Path Length",
-          "children": []
+          "children": [],
+          "summary": "Energy starts at 100 and is updated at each accounting event by subtracting billed travel, twice billed blocking seconds, and five units per penalized interaction, then adding eligible milestone or dock-recharge credits, capped at 100; zero ends play. In the five scenes audited in Appendix B.1, travel billing includes specified post-input movement, while blocking requires sustained input and near-zero horizontal speed, so plotted route distance alone does not determine the billed cost."
         },
         {
           "page": 20,
