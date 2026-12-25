@@ -9,7 +9,8 @@
       "top": 0.8181603535353534,
       "left": 58.5,
       "title": "Introduction",
-      "children": []
+      "children": [],
+      "summary": "The paper presents SiliconCoder, a 27B semiconductor-engineering code model, and reports an average score of 70.93% across 10 benchmarks versus 52.47% for its Qwen3.8-27B base model. The authors say it performs comparably to a 2.8T-parameter teacher and uses 37.2% fewer output tokens than the base model; their approach combines function-organized data collection with teacher distillation followed by training on verified student responses and ground-truth-guided repairs."
     },
     {
       "page": 2,
@@ -38,14 +39,16 @@
           "top": 0.78877398989899,
           "left": 58.5,
           "title": "Per-Package Knowledge Trees",
-          "children": []
+          "children": [],
+          "summary": "Each software package is represented by its own function-partitioned knowledge tree; the Amaranth example includes HDL core, standard library, simulation, and back-end/build nodes. Agents place curated code, user-guide material, and development records under matching leaves, pairing examples with interface requirements and history while keeping package-specific conventions separate."
         },
         {
           "page": 3,
           "top": 0.2057651515151515,
           "left": 317.25,
           "title": "Corpus Collection and Filtering",
-          "children": []
+          "children": [],
+          "summary": "The corpus records 1,403 repository-category entries across 21 packages, of which 1,115 contribute retained files. Filtering selects functionally clear HDL, EDA, and engineering-script code, excludes artifacts and incomplete or trivial material, and admits only high-quality code to synthesis after model-based extraction and cross-checking plus manual checks of 5–10 repositories per category."
         }
       ],
       "summary": "The authors structure domain data around six semiconductor workflow stages and map each stage to its software, linking packages by inputs and outputs. They build a separate functional knowledge tree for each package, placing code, user-guide material, and development records together at its leaves so synthesized tasks retain implementation context and package-specific constraints. Their corpus spans 21 packages: 1,403 repository-category entries were examined and 1,115 contributed retained files; only high-quality, semantically complete HDL, EDA, and engineering-script code was used for synthesis."
@@ -61,7 +64,8 @@
           "top": 0.6302777777777778,
           "left": 317.25,
           "title": "Task Types and Sampling",
-          "children": []
+          "children": [],
+          "summary": "Tasks are synthesized within package knowledge trees and sampled across functional nodes, with four types: code completion, debugging, module implementation, and full-function implementation. Single-node tasks use a reference derived from removed or modified code; cross-node tasks combine related leaves and use two or three partial reference implementations rather than one complete reference."
         },
         {
           "page": 4,
@@ -169,7 +173,8 @@
       "top": 0.2503888888888889,
       "left": 58.5,
       "title": "Benchmark Overlap Screening",
-      "children": []
+      "children": [],
+      "summary": "The authors screen benchmark inputs against candidate training tasks using normalized CLS embeddings from BAAI/bge-small-en-v1.5, comparing 1,800-character windows and excluding 328 task samples that exceed cosine similarity 0.85 for any of 25 questions among 5,581. They then split 22,770 retained samples by functional node; a separate exact 5-gram coverage measure reports maximum per-benchmark overlap ranging from 2.93% to 7.40%."
     },
     {
       "page": 11,
@@ -205,7 +210,8 @@
           "top": 0.44656565656565655,
           "left": 58.5,
           "title": "Code completion: topological dependency construction",
-          "children": []
+          "children": [],
+          "summary": "This appendix entry documents a planned Yosys code-completion task that removes a 29-line region of TorderPass::execute while retaining surrounding setup and sorting. The intended implementation builds cell dependencies from normalized signal drivers and users, respecting stop ports; the plan proposes checks for aliases, multiple drivers, stop rules, and cycles, rather than reporting experimental results."
         },
         {
           "page": 13,
@@ -220,7 +226,8 @@
           "top": 0.4796098484848485,
           "left": 58.5,
           "title": "Full-function implementation: target-aware synthesis pipeline",
-          "children": []
+          "children": [],
+          "summary": "This appendix entry describes a planned full-function task for a target-aware synthesis pipeline, combining three Yosys source files as evidence for orchestration, target capabilities, and resource controls. Its contract specifies ordered stages, timing-precedence rules, resource policies, execution on a copy with buffered artifacts, rollback on failure, and idempotent retries; the excerpt outlines intended verification checks, not measured results."
         }
       ],
       "summary": "The appendix presents four illustrative task plans showing how source evidence is used to define task boundaries, behavioral contracts, and acceptance checks; the excerpt details a Yosys mixed-signedness debugging task. A mutation changes the sign-extension condition from requiring both operands to be signed to requiring either, producing incorrect high bits for mixed-signedness inputs; planned checks cover both operand orders and forced-signed mode. The authors explicitly note that these examples do not establish inclusion in the final dataset, and the fourth case uses a subsequently prepared C++17 reference rather than a documented verifier-accepted answer."

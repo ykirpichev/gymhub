@@ -41,7 +41,8 @@
       "top": 0.08417489220682035,
       "left": 68.031,
       "title": "Results",
-      "children": []
+      "children": [],
+      "summary": "The comparison reports a pooled EER of 3.4% for AASIST4 on nine test sets shared by all systems and not used for training, versus 10.3% for the best released detector shown. The authors attribute most of the gap to broader training data rather than architecture; comparisons on all fifteen sets are unavailable for some systems because they were trained on test sets. AASIST4’s errors also vary by dataset, and a threshold fixed on development data can produce imbalanced false acceptance and rejection rates."
     },
     {
       "page": 44,
@@ -56,7 +57,8 @@
       "top": 0.08417489220682035,
       "left": 68.031,
       "title": "Speech Anti-Spoofing Arena",
-      "children": []
+      "children": [],
+      "summary": "The Speech Anti-Spoofing Arena is designed to compare systems across many realistic datasets while excluding results on data used for training and retiring datasets that no longer provide useful evaluation. Its Core Set comprises 6.31 million trials, with datasets pinned to specific revisions and standardized to 16 kHz mono; submitted scores are checked and metrics recomputed. The reported snapshot covers 34 datasets in 76 languages, though some systems have partial coverage."
     },
     {
       "page": 68,
@@ -95,7 +97,8 @@
       "top": 0.08417489220682035,
       "left": 68.031,
       "title": "References",
-      "children": []
+      "children": [],
+      "summary": "This section is a bibliography of cited datasets, models, and research papers, organized as numbered references with publication details and, where available, identifiers or dataset and project URLs. The excerpt provides reference entries rather than narrative findings."
     },
     {
       "page": 82,
@@ -134,7 +137,8 @@
       "top": 0.08417489220682035,
       "left": 68.031,
       "title": "Multi-Segment Averaging: Full Results",
-      "children": []
+      "children": [],
+      "summary": "This appendix table gives per-set equal error rates for three models using the AASIST4 back end, comparing test-time averaging over 1 to 32 windows of 4.04 seconds. It reports development and test results, including micro- and macro-averages; averaging generally yields small improvements, but the size and direction of changes vary by model and dataset."
     },
     {
       "page": 92,

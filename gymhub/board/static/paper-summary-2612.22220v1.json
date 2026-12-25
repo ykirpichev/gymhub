@@ -15,7 +15,8 @@
           "top": 0.41643181818181824,
           "left": 70.866,
           "title": "Background agent",
-          "children": []
+          "children": [],
+          "summary": "A long-lived Context Manager monitors the main agent’s messages and tool results, checking the reasoning every eight steps by default using up to 30 recent items, capped at 24,000 bytes. It can append evidence-based advice to the next model request and maintain separate reusable memory notes and revisable claims; the excerpt does not include the remainder of its note-update procedure."
         },
         {
           "page": 2,
@@ -88,7 +89,8 @@
           "top": 0.080530303030303,
           "left": 70.866,
           "title": "Cost and limitations",
-          "children": []
+          "children": [],
+          "summary": "The authors estimate that, relative to DSH, per-task cost rises by 18.7% for Ours-Memory, 24.3% for Ours-Skill, and 24.4% for Ours-Mem & Skill, averaging equally across four benchmarks. They caution that missing usage logs may understate costs and that graded subsets and development choices differ across configurations, so the comparison does not isolate routing’s effect."
         }
       ],
       "summary": "The evaluation compares four DeepSeek-V4.1-Flash configurations across BrokenArXiv, ArxivMath, TCSExam construction, and PRL-Bench. Memory alone improves over native compaction on all four reported scores, while the combined configuration leads on BrokenArXiv and PRL-Bench but matches the baseline on ArxivMath; the authors’ equal-weight relative-gain averages are 11.6% for memory, 8.9% for skills, and 11.8% combined. Estimated cost per task rises by 18.7%, 24.3%, and 24.4%, respectively. Comparisons have limitations: graded subsets may differ, PRL-Bench skill choice was fixed in advance, and only 31 of 57 graded memory-run PRL-Bench tasks have complete usage logs."
@@ -106,7 +108,8 @@
       "top": 0.6077361111111111,
       "left": 70.866,
       "title": "Enabling the Endless plugins in DSH",
-      "children": []
+      "children": [],
+      "summary": "The passage documents how to install and enable the Endless Context Manager and Skill Router plugins in DSH. It specifies DSH 0.2.1-rc.5 or later in the 0.2 series and Node.js 24.9 or later, then lists steps to add the plugin index, install either plugin, and enable Self-organizing skill for the router."
     }
   ]
 }

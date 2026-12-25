@@ -22,21 +22,24 @@
           "top": 0.40997636270771715,
           "left": 305.11,
           "title": "Vision modality",
-          "children": []
+          "children": [],
+          "summary": "The E2B and E4B models use 150M-parameter vision encoders, while larger models use 550M encoders except for the unified 12B model. These ViTs use 16-pixel patches, support variable aspect ratios, combine 2D rotary and absolute positional embeddings with non-causal attention, and cap visual tokens at supported maxima from 70 to 1120."
         },
         {
           "page": 2,
           "top": 0.6727897943911912,
           "left": 305.11,
           "title": "Audio modality",
-          "children": []
+          "children": [],
+          "summary": "E2B and E4B use a 305M-parameter audio encoder that processes Mel-filterbank inputs in 40 ms chunks. Based on USM, it has two downsampling convolution layers and twelve Conformer layers; the authors report 55% fewer parameters than the 680M Gemma 3n encoder, no vector quantization, and frozen encoder weights during pre-training."
         },
         {
           "page": 3,
           "top": 0.14905866562139947,
           "left": 62.362,
           "title": "Encoder-free architecture",
-          "children": []
+          "children": [],
+          "summary": "Gemma 4 12B replaces separate vision and audio encoders with lightweight projections. It maps 48 × 48 × 3 RGB patches through a 35M-parameter matrix multiplication and adds coordinate-based 2D positional embeddings; for audio, it projects 640-dimensional vectors from raw 40 ms chunks sampled at 16 kHz directly into the LLM embedding space, without additional positional encoding. The excerpt also reports text-only memory footprints for raw and quantized checkpoints and int8 KV caching at a 32k-token context."
         },
         {
           "page": 3,
@@ -51,7 +54,8 @@
           "top": 0.5152929717659077,
           "left": 305.11,
           "title": "Quantization-Aware Training",
-          "children": []
+          "children": [],
+          "summary": "The report describes two weight formats: mobile quantization, using per-channel mixed int2/int4 weights and int8 activations, and blockwise Q4_0. It reports memory comparisons with and without KV cache at 32k tokens and introduces per-block scalar scaling to keep activation ranges within fp16 limits. For encoders, the authors report that W8A8 quantization halves the 150M image encoder’s forward-pass memory footprint and reduces on-device latency by 44% relative to Gemma 3n on newer hardware; audio quantization uses 8-bit activations and layer-dependent 2-, 4-, or 8-bit weights."
         },
         {
           "page": 4,
@@ -66,7 +70,8 @@
           "top": 0.7010274501419426,
           "left": 305.11,
           "title": "Compute Infrastructure",
-          "children": []
+          "children": [],
+          "summary": "Training uses TPUv4 and TPUv6e, with each model configuration optimized to reduce training step time. For larger models, the authors use Slice-Granularity Elasticity to continue training with fewer TPU slices after localized failures, reporting that this reduces interruption-related delays from many minutes to a few seconds."
         }
       ],
       "summary": "Gemma 4 uses decoder-only Transformers with pre- and post-RMSNorm and QKNorm; the family includes dense models and a 26B-total, 3.8B-activated MoE, while E2B and E4B use per-layer embeddings. For long contexts, the models use local-to-global attention ratios of 4:1 for E2B and 5:1 otherwise, p-RoPE on global layers, and KV-cache sharing; the report says these choices reduce global KV-cache footprint by 37.5%. The excerpt also describes model parameter counts and training infrastructure, but does not give enough detail to summarize the full architecture."
@@ -89,14 +94,16 @@
           "top": 0.44854909786314123,
           "left": 62.362,
           "title": "Human evaluation",
-          "children": []
+          "children": [],
+          "summary": "In blind, side-by-side Arena evaluations by human raters, Gemma 4 31B was reported as the top open model in the dense category. The authors say both 31B and 26B-A4B performed comparably to substantially larger open models; the excerpt does not provide Elo scores."
         },
         {
           "page": 6,
           "top": 0.628283980092411,
           "left": 62.362,
           "title": "Static benchmarks",
-          "children": []
+          "children": [],
+          "summary": "The authors report that Gemma 4 31B substantially outperforms the similarly sized Gemma 3 27B across the listed static benchmarks, while E2B roughly matches Gemma 3 27B with one-tenth as many parameters. They also report strong vision results for E4B and improved long-context performance, but this excerpt does not include the full benchmark tables or scores."
         }
       ]
     },
@@ -111,7 +118,8 @@
           "top": 0.5156706933209801,
           "left": 305.11,
           "title": "Governance & Assessment",
-          "children": []
+          "children": [],
+          "summary": "The authors say Gemma 4 risk assessment builds on prior models while accounting for expanded multimodal capabilities. They describe development with internal safety and responsible-AI teams, scrutiny of evolving risks and real-world deployment, and a commitment to user education and monitoring downstream use alongside the benefits of open models."
         },
         {
           "page": 6,
@@ -126,7 +134,8 @@
           "top": 0.7461592369549466,
           "left": 305.11,
           "title": "Safety Evaluations",
-          "children": []
+          "children": [],
+          "summary": "The authors report that automated and human safety evaluations found major improvements over prior Gemma models across content-safety categories, with low unjustified refusals and minimal policy violations in text-to-text and image-to-text testing. They state that evaluations were run without safety filters to assess the models’ inherent behavior; these are reported evaluation findings, not a guarantee of safe behavior in deployment."
         },
         {
           "page": 8,
@@ -143,14 +152,16 @@
           "children": [],
           "summary": "The authors frame responsible deployment as a system-level task: risks depend on the application’s use case and environment, not just the model. They provide content-safety guidelines, mechanisms, and safeguards, and encourage developers to configure them to fit product policies. They say future mitigations will be proportionate to potential risks and that models will be shared only when they judge the benefits to significantly outweigh foreseeable risks."
         }
-      ]
+      ],
+      "summary": "The report describes safety and responsibility measures including internal safety-team involvement, filtering training data for some personal and sensitive information, and train-time mitigations and evaluations against policy categories such as harmful content, hate, and harassment. The authors report improved content-safety results over prior Gemma models, while emphasizing that developers should monitor and configure downstream applications for their own risks."
     },
     {
       "page": 8,
       "top": 0.7167563458409055,
       "left": 305.11,
       "title": "Discussion and Conclusion",
-      "children": []
+      "children": [],
+      "summary": "The conclusion presents Gemma 4 as an open-weight family of dense and MoE models for varied hardware, with multimodal processing, a thinking mode, and architectural and efficiency changes intended to support long-context use and deployment. The authors report improved benchmark performance over Gemma 3 and human-evaluation results comparable to much larger open models, positioning the family as a foundation for edge deployment and open research."
     }
   ]
 }

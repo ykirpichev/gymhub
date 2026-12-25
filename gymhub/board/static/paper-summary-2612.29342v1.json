@@ -31,23 +31,27 @@
           "top": 0.6570227272727274,
           "left": 70.866,
           "title": "Model Architecture",
-          "children": []
+          "children": [],
+          "summary": "SwiftWAM uses a frozen vision encoder and language-conditioned DiT world model to predict dense near-term and sparse far-horizon main-camera features; wrist features condition only the current step. At inference, cached predictions are refreshed with one Euler step per decision after a four-step episode-start initialization. A separate language-blind Flow-IDM maps the near-term plan, recent views, wrist features, and proprioception to 16-step action chunks."
         },
         {
           "page": 5,
           "top": 0.8971464646464646,
           "left": 70.866,
           "title": "Conditioning Information Across Horizons",
-          "children": []
+          "children": [],
+          "summary": "A training-free, cross-validated probe estimates task-condition information in past and future visual features given recent observations. The authors report 90% information saturation at 48 frames for LIBERO Goal, 64–96 for RoboTwin, and 256 for MIKASA; future–past asymmetry is positive for LIBERO, nearly zero for RoboTwin, and negative for MIKASA RC-Long, suggesting different planning versus history needs. These are probe-based estimates, not direct policy-performance results."
         },
         {
           "page": 7,
           "top": 0.12924368686868687,
           "left": 70.866,
           "title": "Recipe and Deployment",
-          "children": []
+          "children": [],
+          "summary": "Training proceeds in two stages: first the world model learns from main-view history and language, then it is fine-tuned with current wrist conditioning (and a current-frame canonicalization slot on RoboTwin); the wrist Flow-IDM is trained separately on frozen features. In SwiftWAM-Async, the IDM acts from the previous cycle’s shifted cached plan and current wrist and proprioceptive inputs, while the current world-model update runs after action issuance."
         }
-      ]
+      ],
+      "summary": "SwiftWAM separates visual planning from action decoding: a rolling flow-matching world model predicts future visual features, while a language-blind wrist inverse-dynamics model uses the near-term plan to generate actions. The method also uses a training-free information probe to guide prediction horizons and an asynchronous deployment option that updates the world model after issuing an action."
     },
     {
       "page": 7,
@@ -175,7 +179,8 @@
       "top": 0.3590782828282828,
       "left": 70.866,
       "title": "Evaluation Checks and MIKASA Analysis",
-      "children": []
+      "children": [],
+      "summary": "Three paired RoboTwin 2.0 checks on the same checkpoint found no significant average-score changes from enabling official ray-tracing denoising (−0.11 percentage points), switching evaluation loops (−0.81 points), or using an unseen test-seed block (+0.10 points), under task-cluster permutation tests. In MIKASA, full history plus far slots exceeded the no-history control by 16.4 points; an encoder-swap ablation indicates that the head-only IDM, rather than the DINOv2-S world model alone, was the performance bottleneck."
     }
   ]
 }

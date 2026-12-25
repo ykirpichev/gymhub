@@ -17,7 +17,8 @@
       "top": 0.7199810606060606,
       "left": 108,
       "title": "Related Work",
-      "children": []
+      "children": [],
+      "summary": "The related-work section contrasts vulnerability discovery methods and agent benchmarks, noting that many existing evaluations focus on known-bug reproduction, exploitation, patching, or guided localization rather than blind discovery with end-to-end proof-of-vulnerability verification. It presents CyberPlayground as addressing this gap with controllable vulnerability targets for measuring verified recall across repository, vulnerability, and agent-configuration factors, while observing that prior benchmarks lack quantitative assessment of target representativeness and controlled multidimensional studies."
     },
     {
       "page": 4,
@@ -74,7 +75,8 @@
           "children": [],
           "summary": "The authors compare 442 benchmark targets in 15 vulnerability classes with 149 long-dormant real CVEs and 150 naively generated synthetic vulnerabilities, using normalized descriptions of mechanisms and implementations plus blind review of source slices. In mechanism space, 81.0% of benchmark targets fall within the real-CVE nearest-neighbor manifold, versus an 88.6% real-CVE self-baseline; implementation-space separability from real CVEs is closer to chance than for naive synthesis (0.594 vs. 0.813). Reviewers jointly flag 6.0% of benchmark cases as synthetic, compared with 0.0% of real CVEs and 62.0% of naive cases. The authors conclude that synthesis removes most naive artifacts, while a modest detectable gap from real code remains."
         }
-      ]
+      ],
+      "summary": "The authors define benchmark validity as genuine, reliably triggerable security defects under the task threat model, and realism as similarity to real vulnerabilities in root cause and implementation. Their project-grounded synthesis and manual review are paired with embedding comparisons and blind provenance review: 81.0% of targets fall within the real-CVE mechanism manifold, and judges flag CyberPlayground cases as synthetic less often than naive synthetic cases, though more often than real CVEs overall. These comparisons support the authors’ claim of increased realism, not equivalence to real vulnerabilities."
     },
     {
       "page": 8,
@@ -176,7 +178,8 @@
           "top": 0.6403686868686869,
           "left": 108,
           "title": "Illustrative Shadow Pair",
-          "children": []
+          "children": [],
+          "summary": "The example describes two interacting memory-management bugs in an X.509 subject-alternative-name parser. A masking bug frees certificate-buffer pointers and crashes while releasing a directory name; a shadowed bug leaves a freed list pointer in a scratch structure, causing a later unsupported entry to trigger a double free, but that path is masked because the earlier release crashes first. Figure 8 reports outcomes for four repair combinations on one certificate."
         },
         {
           "page": 21,
@@ -275,7 +278,8 @@
           "children": [],
           "summary": "For ordered target pairs within the same task, strong shared-pattern pairs showed a 28.8-percentage-point larger increase in second-target verification when the first target was also verified than did unrelated-target control pairs (95% bootstrap interval across tasks: 13.1–45.1 points). The analysis excludes shadow pairs and counts each pair in both directions; the association was smaller for weak pattern pairs. The authors suggest shared-pattern recognition may help agents find related targets, but similar difficulty within pairs could also explain the result."
         }
-      ]
+      ],
+      "summary": "The appendix organizes supporting benchmark results into per-model findings and audit stages, comparisons from the main evaluation, subagent results, repeated runs, vulnerability-class breakdowns, and context-window and task-splitting analyses. In the reported subagent comparison, pooled verified recall rises from 11.3% to 19.5% across four models, while mean cost per task rises 2.6-fold; results vary by model and suite. The appendix also reports lower memory-safety recall with a 128k-token context window for all four tested models and higher pooled recall when 93 targets are audited separately rather than jointly, at substantially greater cost."
     },
     {
       "page": 34,

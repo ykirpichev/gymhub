@@ -58,7 +58,8 @@
           "children": [],
           "summary": "Quality checks verify that Blender projects contain renderable meshes and packed textures, that camera poses and focal lengths are correct at every frame, and that rendered frames preserve the source sequence order. The agent checks sampled views for layout, proportions, materials, and lighting. After agent approval, a human reviewer watches the complete render beside the original video; this review is performed for every scene before release."
         }
-      ]
+      ],
+      "summary": "LLScenes is constructed by agentically modeling 1,000 outdoor DL3DV scenes and 1,000 indoor ScanNet++ scenes in Blender, reproducing their original camera intrinsics and poses. The agent builds explicit meshes, iteratively compares Cycles renders with source views and offset viewpoints for discrepancies, and reviews the full trajectory; each scene requires at least two preview rounds and human review before release. Quality checks verify renderable meshes, packed textures, camera settings, and complete frame order."
     },
     {
       "page": 4,

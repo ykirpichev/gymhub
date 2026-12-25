@@ -47,7 +47,8 @@
           "top": 0.09447095959595964,
           "left": 108,
           "title": "Decision and Grounding Heads",
-          "children": []
+          "children": [],
+          "summary": "The decision head independently scores each candidate using four projected role vectors—context, instruction, candidate, and readout—mixed by two MLP-Mixer blocks, then applies a temperature-scaled softmax; candidates do not interact within the head. The grounding head scores visual tokens and regresses FCOS box edges, selecting the highest-probability token’s box; its training combines soft-Gaussian token targets with cross-entropy, L1 regression weighted by 5, and generalized-IoU loss weighted by 2."
         },
         {
           "page": 5,
@@ -128,7 +129,8 @@
           "top": 0.8082941919191919,
           "left": 108,
           "title": "Single-Pass Visual Grounding",
-          "children": []
+          "children": [],
+          "summary": "In a single-pass COCO serving test, 27B answered six or seven questions per image in an average of 142 ms on one GPU (137 ms median, about 22 ms per answer), using requests averaging 604 tokens and peaking at 49.1 GB memory. For 30 grounding predictions, 27 met both IoU thresholds of 0.50 and 0.75; mean IoU was 0.83 and median 0.90. Three misses nevertheless had high in-box probability mass, showing that this confidence measure did not guarantee accurate boxes."
         }
       ],
       "summary": "The evaluation uses official Decision Index kits and JevalKit; predictions are argmax at temperature 1 without test-set fitting, unsupported inputs count as errors, and Vision is capped at 1.64 megapixels while video uses 16 frames. In the reported 27B comparison, Valen-Decision-1.5 leads on eight of nine shared tracks, with JevBench the exception by one task out of 231; its BANKING77 results also show a coverage–error trade-off when thresholds selected on validation data are applied to held-out tickets. These findings are limited to the stated benchmarks and protocol."
@@ -196,7 +198,8 @@
       "top": 0.09447095959595964,
       "left": 108,
       "title": "Contributors",
-      "children": []
+      "children": [],
+      "summary": "The contributor section lists four authors, their institutional affiliations, and the corresponding author’s contact information. It also acknowledges a recommendation concerning block-bidirectional attention and references a serving patch and a vLLM pull request."
     },
     {
       "page": 18,

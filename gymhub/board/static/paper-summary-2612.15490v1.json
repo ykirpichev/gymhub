@@ -23,7 +23,8 @@
           "top": 0.8292020202020203,
           "left": 317.25,
           "title": "Proactive Streaming Video Models",
-          "children": []
+          "children": [],
+          "summary": "Prior streaming-video methods determine when to respond using signals such as informativeness, query relevance, and evidence readiness; other approaches optimize decisions across time with reinforcement learning or temporal denoising. StreamJIT instead trains notification sequences to jointly satisfy event coverage, valid response windows, and notification-frequency requirements."
         },
         {
           "page": 3,
@@ -37,9 +38,11 @@
           "top": 0.51025,
           "left": 58.5,
           "title": "Evaluation of Proactive Video Interaction",
-          "children": []
+          "children": [],
+          "summary": "Proactive-video benchmarks assess online understanding, response timing, event coverage, false alarms, evolving requests, and appropriate silence, using metrics and protocols that vary across tasks. JIT-Respond complements them by measuring complete request fulfillment under notification-frequency requirements: RFR counts requests receiving all targets on time with no excess alerts."
         }
-      ]
+      ],
+      "summary": "Prior work on proactive streaming video addresses response timing, cross-time decisions, decoupled perception and generation, and evaluation of appropriate alerts and silence. The authors position StreamJIT as combining request-level sequence optimization with parallel candidate-answer preparation, and introduce RFR to assess timely fulfillment without excess alerts."
     },
     {
       "page": 3,
@@ -105,7 +108,8 @@
           "top": 0.740530303030303,
           "left": 317.25,
           "title": "Latency and Efficiency Analysis",
-          "children": []
+          "children": [],
+          "summary": "The authors report that StreamJIT has the lowest update time and delivery latency among compared methods; in the video-time comparison, it records 310 ms update time and 0.509 s delivery latency, with 42.67% RT-RFR. In a separate single-H100 execution-mode comparison, advance preparation reduces mean delivery latency to 0.92 s and median post-decision wait to 0.37 s versus 1.36 s and 0.89 s for triggered asynchronous execution, while matching serial RT-RFR at 38.96%."
         },
         {
           "page": 8,
@@ -115,7 +119,8 @@
           "children": [],
           "summary": "Ablations on the 77-request evaluation set show that removing the notification head raises recall to 68.42% but lowers precision to 8.81% and RFR to 22.08%, alongside substantially more alerts. Replacing sequence supervision with weighted binary cross-entropy lowers RFR from 38.96% to 27.27%; the authors report fewer missed events and extra notifications with sequence supervision on a 29-request held-out subset. Removing state supervision reduces recall, while removing the timing window or count constraint reduces precision, supporting the authors’ claim that event supervision and control of timing and alert counts jointly matter."
         }
-      ]
+      ],
+      "summary": "On the 77-request JIT-Respond evaluation set, StreamJIT reports 38.96% RFR, versus 27.27% for an always-silent policy, and leads the listed baselines on the reported external proactive-response metrics; it ranks second on both video-QA benchmarks. In three-run real-time testing on 11 shared targets, advance preparation yields 0.509 ± 0.050 s mean latency and 42.67 ± 1.15% RT-RFR. These results are specific to the stated datasets and protocols; ablations associate sequence supervision and notification constraints with better request fulfillment."
     },
     {
       "page": 9,

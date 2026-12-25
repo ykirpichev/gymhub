@@ -39,7 +39,8 @@
           "top": 0.7199368686868688,
           "left": 70.866,
           "title": "LUMI: Hierarchical Expert Caching Beyond Memory",
-          "children": []
+          "children": [],
+          "summary": "LUMI keeps dense model components on the GPU and manages routed experts in an inclusive storage–host–GPU cache, using fixed expert slots and per-layer anchor slots to reduce interference. During decoding it overlaps host-to-GPU copies of cached experts with SSD reads for misses; on an RTX 5090 laptop, this reduced measured latency from 1,019.8 to 902.4 ms per token under the stated cache and graph-replay conditions, without changing transfer order’s output."
         },
         {
           "page": 7,
@@ -114,7 +115,8 @@
           "children": [],
           "summary": "Across 20 Chinese and English queries, FusedSearch combined a six-result search with reading three pages in one tool call, versus four sequential calls for the search-then-fetch baseline. Median text returned to the model fell from 18,779 to 3,087 characters, and median tool latency fell from 12.4 to 6.8 seconds; FusedSearch was faster on all queries and never exceeded 8.3 seconds. These measurements exclude model time, so the latency savings with a model in the loop are at least as large. A deadline can omit pages: FusedSearch read 1.85 of three pages on average versus 2.15 for the baseline, sometimes requiring a later full-page fetch."
         }
-      ]
+      ],
+      "summary": "The experiments compare ESPA components with alternatives on matched hardware and report large-model inference, context reuse, and web-search results; for example, LUMI decodes DeepSeek-V4.1-Flash at 8.30 tokens/s versus 0.55 for oMLX on the same MacBook Pro. The authors report that all three hypotheses hold, but note that context-folding tests are synthetic and extraction can omit unmentioned entities; web-tool timings exclude model time and therefore are lower bounds on total savings."
     },
     {
       "page": 16,
@@ -233,14 +235,16 @@
           "top": 0.18369191919191924,
           "left": 70.866,
           "title": "Devices, Models and Protocol",
-          "children": []
+          "children": [],
+          "summary": "The appendix documents five evaluation devices, eleven models and their tested checkpoint encodings, and the throughput measurement protocol. Measurements generally use 8,192 fresh prefill tokens and 200 synchronized decode steps, with medians over three fresh-process runs except where noted; cache sizes and exceptions are specified, and “lossless” means native encodings with full routing."
         },
         {
           "page": 25,
           "top": 0.3634671717171717,
           "left": 70.866,
           "title": "Largest Model Run by Local Systems",
-          "children": []
+          "children": [],
+          "summary": "This appendix section points readers to the throughput results for NVIDIA laptops and RTX Spark in Table 3, and to Figure 2’s comparison of ESPA’s largest runnable model with the largest model reported by prior local inference systems. The excerpt provides no additional measurements or comparison details."
         },
         {
           "page": 25,

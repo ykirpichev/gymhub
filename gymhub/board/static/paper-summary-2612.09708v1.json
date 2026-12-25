@@ -162,7 +162,8 @@
           "top": 0.8128800505050504,
           "left": 70.866,
           "title": "Conclusion",
-          "children": []
+          "children": [],
+          "summary": "The authors describe a failure-driven post-training process that uses benchmark failures to build executable tasks and collect verified trajectories, reporting gains on targeted evaluations and some held-out tasks. Transfer is not uniform: the expert model’s APEX-Agents result improves on version 1.0 but falls below the base model on version 1.1, while the full model improves on Terminal-Bench and declines on TerminalWorld. They also caution that higher scores may require more tool calls or deliberation, potentially exhausting the context window."
         },
         {
           "page": 17,
@@ -188,7 +189,8 @@
       "top": 0.49826136363636364,
       "left": 70.866,
       "title": "Contributions",
-      "children": []
+      "children": [],
+      "summary": "This section lists project leads, core contributors, and other contributors, with each group arranged alphabetically, then provides the paper’s references. The excerpt documents personnel and bibliography rather than reporting technical findings."
     },
     {
       "page": 23,

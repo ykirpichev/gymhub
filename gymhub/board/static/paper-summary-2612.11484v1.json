@@ -39,7 +39,8 @@
           "page": 9,
           "left": 62.362,
           "top": 0.16915036406181325,
-          "children": []
+          "children": [],
+          "summary": "The authors adapt Muon by scaling each orthogonalized matrix update by 0.2√max(m,n), targeting an update RMS near 0.2, and applying Muon to most two-dimensional matrices while retaining AdamW for embeddings, language-model heads, ViT parameters, and non-matrix parameters. They split semantically distinct projection blocks before orthogonalization and introduce a 10-step Newton–Schulz schedule that, they report, brings even very small normalized singular values near 1 and raises Muon update RMS across parameters toward 0.2."
         },
         {
           "title": "2.4. Additional Architectural Details",
@@ -159,7 +160,8 @@
               "page": 21,
               "left": 62.362,
               "top": 0.24719618952594755,
-              "children": []
+              "children": [],
+              "summary": "MFlashKV extends long-context serving capacity by keeping complete session histories on SSD while retaining active-session indices, pinned blocks, and cached historical KV in HBM. Its planner uses lookahead block selections to deduplicate reads, resolve cache hits, and reserve HBM slots; asynchronous GPU-submitted SSD reads overlap preceding computation, with a separate completion step ensuring selected KV is ready before attention. Late reads cause waiting rather than changing model selections."
             },
             {
               "title": "3.3.3. Attention-FFN Disaggregation for Decoding",
@@ -235,7 +237,8 @@
           "page": 28,
           "left": 62.362,
           "top": 0.3751784674957537,
-          "children": []
+          "children": [],
+          "summary": "The mid-training recipe extends context in three sequential stages, reinitializing optimizer state at each stage and setting YaRN scale relative to the original 24K-token pretraining length. Stage 1 extends to 192K and Stage 2 to 1M tokens while mixing natural and trajectory data; Stage 3 performs trajectory-dominated supervised fine-tuning. The authors say the final stage provides a starting point for large-scale post-training."
         }
       ],
       "summary": "Mid-training adds filtered, refined, and rebalanced agentic trajectories to natural data, targeting long-context understanding, broad capability coverage, frontier-level task depth, and generalization across deployment harnesses. The data spans six agentic verticals and includes expert-designed tasks requiring hundreds of interaction turns. Training proceeds through context extensions from 24K to 192K and then 1M tokens using YaRN, followed by trajectory-focused supervised fine-tuning; natural data remains substantial during the extension stages to support long-range dependencies and limit forgetting."
@@ -273,7 +276,8 @@
               "page": 31,
               "left": 62.362,
               "top": 0.7796279799023625,
-              "children": []
+              "children": [],
+              "summary": "The coding case study describes MSynth’s standard and targeted task-synthesis pipelines and their shared Mill refinement loop. Mill keeps the task statement and base environment fixed while refining tests and proof artifacts through authoring, agent-free mechanical checks, verifier-blind rollout review, and bounded rule-based control; candidates that remain unsolvable or disputed are filtered unless a usable fallback exists. The excerpt also describes repository mining, online failure-pattern mining, and workspace-snapshot replay, with targeted tasks co-trained alongside broad tasks to reduce reported risks to general coding competence."
             }
           ],
           "summary": "MSynth is an automated system for producing RL tasks across agentic domains in Harbor format: a solution-agnostic Query, reproducible World, and verifier hidden from the policy during rollout. A broad pipeline is complemented by targeted sources—weak capability categories, de-identified online failures, and opt-in workspace snapshots—and all candidates pass through Mill. Mill uses context-isolated Author, Solver, and Reviewer agents plus bounded, rule-based review iterations to reduce false negatives and false positives before tasks enter the RL pool; unresolved tasks are rejected unless a usable fallback remains."
@@ -395,14 +399,16 @@
               "page": 49,
               "left": 62.362,
               "top": 0.48131822447113043,
-              "children": []
+              "children": [],
+              "summary": "The section presents four bidirectional rollout–training optimizations. Tree-MSA merges calls from a trajectory into a prefix tree so shared prefixes are computed once under tree attention, preserving the authors’ claimed exact loss and gradient equivalence; main-path-first packing reduces repeated prefixes across fixed-capacity rows. Rollout routing statistics guide expert placement and duplication, while Rollout Anchor Replay trains a speculative draft model at actual rollout anchor positions: on one coding RL task, the reported expected acceptance length stays around 4.4–4.6 with RAR, unlike the decline from 4.42 to 4.23 for a frozen draft over the stated early-to-late step windows. Reusing frozen, aligned visual features reportedly improves multimodal RL throughput by 4.6%."
             },
             {
               "title": "6.4.3. Tiered Online Fault Tolerance",
               "page": 53,
               "left": 62.362,
               "top": 0.18282079606599433,
-              "children": []
+              "children": [],
+              "summary": "Forge uses tiered recovery for RL failures: asynchronous per-iteration snapshots of model and optimizer state limit lost progress to one iteration, while accelerator weight handles retained by a local daemon allow a replacement inference instance to reclaim live weights in about 7 seconds. Health telemetry distinguishes worker crashes, which restart in place, from hardware faults, which trigger standby-node replacement. Standby nodes also serve as low-priority rollout workers and contribute memory and storage until preempted or needed for failover."
             },
             {
               "title": "6.4.4. AFlow: Zero-Intrusion Agent Execution Framework",
@@ -412,7 +418,8 @@
               "children": [],
               "summary": "AFlow lets black-box agent harnesses participate in RL without modifying either the harness or training engine. An OpenAI- and Anthropic-compatible inference gateway binds requests to training tokens, behavior log-probabilities, and trajectory metadata, injects sampling and budget parameters, and classifies calls to control policy-gradient masking and termination. Its declarative task layer, modular Agent and Service abstractions, and distributed runtime support existing task formats, replaceable harnesses, and thousands of persistent sessions, including multi-worker workflows."
             }
-          ]
+          ],
+          "summary": "Forge co-optimizes rollout and training infrastructure for large-scale post-training, including workload-aware prefill/decode role switching and expert scheduling. The excerpt reports 5–10-second in-place role transitions and says predictive rollout scheduling improves effective rollout throughput by 51% over a fixed prefill/decode split and 13% over reactive switching. It also describes time-multiplexing more than 40 domain experts to address skewed scoring demand, though the excerpt does not provide a complete evaluation of the infrastructure."
         },
         {
           "title": "6.5. Standard Benchmark Evaluation",
@@ -456,7 +463,8 @@
                   "page": 58,
                   "left": 62.362,
                   "top": 0.11402796089750446,
-                  "children": []
+                  "children": [],
+                  "summary": "The section documents two MiniMax-M4-generated 3D demonstrations. The Blender masonry arch uses a 5 m span and a 0.38 m-thick keystone, showing timber centering during assembly and its removal after closure; an interactive 200-hook Jacquard model uses 80 demonstration-generated punched cards to control hook motion and warp–weft interlacing."
                 },
                 {
                   "title": "6.6.1.2. Game",
@@ -519,14 +527,16 @@
       "page": 64,
       "left": 62.362,
       "top": 0.4309339699960803,
-      "children": []
+      "children": [],
+      "summary": "The conclusion presents MiniMax-M4 as an open-weight, natively multimodal mixture-of-experts model with 2.74T total parameters, 66B active parameters, and a 1M-token context window, and claims higher throughput and lower latency than several open-weight models on GB300 in the evaluated serving configurations. It identifies limitations in pre-training coverage and scale, mid-training data, practical computer-use efficiency, and realism and physical fidelity in generated 3D and video; the excerpt does not provide full details of these limitations or supporting benchmark conditions."
     },
     {
       "title": "A. Contributors",
       "page": 75,
       "left": 62.362,
       "top": 0.14540973286296308,
-      "children": []
+      "children": [],
+      "summary": "This appendix lists the report’s contributors in alphabetical order by name. The excerpt continues the list across two pages and documents contributor attribution rather than technical findings."
     },
     {
       "title": "B. Evaluation Details",

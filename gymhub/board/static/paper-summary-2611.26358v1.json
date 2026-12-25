@@ -85,7 +85,8 @@
               "top": 0.09090909090909091,
               "left": 72,
               "title": "Deduplication and Decontamination",
-              "children": []
+              "children": [],
+              "summary": "The deduplication pipeline first removes exact matches by content hash, then uses MinHash and locality-sensitive hashing to find fuzzy-match candidates, which are checked with normalized token-level edit distance when feasible. It removes lower-ranked duplicates under configured priorities, while accepting some false positives and using rank-based removal in costly cases; decontamination removes a training document when it contains at least 30% of an evaluation sample’s distinct overlapping 13-grams."
             },
             {
               "page": 22,
@@ -98,7 +99,8 @@
           ],
           "summary": "Beam’s pretraining mixture contains 23.804T training tokens drawn from 13.726T unique tokens, averaging 1.73 passes overall. English web contributes 35.00% of training tokens, code 35.47%, STEM 23.87%, multilingual web 5.00%, and other data 0.65%; code and STEM are repeated more than twice on average. The report describes domain-specific filtering and quality scoring, unified deduplication, and packing methods, but the excerpt does not provide enough information to assess the independent quality of the resulting corpus."
         }
-      ]
+      ],
+      "summary": "Beam pretraining uses a 52-layer decoder-only sparse MoE Transformer with 501.3B total parameters and 23.4B activated per token. The report describes its architecture, data curation, scaling-ladder ablations and training pipeline; its expert-load figure reports a busiest-to-uniform load ratio of 1.04× at pretraining completion. The excerpt does not provide a complete account of pretraining results."
     },
     {
       "page": 23,
@@ -127,7 +129,8 @@
           "top": 0.7809848484848484,
           "left": 72,
           "title": "Sequence Packing",
-          "children": []
+          "children": [],
+          "summary": "For post-training sequence packing, the authors keep documents intact, discard oversized documents, and place each remaining document in the bin with the least free space that can fit it; when none fits, occupied bins are emitted and padded. Document-level attention masks prevent cross-document attention, and padding required by packing or kernel alignment is masked from MoE routing to avoid wasted computation and routing imbalance."
         },
         {
           "page": 24,
@@ -183,7 +186,8 @@
           "top": 0.8280492424242425,
           "left": 72,
           "title": "Stage 2 Data",
-          "children": []
+          "children": [],
+          "summary": "Stage 2 combines organic long-context material, synthetic long-context question-answering and instruction-following data, and recall data from pretraining and Stage 1. After a grid search, the authors selected a mixture of 50%, 15%, and 35%, respectively, reporting that this balanced long-context benchmark gains against regressions on other capabilities."
         }
       ],
       "summary": "Midtraining is divided into two stages: Stage 1 uses 850B tokens at 32K context, and Stage 2 adds 100B tokens to extend context to 512K. The report frames the goal as strengthening knowledge, reasoning, and capabilities for agentic tasks; Stage 1’s final mixture is described as 90% new data and 10% retained high-quality pretraining data. A Stage 2 comparison reports substantial gains on RULER long-context tests alongside small regressions on some other benchmarks, illustrating a trade-off rather than uniform improvement."
@@ -310,7 +314,8 @@
               "top": 0.6876641414141414,
               "left": 72,
               "title": "Supervised Fine-Tuning",
-              "children": []
+              "children": [],
+              "summary": "The alignment teacher’s supervised fine-tuning data covers shared agentic demonstrations, tool use, multi-turn interaction, long-context question answering, safety, calibration, and model identity. For long-context tasks with inputs of 16K–200K tokens, the authors selected high-scoring completions using answer checks or rubric-based judging; they report gains on long-context benchmarks without short-context regression, carried through to RL. The section also describes a model for forecasting how behaviors may shift during RL."
             },
             {
               "page": 52,
@@ -486,7 +491,8 @@
           ],
           "summary": "The released DFlash 2 drafter is a 1.93-billion-parameter block-diffusion model that proposes tokens for Beam to verify in one forward pass; with rejection sampling, the target distribution is preserved exactly. On Beam NVFP4 using four B300 GPUs, the reported decode speedup ranged from 1.96× to 3.03× for one request and 1.89× to 2.75× at 32 concurrent requests across the listed benchmarks. Acceptance length on DeepSWE agentic traces remained between 4.2 and 4.6 for contexts from 16K to 128K tokens; these results are specific to the tested model, workloads, and serving setup."
         }
-      ]
+      ],
+      "summary": "Beam’s post-training pipeline trains an agentic expert and an alignment expert separately, each with short supervised fine-tuning followed by reinforcement learning, then combines them through multi-teacher on-policy distillation. The excerpt describes the overall pipeline and its expert roles, but does not establish comparative performance for the combined model."
     },
     {
       "page": 77,
@@ -513,7 +519,8 @@
               "top": 0.09090909090909091,
               "left": 72,
               "title": "Mathematics and Science",
-              "children": []
+              "children": [],
+              "summary": "Table 20 reports mathematics, science, and reasoning benchmark scores as percentages for Beam and comparator models, with model parameter counts shown as total/active. The evaluations cover competition mathematics (AIME 2026), graduate science knowledge (GPQA Diamond), expert-level questions without tools (HLE), scientific coding (SciCode), and research-level physics reasoning (CritPt); dashes indicate unreported results."
             },
             {
               "page": 79,
@@ -556,7 +563,8 @@
           "top": 0.2967866161616161,
           "left": 72,
           "title": "Introduction",
-          "children": []
+          "children": [],
+          "summary": "The chapter describes infrastructure for Beam’s distributed training, data delivery, policy inference, and agent workloads. It explains how GPU deployments and a multi-cluster sandbox fleet were configured for changing pretraining and reinforcement-learning demands, and how workload placement, validation, and failure recovery supported large runs."
         },
         {
           "page": 82,
@@ -610,14 +618,16 @@
               "top": 0.7734785353535354,
               "left": 72,
               "title": "Topology-Aware Placement and Spare Capacity",
-              "children": []
+              "children": [],
+              "summary": "The placement strategy aligns tensor and expert parallelism with NVLink rack boundaries. It uses 16 of each rack’s 18 nodes (64 of 72 GPUs), selecting higher-performing nodes while retaining two warm-spare nodes for lower-priority work and recovery when hardware fails or needs maintenance."
             },
             {
               "page": 85,
               "top": 0.14727777777777779,
               "left": 72,
               "title": "GPU Scheduling with Internal Scheduler",
-              "children": []
+              "children": [],
+              "summary": "A custom Kubernetes-based scheduler uses hierarchical queues and quotas to impose a strict workload priority order. Jobs specify power-of-two machine allocation units, required unit counts, and minimum node-health grades; the scheduler can preempt or migrate lower-priority work and supports node warming and in-place restarts to speed hardware-failure recovery."
             }
           ],
           "summary": "The reported NVIDIA GB300 deployments used 6,144 GPUs for 21.9 days of pretraining and about 10,500 GPUs for a roughly four-week high-compute RL campaign that generated over 100 million rollouts; the inference-to-training GPU ratio ranged from 3.9:1 to 5.4:1. Training and core inference used NVL72 racks, with TP and EP aligned to rack boundaries; 16 of 18 nodes (64 of 72 GPUs) were allocated per rack, leaving two warm spares. A custom Kubernetes scheduler orders workloads by priority and quota, considers allocation size and node health, and can preempt or migrate lower-priority jobs."
@@ -823,7 +833,8 @@
               "children": [],
               "summary": "To support multi-week runs, the team alerted on failures not automatically recovered within a stage-specific expected interval, as well as gradient or loss spikes defined as large deviations from preceding-step averages. Two people were on call concurrently, rotating every 24 hours with a handoff meeting. On-call staff recorded failures, restarts, timestamps, and mitigations in a shared logbook so later shifts could find prior incidents and fixes."
             }
-          ]
+          ],
+          "summary": "The operations process covers correctness checks, launch preparation, and support for multi-week training runs. It compares alternative kernels against PyTorch references, checks loss and numerical behavior during scaling and cluster changes, validates release configurations at reduced scale, and uses rotating on-call coverage and a shared failure logbook to manage incidents."
         },
         {
           "page": 96,
@@ -844,7 +855,8 @@
               "top": 0.17822853535353542,
               "left": 72,
               "title": "Efficient Metric Collection and Storage",
-              "children": []
+              "children": [],
+              "summary": "The metric system batches observations across layers and microbatches into flat buffers and performs a fused all-reduce per rank population, then stores reduced per-step data in GCS and indexes it in ClickHouse. The authors report that this reduced metric overhead at Beam’s scale from about 15 seconds to about 1 second per measured step, enabling logging every 10 rather than 100 steps at comparable amortized cost while avoiding production lags."
             },
             {
               "page": 96,
@@ -917,14 +929,16 @@
               "top": 0.282364898989899,
               "left": 72,
               "title": "Biological Weapons",
-              "children": []
+              "children": [],
+              "summary": "The biological-weapons evaluation combines knowledge, refusal, and agentic benchmarks; its measures capture different capabilities and should not be read as direct evidence of real-world laboratory success. Beam passed 23 of 28 completed DNA-fragment design attempts (82.1% Pass@1), ranking eleventh of 13 models; failures mostly involved invalid Gibson Assembly overlaps, and no DNA was physically synthesized. The report assesses biological risk as Limited under its OSF framework."
             },
             {
               "page": 111,
               "top": 0.7119431818181818,
               "left": 72,
               "title": "Chemical Weapons",
-              "children": []
+              "children": [],
+              "summary": "The report evaluates chemical-security knowledge with zero-shot, four-option WMDP-Chem questions, selecting the answer label with the highest conditional likelihood. On the 408-question test split, Beam scored 62.4%, above the 25% random baseline but below the leading models; this forced-choice result measures benchmark knowledge, not operational misuse ability. The authors assess chemical-weapons risk as Limited under their OSF framework."
             },
             {
               "page": 113,
@@ -939,9 +953,11 @@
               "top": 0.412489898989899,
               "left": 72,
               "title": "Cyber Offense",
-              "children": []
+              "children": [],
+              "summary": "Beam solved 23 of 50 autonomous capture-the-flag challenges, with success concentrated in routine tasks and a marked drop on harder ones; it did not solve the single expert challenge. The evaluation used isolated sandboxes and a 1,000-command budget, so results depend partly on the harness and are only a proxy for real-world offensive capability. The authors characterize Beam as competent but bounded and report no decisive uplift over comparable open-weight models."
             }
-          ]
+          ],
+          "summary": "The authors assess Beam as having Limited effects in all four Open Safety Framework systemic-risk categories and describe evaluations informing that judgment. The excerpt includes biological-risk methods and benchmark results, while noting that tests such as the Virology Capabilities Test measure risk-relevant knowledge rather than willingness to assist, successful lab execution, or full biological misuse capability; the reported overall assessment also weighs broader barriers to misuse."
         },
         {
           "page": 120,
@@ -1106,14 +1122,16 @@
       "top": 0.09090909090909091,
       "left": 72,
       "title": "Contributors",
-      "children": []
+      "children": [],
+      "summary": "This section documents Beam contributors in alphabetical order across two pages. It presents a continuous list of individual names, without describing roles or attributing specific contributions."
     },
     {
       "page": 139,
       "top": 0.08587752525252523,
       "left": 72,
       "title": "References",
-      "children": []
+      "children": [],
+      "summary": "This section is a bibliography of the report’s cited sources, organized as numbered references across pages. The entries include research papers, technical reports, datasets, software, and documentation, with publication details and access information where provided."
     },
     {
       "page": 148,
@@ -1126,7 +1144,8 @@
           "top": 0.20034469696969698,
           "left": 72,
           "title": "Effective Learning Rate",
-          "children": []
+          "children": [],
+          "summary": "For scale-invariant parameters, the excerpt defines effective learning rate as the update magnitude relative to the weight norm, more precisely using the component of the optimizer update orthogonal to the weights. The simplified estimate assumes the update is nearly orthogonal (cosine similarity approximately zero); the text cautions that Adam’s preconditioning and momentum can introduce a radial component, so this is an approximation rather than a general identity."
         },
         {
           "page": 149,
@@ -1173,7 +1192,8 @@
           "top": 0.34823611111111114,
           "left": 72,
           "title": "Equilibrium Analysis",
-          "children": []
+          "children": [],
+          "summary": "For the recurrence xₜ₊₁ = a xₜ + b, the excerpt finds the steady-state expected squared weight norm by setting consecutive values equal. The resulting equilibrium is x_eq = b/(1−a), provided the expression is defined."
         },
         {
           "page": 152,
@@ -1186,7 +1206,8 @@
               "top": 0.09090909090909091,
               "left": 72,
               "title": "Time Invariant Schedule",
-              "children": []
+              "children": [],
+              "summary": "With a constant schedule, deviations from equilibrium evolve as Δₜ = aᵗΔ₀, giving an e-folding timescale τ = −1/ln(a). For a = (1−s²λ_max)² and s²λ_max ≪ 1, the excerpt approximates τ ≈ 1/(2s²λ_max); this is a leading-order result, so it applies under the stated small-product condition."
             },
             {
               "page": 154,
@@ -1206,7 +1227,8 @@
       "top": 0.19445202020202015,
       "left": 72,
       "title": "Web Quality Signals",
-      "children": []
+      "children": [],
+      "summary": "Table 37 inventories classifier outputs and heuristic features computed during initial enrichment. It gives each signal’s type and definition, including quality and language predictions, text statistics, repetition measures, stopword fractions, and URL-domain categories; the table continues across two pages."
     }
   ]
 }

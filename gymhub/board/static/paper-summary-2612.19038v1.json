@@ -9,7 +9,8 @@
       "top": 0.7271679292929293,
       "left": 70.866,
       "title": "Introduction",
-      "children": []
+      "children": [],
+      "summary": "The introduction frames monocular 3D grounding as locating instruction-referred objects directly in metric 3D space, including cases requiring semantic, commonsense, or spatial reasoning that may not follow 2D image relationships. It presents ArcheOne-3D and a dataset of 858K images, 4.69M 3D boxes, and 8.50M instruction-response pairs; the authors report 27.3% in-domain 3D AP, 66.4% with depth, and a 4.2% RoboTwin2.0 success-rate gain after initializing VLA policies from the model."
     },
     {
       "page": 3,
@@ -161,7 +162,8 @@
           "top": 0.45187373737373737,
           "left": 70.866,
           "title": "Result on Omni3D",
-          "children": []
+          "children": [],
+          "summary": "On Omni3D, ArcheOne-3D achieves 26.7% overall AP without depth, which the authors report is the best among compared methods, including OVMono3D and GR3D. With depth input, its AP rises to 33.6%; the authors report this exceeds GR3D by 8.2% and present the result as evidence that the model can use explicit geometric information."
         },
         {
           "page": 15,
@@ -171,7 +173,8 @@
           "children": [],
           "summary": "The qualitative comparisons show examples across label, 2D box and point prompts, free-form descriptions, knowledge questions, and spatial-relation tasks; the authors say ArcheOne-3D better identifies targets and estimates metric 3D boxes than the displayed alternatives. Additional visualizations on ScanNet and other out-of-domain benchmarks illustrate localization from unseen scenes and descriptions. These are qualitative claims based on figures, not quantitative evidence of generalization."
         }
-      ]
+      ],
+      "summary": "On Omni3D, the authors report that ArcheOne-3D reaches 26.7% overall AP without depth, outperforming the compared detectors and GR3D; adding depth raises AP to 33.6%, which they report is 8.2% above GR3D. Qualitative comparisons are described as showing better target identification and 3D box prediction, including on out-of-domain benchmarks, but the excerpt provides no quantitative results for those visual comparisons."
     }
   ]
 }

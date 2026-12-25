@@ -38,7 +38,8 @@
           "top": 0.700040404040404,
           "left": 65.197,
           "title": "3.2 Task Skills and Environment MCPs",
-          "children": []
+          "children": [],
+          "summary": "OpenSauce separates task skills, which describe task strategy, applicability conditions, and observed failures independently of a platform, from environment MCPs, which document a platform’s capabilities, conventions, characteristics, and operating limits. This reduces the potential artifact count from Ntask × Nplat platform-specific programs to Ntask + Nplat reusable descriptions. The authors present this as one simple organization, not an established optimal format; an environment MCP need not implement the standard MCP specification and is also used directly by programs at rollout."
         },
         {
           "page": 6,

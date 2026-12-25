@@ -46,7 +46,8 @@
           "top": 0.49000126262626265,
           "left": 58.5,
           "title": "Joint Motion-Action Post-Training",
-          "children": []
+          "children": [],
+          "summary": "Post-training couples a pretrained motion expert with an action expert initialized from a pretrained vision-language-action model. Separate Transformers predict object motion and robot actions, while bidirectional attention lets them exchange information; training combines their flow-matching losses, weighting the motion loss by 0.1 in the main experiments."
         },
         {
           "page": 5,
@@ -84,7 +85,8 @@
               "top": 0.34226515151515147,
               "left": 58.5,
               "title": "Evaluation on LIBERO",
-              "children": []
+              "children": [],
+              "summary": "On LIBERO, one model is post-trained on 1,693 filtered demonstrations pooled across 40 tasks in four suites. Evaluated without further tuning on LIBERO-Plus across 10,030 trials with environmental and instruction perturbations, ScaleMore achieves a reported 90.0% success rate, above the listed baselines; its in-domain result is 98.8%."
             },
             {
               "page": 6,
@@ -102,7 +104,8 @@
           "top": 0.5950681818181818,
           "left": 317.25,
           "title": "Evaluation on Real-world Tasks",
-          "children": []
+          "children": [],
+          "summary": "Real-world evaluation uses an Astribot S1 with two 7-DoF arms, a head-mounted camera, and two wrist cameras. Across four tasks, the reported mean success rate is 62.50%, compared with 45.83% for π0.5 and 11.46% for μ0; ScaleMore leads each task, though the excerpt’s stated 24 evaluation trials per task does not explain the table’s percentage increments."
         },
         {
           "page": 7,
@@ -131,7 +134,8 @@
               "top": 0.4690530303030303,
               "left": 58.5,
               "title": "Benefits from Motion to Action",
-              "children": []
+              "children": [],
+              "summary": "In qualitative comparisons with π0.5, the authors report that ScaleMore predicts object placement positions more accurately, helping guide successful execution. They also cite motion-pretraining ablations as quantitative evidence that scaling motion pretraining improves manipulation, but this excerpt gives no specific result values."
             }
           ],
           "summary": "The authors report log-linear decreases in motion-training loss as either compute or motion-expert capacity increases, with the trend continuing at the largest tested settings; resource limits led them to use the 2.8B model in the main experiments. In a controlled noise test on 500 RoboTwin object trajectories, latent motion representations reconstruct with lower error than explicit 3D coordinates, and the 1024-dimensional latent features outperform 512-dimensional features. The excerpt also describes more accurate placement in a qualitative comparison with π₀.₅ and says ablations support benefits for manipulation, without giving their numerical results here."
@@ -141,16 +145,19 @@
           "top": 0.6655492424242424,
           "left": 58.5,
           "title": "Ablation Study",
-          "children": []
+          "children": [],
+          "summary": "RoboTwin 2.0 out-of-domain ablations report 54.04% success when latent motion is replaced by explicit coordinates, 54.82% with a video backbone, and 55.96% without motion pretraining, versus 61.24% for the full 2.8B model. Removing the motion expert or motion-action attention yields 46.00% and 58.86%, respectively; success rises from 57.78% at 0.4B to 60.14% at 0.9B and 61.24% at 2.8B. The authors interpret these comparisons as evidence for latent motion, pretraining, and cross-expert interaction."
         }
-      ]
+      ],
+      "summary": "The experiments evaluate post-trained ScaleMore on three simulation benchmarks and four real-world manipulation tasks, using success rate as the primary metric. On RoboTwin 2.0, the reported average success rate is 73.96%, versus 61.65% for the strongest listed baseline; ScaleMore also reports 90.0% on LIBERO-Plus and 70.7% on RoboCasa24. The excerpt describes benchmark protocols and results but does not provide the complete real-world evaluation setup."
     },
     {
       "page": 8,
       "top": 0.6171199494949495,
       "left": 317.25,
       "title": "Conclusion",
-      "children": []
+      "children": [],
+      "summary": "The conclusion presents ScaleMore as a framework for object-centric motion modeling that combines a 3D-grounded motion tokenizer, action-free pretraining on heterogeneous videos, and joint motion-action post-training without cross-embodiment alignment. The authors claim empirical scaling behavior and improved downstream generalization across simulated and real-world evaluations; they identify open-world settings and long-horizon manipulation as future work."
     },
     {
       "page": 13,
@@ -174,7 +181,8 @@
           "children": [],
           "summary": "The motion and action experts share a Transformer design but have separate parameters and hidden widths of 2816 and 1024. In a flow-matching framework, each conditions on timestep and the PaliGemma vision-language context to predict velocity fields for noisy motion tokens or noisy action chunks. During joint post-training and inference, bidirectional attention connects the experts across all 18 Transformer blocks, using shared temporal rotary embeddings and learned slot embeddings to distinguish the four motion slots."
         }
-      ]
+      ],
+      "summary": "ScaleMore’s motion tokenizer uses frozen DVLT video features (768 dimensions) and a six-block object-centric Transformer to produce four 1,024-dimensional motion tokens per frame; a two-block auxiliary decoder reconstructs 3D point trajectories during training. Its motion and action experts use separate 18-block Transformers, with hidden widths of 2,816 and 1,024, respectively, and jointly predict flow-matching velocity fields through bidirectional attention over vision-language context and motion-action tokens."
     },
     {
       "page": 13,
@@ -187,14 +195,16 @@
           "top": 0.5281439393939394,
           "left": 317.25,
           "title": "Availability of Data Annotations",
-          "children": []
+          "children": [],
+          "summary": "The motion corpus comprises 14 subsets spanning human demonstrations, real-world robot trajectories, and simulation. For datasets with geometry, object points are sampled from initial masks and propagated using object poses; for specified unannotated sources, the authors reuse released trajectory annotations or generate them with their pipeline. Table 7 lists hours and clip or episode counts for each source and subtotal."
         },
         {
           "page": 14,
           "top": 0.694945707070707,
           "left": 58.5,
           "title": "Automatic Annotation Pipeline",
-          "children": []
+          "children": [],
+          "summary": "The authors’ five-step annotation pipeline grounds manipulated objects from task descriptions, segments periods of motion, tracks 3D points, filters clips, and constructs training windows. Tracking uses estimated depth, camera parameters, and poses with TAPIP3D; clips with fewer than 16 trajectories are discarded, as are near-static clips or those where no more than half the points exceed 10 units of spatial extent. Retained windows contain 11 frames and corresponding trajectories."
         }
       ],
       "summary": "The motion corpus combines 14 sources spanning human demonstrations, real-world robot trajectories, and simulation: 171.84 hours of human data, 110.26 hours of robot data, and 74.27 hours of simulated data, totaling 356.37 hours and 548,570 clips or episodes. For sources without geometric annotations, the authors describe grounding objects, segmenting dynamic intervals, and tracking 3D points using estimated depth and camera information. Filtered training windows contain 11 frames and corresponding 3D trajectories; some annotations are reused from prior releases, while others are generated by this pipeline."
@@ -204,14 +214,16 @@
       "top": 0.4533611111111111,
       "left": 58.5,
       "title": "Training of Motion Tokenizer",
-      "children": []
+      "children": [],
+      "summary": "The motion tokenizer is trained to reconstruct 32 object-point trajectories per sample, with the DVLT backbone frozen and the motion encoder and auxiliary decoder jointly optimized. Training uses AdamW at a learning rate of 10⁻⁴, 1,000 warmup updates, batch size 256, and 50,000 updates; afterward, the decoder is discarded and the encoder is frozen for motion-expert pretraining."
     },
     {
       "page": 15,
       "top": 0.7564179292929293,
       "left": 58.5,
       "title": "Pretraining of Motion Expert",
-      "children": []
+      "children": [],
+      "summary": "The motion expert is pretrained to predict motion-token flow conditioned on an initial image and language instruction, using targets from the frozen motion tokenizer and a frozen VLM. The expert alone is optimized with AdamW at 10⁻⁴, 1,000 warmup updates, batch size 256, and 50,000 updates; its resulting checkpoint initializes the expert for downstream joint post-training."
     },
     {
       "page": 15,
@@ -294,7 +306,8 @@
               "top": 0.5058573232323232,
               "left": 58.5,
               "title": "Out-of-domain Evaluation on LIBERO-Plus",
-              "children": []
+              "children": [],
+              "summary": "On LIBERO-Plus, the authors report that ScaleMore improves overall out-of-domain success from 84.4% for π₀.₅ to 90.0% without further tuning. The largest reported gains are under robot initial-state perturbations (88.19%, +14.59 percentage points) and camera perturbations (86.12%, +7.72 points); the excerpt attributes these results to improved generalization from motion priors."
             },
             {
               "page": 18,
@@ -329,16 +342,19 @@
           "top": 0.28904797979797986,
           "left": 317.25,
           "title": "Training Details",
-          "children": []
+          "children": [],
+          "summary": "Training uses a frozen motion tokenizer to generate targets from two external-camera views; view and slot embeddings distinguish the concatenated tokens while temporal RoPE positions are shared across aligned time steps. Actions have seven dimensions, and states and actions are normalized per dimension using their training-data first and 99th percentiles. At inference, the policy predicts 50-step action chunks and executes 20 steps before replanning."
         },
         {
           "page": 18,
           "top": 0.5535227272727272,
           "left": 317.25,
           "title": "Detailed Results",
-          "children": []
+          "children": [],
+          "summary": "On RoboCasa24, ScaleMore achieves 70.72% overall success, compared with 36.14% for the authors’ reproduced μ0 baseline, and has higher per-task success on 23 of 24 tasks. The results cover diverse kitchen manipulation, including articulated objects, object transport, and appliance interaction."
         }
-      ]
+      ],
+      "summary": "On RoboCasa24, the policy is trained from 1,200 demonstrations and evaluated over 150 trials per task across three seeds, for 3,600 trials total. ScaleMore achieves 70.72% overall success and, according to the authors, exceeds their reproduced μ₀ baseline on 23 of 24 tasks. The policy uses motion targets from both external-camera views and replans after executing 20 steps of each predicted 50-step action chunk."
     },
     {
       "page": 18,
@@ -351,7 +367,8 @@
           "top": 0.7829621212121212,
           "left": 317.25,
           "title": "Task and Evaluation Setup",
-          "children": []
+          "children": [],
+          "summary": "The evaluation uses an Astribot S1 with two 7-DoF arms on four tasks: pick and place, stacking cups, arranging flowers, and hammering pegs. Each task has 400 demonstrations and 24 evaluation trials; policies receive head- and wrist-camera images, robot state, and a language instruction. The trials cover 20 task variations in total."
         },
         {
           "page": 19,
@@ -368,7 +385,8 @@
           "title": "Detailed Results",
           "children": []
         }
-      ]
+      ],
+      "summary": "The section documents real-robot evaluation with an Astribot S1 on four manipulation tasks, using 400 demonstrations per task and 24 trials per task across 20 task variations. It also reports separate per-task post-training and qualitative comparisons; the excerpt describes the setup, configuration, and selected outcomes rather than providing the full numerical results for the real-world comparison."
     },
     {
       "page": 20,

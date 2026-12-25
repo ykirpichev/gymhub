@@ -33,7 +33,8 @@
           "children": [],
           "summary": "Existing agent–world-model joint training either maintains separate models or uses one shared backbone, which can let the agent internalize action-outcome prediction. The excerpt says that these approaches still supervise world models using real next states rather than the agent’s task outcome. CoWISE instead rewards predictions according to that outcome, with the stated aim of giving the agent and world model a shared sense of which information matters for the task."
         }
-      ]
+      ],
+      "summary": "Prior work uses world models for planning, action verification, agent training, and world knowledge, but commonly trains them to match real next states or uses predefined alternative prediction forms. Some methods jointly train agents and world models, including shared-backbone approaches, while retaining next-state supervision. CoWISE’s stated distinction is to start with diverse transition descriptions and use task performance to shape both what the world model predicts and how it expresses it."
     },
     {
       "page": 2,
@@ -70,7 +71,8 @@
           "top": 0.6030502797277554,
           "left": 306.142,
           "title": "Joint Reinforcement Learning",
-          "children": []
+          "children": [],
+          "summary": "During joint reinforcement learning, agent generations receive trajectory-level task advantage, while a world-model generation receives a scaled version when the agent reviews its prediction. This gives useful predictions more credit through their association with successful trajectories, without requiring comparison against the real observation. The method also penalizes invalid outputs, rejected actions, unchanged revisions, and revisions; both roles are optimized in the shared backbone using role-balanced losses."
         }
       ],
       "summary": "CoWISE uses one LLM backbone for both agent and world-model roles, selected through role prompts. At each step the agent proposes an action, the world model predicts its outcome in text or through a persistent Python-program and JSON-belief workspace, and the agent keeps or revises the action; only the final action is executed, with at most K revisions. Cold-start training teaches acting, reviewing, and diverse transition prediction from expert-derived data. Joint reinforcement learning then credits both roles using task outcomes, while penalties discourage invalid outputs, rejected actions, unchanged revisions, and revisions."
@@ -86,21 +88,24 @@
           "top": 0.3712504008837259,
           "left": 306.142,
           "title": "Experimental Settings",
-          "children": []
+          "children": [],
+          "summary": "The evaluation covers ALFWorld, ScienceWorld, WebShop, and HotpotQA, using API-called models alongside trainable baselines and CoWISE with Qwen2.5-7B-Instruct or Qwen3.5-9B backbones. The reported metrics are success rates for ALFWorld and ScienceWorld, task score and success for WebShop, and exact match and F1 for HotpotQA; the average uses selected overall success and exact-match measures. CoWISE inference permits up to three revisions per step by default."
         },
         {
           "page": 6,
           "top": 0.6202271080544964,
           "left": 70.866,
           "title": "Main Results",
-          "children": []
+          "children": [],
+          "summary": "The authors report that CoWISE achieves the best results across all four benchmarks with both tested backbones, with average gains of 7.9 and 5.6 points over the strongest baseline for the 7B and 9B models, respectively. They note the largest gains on ScienceWorld and WebShop, and report that next-observation world-model supervision added to GRPO or GiGPO gives small, inconsistent gains. CoWISE also exceeds the evaluated API-called models on three benchmarks and on average, but trails them on ScienceWorld."
         },
         {
           "page": 6,
           "top": 0.8608701849410256,
           "left": 306.142,
           "title": "What the Agent Learns",
-          "children": []
+          "children": [],
+          "summary": "In tests without world-model predictions, CoWISE’s agent retains most of its gains over GRPO and sometimes matches or exceeds joint inference, which the authors interpret as evidence that it internalizes action-outcome anticipation. When task-irrelevant but related details are added to ALFWorld and WebShop observations, the CoWISE agent alone is reported to be substantially more robust than GRPO. On WebShop, the reported GRPO success-rate drop under noise is nearly 29 percentage points; these findings are limited to the tested settings."
         },
         {
           "page": 7,
@@ -115,7 +120,8 @@
           "top": 0.8020109515494898,
           "left": 70.866,
           "title": "Ablation Study",
-          "children": []
+          "children": [],
+          "summary": "Ablations on ALFWorld and WebShop show lower performance when the agent and world model use separate models, when the world model is restricted to next-observation prediction, or when its generations receive no task reward. The authors interpret these results as evidence that shared parameters, diverse prediction forms, and task-outcome feedback each contribute to performance. Removing joint reinforcement learning causes the largest drop, indicating that cold-start data alone does not teach the roles which information matters."
         }
       ],
       "summary": "The experiments compare CoWISE with prompting, reinforcement-learning, and world-model baselines on ALFWorld, ScienceWorld, WebShop, and HotpotQA, using Qwen2.5-7B-Instruct and Qwen3.5-9B trainable backbones as well as API-called models. The reported table shows CoWISE has the highest average among listed methods for each backbone: 73.78% and 78.55%, respectively. These results cover four text-based benchmarks; the excerpt does not establish performance in other settings."
@@ -125,7 +131,8 @@
       "top": 0.6389302640487474,
       "left": 306.142,
       "title": "Conclusion",
-      "children": []
+      "children": [],
+      "summary": "The conclusion presents CoWISE as a shared-backbone approach that teaches a world model diverse text and code expressions of transitions, then uses agent task outcomes to select among them. The authors report improvements over baselines across four benchmarks with 7B and 9B models, and analyses suggesting that the agent can act without the world model and tolerate tested observation noise. They identify limited benchmark and model scale as constraints, and note that cold-start rewriting used GPT-6 Luna."
     },
     {
       "page": 13,
@@ -179,7 +186,8 @@
       "top": 0.7650809488175415,
       "left": 70.866,
       "title": "Implementation Details",
-      "children": []
+      "children": [],
+      "summary": "Implementation settings are shared across benchmarks and backbones; the world-model task-credit scale is set to λ = 0.25 because its generations affect task outcomes indirectly. In a reported sensitivity test, removing that credit reduced success versus λ = 0.25 on ALFWorld (89.8% vs. 93.1%) and WebShop (79.7% vs. 88.3%); results for λ from 0.25 to 1.0 were comparatively stable. Episodes are capped at 50 steps on ALFWorld, 15 on WebShop, and 4 on HotpotQA."
     },
     {
       "page": 15,

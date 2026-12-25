@@ -31,7 +31,8 @@
           "top": 0.7822348484848485,
           "left": 70.87,
           "title": "Scoring",
-          "children": []
+          "children": [],
+          "summary": "The scoring system combines five milestones, from valid submission (L0) through advance-target attainment (L4), with task-specific continuous scores based on a verified quantity. Scores are anchored at 0 for a lower bound, 20 for matching the research reference, and 100 for the advance target, then capped by the attained milestone; open-task scores above 20 require improving on the reference."
         },
         {
           "page": 5,
@@ -41,7 +42,8 @@
           "children": [],
           "summary": "Each task specifies a formal research question, scientific context, frozen reference, evaluation criteria, and verifier, while leaving research methods to the agent. Submitted evidence is checked with the original verifier in a clean environment. For the [[360, 12]] bivariate bicycle code, the reference was 16 ≤ d ≤ 24; a weight-24 logical operator and a machine-checkable LRAT proof certified both bounds and established d = 24 in four official runs. This result exceeded the task’s predefined L4 requirements."
         }
-      ]
+      ],
+      "summary": "OpenPhysics-Bench contains 50 physics tasks across seven subdomains: 41 open research objectives and nine result-reproduction tasks. Progress is checked with task-specific computational verifiers, and scored through milestones from valid submission to advance-target attainment; the benchmark provides a 20-task Lite subset as well as the Full set."
     },
     {
       "page": 6,
@@ -54,7 +56,8 @@
           "top": 0.703320707070707,
           "left": 70.87,
           "title": "Domain-expert review",
-          "children": []
+          "children": [],
+          "summary": "Benchmark developers gathered candidate problems from literature, open-problem collections, and physicists, then used pilot runs to refine task scope and evaluation. Domain experts reviewed all 50 tasks, submitting 95 formal reports; feedback covered formulations, references, targets, verification criteria, and agent results, and prompted revisions such as stronger literature baselines and tighter verification."
         },
         {
           "page": 6,
@@ -94,7 +97,8 @@
           "top": 0.5997727272727272,
           "left": 70.87,
           "title": "Overall performance",
-          "children": []
+          "children": [],
+          "summary": "GPT-6.2 Astra achieved the highest Full score among 20 evaluated configurations, with 50.9 points, followed by GPT-6.2 Sol at 46.8 and Claude Fable 5.2 at 45.9. The score differences across and within model families show that the benchmark distinguished performance in this evaluation, though the excerpt does not establish broader rankings beyond these tested configurations."
         },
         {
           "page": 7,
@@ -120,7 +124,8 @@
           "children": [],
           "summary": "On a shared six-hour quantum error-correcting-code task, the three agents pursue distinct search strategies. Claude Opus 5.5 uses simulated annealing with symmetry-preserving Clifford transformations and a low-weight syndrome-collision objective; GPT-6.2 Astra also explores algebraic symmetry and Hermitian constructions. Kimi K3.1 Pro searches multiple construction families and exact local neighborhoods, ultimately reaching the reference. A domain reviewer independently recomputed all 36 codes submitted by Claude Opus 5.5."
         }
-      ]
+      ],
+      "summary": "In 1,200 autonomous runs, 20 model–harness configurations investigated tasks under a standard six-hour, eight-CPU-core, 30-GB budget. GPT-6.2 Astra led with 50.9 Full-score points; agents generally made most progress early, and results varied by objective type, with higher reference-improvement rates on certified computation and proof tasks than on construction or optimization. These findings describe the evaluated configurations and benchmark conditions, not AI research capability in general."
     },
     {
       "page": 9,
@@ -135,7 +140,8 @@
       "top": 0.680290404040404,
       "left": 70.87,
       "title": "Related work",
-      "children": []
+      "children": [],
+      "summary": "The related-work section situates OpenPhysics-Bench among benchmarks for software and research workflows, scientific reasoning, theoretical physics, and open research problems. It distinguishes this benchmark by focusing on programmatically verifiable progress on open physics problems, using established scientific references, graded milestones, and independent assessment of discoveries."
     },
     {
       "page": 12,
@@ -173,7 +179,8 @@
           "top": 0.8634469696969698,
           "left": 70.87,
           "title": "Validation case studies",
-          "children": []
+          "children": [],
+          "summary": "Three validation case studies describe verifier or novelty issues: the Couette-flow verifier was corrected to accept valid positive-semidefinite certificates; a spherical-dynamo threshold was tightened after review attributed a small apparent improvement mainly to finer numerical resolution; and a four-charge Maxwell-equilibria result was reclassified as an independent rediscovery after earlier preprints were found. The appendix also begins a task-lifecycle account of fermion encoding."
         },
         {
           "page": 20,
@@ -182,14 +189,16 @@
           "title": "Lifecycle of a task: cubic-lattice fermion encoding",
           "children": []
         }
-      ]
+      ],
+      "summary": "The appendix documents benchmark validation through expert review, adversarial verifier testing, replay of archived submissions, and trajectory audits. It reports corrections to verifier defects and scoring criteria, including a spherical-dynamo threshold revision that moved 16 runs from L3 to L2, and a fermion-encoding task revision that invalidated earlier apparent gains based on an overly permissive weight definition."
     },
     {
       "page": 21,
       "top": 0.6389267676767676,
       "left": 70.87,
       "title": "Experimental details",
-      "children": []
+      "children": [],
+      "summary": "This section documents evaluated model configurations and experimental procedures. Table 3 records model identifiers, harnesses, reasoning settings, endpoints, context limits, time budgets, and run counts; the accompanying text specifies shared compute resources, six-hour scoring and early stopping, context management, and cost accounting. It also explains how hourly progress was reconstructed from saved submissions for a subset of configurations and runs."
     },
     {
       "page": 23,
@@ -202,7 +211,8 @@
           "top": 0.6382575757575758,
           "left": 70.87,
           "title": "Per-task and subdomain performance",
-          "children": []
+          "children": [],
+          "summary": "The task suite spans a broad range of difficulty: five tasks average below 10 points and eight above 50, while every configuration scores 100 on the quantitative permanental-dominance task. Across 41 open tasks, 11 show no improvement in official runs, including three where no run reaches the reference; nine of those 11 concern construction or optimization. The excerpt introduces a subdomain score aggregation but gives no further results."
         },
         {
           "page": 23,

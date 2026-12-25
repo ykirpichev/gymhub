@@ -47,7 +47,8 @@
           "top": 0.5678371212121212,
           "left": 70.866,
           "title": "Analysis of Real-World Human Attention",
-          "children": []
+          "children": [],
+          "summary": "The benchmark shows that human attention is localized: 87.2% of turns focus on one line, and 53.66% reach the response’s final line while 46.34% end earlier, at a mean relative position of 57.51%. Non-terminal turns contain substantially more interaction friction: clarification, failure reports, and corrections rise from 10.8% in terminal turns to 46.2%. In an audit of 1,000 non-terminal turns, 64.9% of tail messages added no distinct information; users proactively took up new tail information in only 2.3% of cases."
         }
       ],
       "summary": "The benchmark treats content explicitly addressed in the next user reply as that turn’s verifiable focus, and asks models to rank candidate line groups using only prior history and the current assistant response. It contains 40,375 instances from 7,265 sessions, with session-disjoint train, validation, and test splits; annotations are retrospective and turns without clear textual correspondence are excluded. In the test data, 46.34% of turns end focus before the reply’s final line, and an audit found that users proactively take up new information in tail lines in only 0.8% of audited non-terminal turns."
@@ -136,7 +137,8 @@
           "top": 0.09842550505050501,
           "left": 70.866,
           "title": "Detailed Tail-Content Audit and Cross-Session Reuse",
-          "children": []
+          "children": [],
+          "summary": "The appendix documents an audit of tail-message novelty and subsequent reuse. Among 1,000 non-terminal samples, 64.9% of tails had no distinct new information; among the 351 with new information, users proactively used it in 2.3%. In a separate sample of 360 SWE-chat v2 cases, 4.4% showed user-initiated cross-session reuse, but matching limitations mean these are observed lower bounds, not evidence that other tails had no utility."
         }
       ],
       "summary": "The appendix describes a benchmark assembled by screening public multi-turn dialogue and agent-trajectory repositories for recent underlying models, organic user-initiated sessions, realistic tasks, and open licensing with personal data scrubbed. From 81 reviewed repositories, 21 datasets were retained, producing 76,758 cleaned turns; removing turns without explicit textual anchors yielded 40,375 instances from 20 sources and 7,265 sessions, split without session overlap. The excerpt also reports human-label checks and an audit of non-terminal tail content, but these are retrospective textual-evidence measures rather than direct observations of reading."
@@ -160,7 +162,8 @@
           "top": 0.3817007575757576,
           "left": 70.866,
           "title": "Controlled Attention Truncation Protocols",
-          "children": []
+          "children": [],
+          "summary": "The experiments simulate one-sided attention truncation: the assistant receives full context and responds normally, while the simulated user sees a truncated assistant turn. The protocols sample retained prefixes from the empirical focus distribution, sweep constraint frequency and retention ratio on τ²-Bench Telecom, or target six average retention levels from 100% to 0% on CollabLLM tasks. Opening greetings are preserved throughout; short replies are also protected in the empirical and stochastic protocols."
         },
         {
           "page": 23,
@@ -235,7 +238,8 @@
           "children": [],
           "summary": "The official prompt asks models to identify and rank groups of response lines likely to attract user attention, using the preceding conversation, and permits an empty prediction. Reframing the task as predicting the next-turn reply line sharply raises terminal Hit@1 (87.08%–96.49%) but lowers non-terminal Hit@1 to 15.32%–27.10%; a forced single-focus prompt also performs modestly. The authors retain the main prompt because deciding whether a salient focus exists is part of the task, and report that abstentions and parsing failures are too rare to explain the low non-terminal scores."
         }
-      ]
+      ],
+      "summary": "The supplementary appendix reports baselines, model evaluations, audits, and downstream experiments. Position heuristics establish a strong terminal-turn prior: Always-Last reaches 100% Hit@1 on terminal turns but 0% on non-terminal turns, while Always-First reaches 18.30% on non-terminal turns. The excerpt also documents protocols and diagnostic results, including a 114-task Telecom comparison in which model-guided reordering is evaluated against the original order and controls under 40% prefix attention; these results concern that proxy setting, not unrestricted collaboration."
     }
   ]
 }

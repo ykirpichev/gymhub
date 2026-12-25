@@ -81,7 +81,8 @@
           "children": [],
           "summary": "To train open-ended clinical review writing, the authors extracted atomic claims from authoritative references and independently checked clinical scope, quantitative accuracy, and uncertainty, including whether study populations and outcomes matched the question. They collected teacher trajectories with the reference chapter and its direct sources withheld, then compared drafts with verified claims to catch errors such as scope drift that citation checks may miss. Only reports grounded in observed tool evidence were retained; accepted trajectories were split at context-folding boundaries for medical fine-tuning."
         }
-      ]
+      ],
+      "summary": "Ichnia-med extends Ichnia-base with curated medical literature retrieval and training for long-form evidence synthesis. The authors identify open-web coverage and metadata gaps, as well as the difficulty of short-answer training for reports that must organize and verify many clinical claims, as motivations for this specialization."
     },
     {
       "page": 6,
@@ -110,9 +111,11 @@
           "top": 0.5946370666001496,
           "left": 70.866,
           "title": "Trajectory filtering",
-          "children": []
+          "children": [],
+          "summary": "Trajectory filtering audits tool-call structure, completion, answer correctness, and whether observations support key conclusions; correct answers without sufficient tool evidence are rejected. The pipeline removes shortcut solutions, redundant or invalid traces, retains the shortest admissible path per question, allows sufficiently distinct alternative paths, and selects complete trajectories under a fixed budget while balancing quality and diversity."
         }
-      ]
+      ],
+      "summary": "The training-data pipeline proceeds through seed collection, task synthesis, and trajectory filtering, screening for factual accuracy, evidence grounding, difficulty, and efficiency. Questions were built from at least two sources, audited for unique answers, and screened to defeat closed-book attempts and require more than ten tool turns; admissible agent trajectories were then audited and selected for fidelity, coverage, and economy."
     },
     {
       "page": 8,
@@ -149,7 +152,8 @@
           "top": 0.9116333487747805,
           "left": 70.866,
           "title": "Medical training",
-          "children": []
+          "children": [],
+          "summary": "Ichnia-med is initialized from the merged Ichnia-base checkpoint and further trained on curated biomedical research trajectories. This continued training supervises multi-turn search, PICOS-guided query reformulation, structured state updates, grounded citations, uncertainty representation, and adherence to historical evidence cutoffs; the authors state that it preserves the base model’s search and tool-use foundation."
         }
       ],
       "summary": "Ichnia-base was trained with full-parameter supervised fine-tuning on audited long-horizon trajectories, followed by asynchronous reinforcement learning using group-relative advantages and token-level masked importance sampling with score centering to address off-policy drift. Three variants from a shared initialization were combined by weighted parameter averaging, which the authors say combines complementary strengths without increasing inference cost. Ichnia-med was then initialized from Ichnia-base and fine-tuned on curated medical trajectories to reinforce PICOS-guided searching, evidence-grounded citations, uncertainty, and historical cutoffs; the excerpt provides methods, not comparative outcome measurements."
@@ -192,7 +196,8 @@
           "children": [],
           "summary": "Trace analysis reports that Ichnia checks candidate hypotheses against precise source criteria and changes direction when evidence conflicts, contrasting with base-model traces that sometimes repeated searches up to 147 or 224 times. Tool-use patterns varied by task: search made up 70.5–75.4% of requests on depth-oriented benchmarks, while source inspection accounted for 50.8–60.8% on breadth-oriented tasks; HLE showed an intermediate balance. A validator checks research-state updates against recorded tool outputs: rejected commit attempts fell from 78.2% in the base model to 53.2% in Ichnia-base, and redundant commits fell 38%. These trace associations support, but do not prove, the authors’ claim that structured state maintenance improves evidence tracking."
         }
-      ]
+      ],
+      "summary": "Under a research-harness budget of up to 300 turns per task, the reported tables show Ichnia-base scoring 88.1 on BrowseComp, 94.3 on DeepSearchQA, and 84.0 on WideSearch, while Ichnia-med scores 52.7 on HLE Biology/Medicine, 52.4 on MedProbeBench, and 20.8 on GuideEvo-Bench. The authors report that Ichnia-med ranks first among compact agents on all three medical evaluations; the excerpt also notes remaining difficulty in fine-grained guideline recommendation decisions."
     },
     {
       "page": 14,
@@ -272,7 +277,8 @@
           "children": [],
           "summary": "The additional GuideEvo-Bench results list GPT-6.1 Sol highest at 32.45, followed by Gemini 4 Argon at 31.71 and GPT-6 Astra at 30.91; scores are on a 0–100 scale, with higher better. The untuned Qwen3.6-35B-A3B backbone of Ichnia scores 10.52. These are additional benchmark results and do not by themselves establish why models differ."
         }
-      ]
+      ],
+      "summary": "The supplement reports MedProbeBench component scores on a 0–100 scale, covering task success rate, search effectiveness, factual consistency, and global evaluation; the composite weights these at 40%, 15%, 15%, and 30%, respectively. DeepSeek-V4.1-Flash-1017 has the highest composite score (55.18), while Kimi-K3.1-Pro has the highest factual-consistency score (95.26). A second table lists additional GuideEvo-Bench scores, including 10.52 for Ichnia’s untuned Qwen3.6-35B-A3B backbone."
     },
     {
       "page": 21,

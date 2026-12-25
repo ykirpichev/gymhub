@@ -9,14 +9,16 @@
       "top": 0.8349242424242425,
       "left": 73.44,
       "title": "Introduction",
-      "children": []
+      "children": [],
+      "summary": "The introduction presents Anneal, an annotator adapted from a frozen 15.2B-parameter Cosmos 3 backbone to jointly produce bimanual 3D hand pose, metric head-camera motion, and timed per-hand action language from egocentric clips. The authors argue that clip-level bidirectional context enables hand infilling and that deterministic single-forward readout supports throughput of 6.7 seconds per 16-second clip; the reported benchmark and data-scaling results are claims summarized here, not independently established findings."
     },
     {
       "page": 3,
       "top": 0.7188131313131313,
       "left": 73.44,
       "title": "Related Work",
-      "children": []
+      "children": [],
+      "summary": "Related work groups prior methods into egocentric hand-and-camera reconstruction, temporal action language, and world-model backbones. It positions Anneal as combining metric geometry with structured per-hand language in one adapted model, using a dual-slot grammar to represent parallel bimanual actions; the excerpt also includes a figure and architecture overview."
     },
     {
       "page": 5,
@@ -29,21 +31,24 @@
           "top": 0.6659343434343435,
           "left": 73.44,
           "title": "Clip-Level World-Model Backbone and PEFT Design",
-          "children": []
+          "children": [],
+          "summary": "Cosmos 3’s causal understanding tower processes language, visual, and calibration tokens, while its bidirectional generation tower processes video latents and action tokens and attends to the understanding tower’s key–value states. Anneal keeps the 15.2B backbone frozen and trains lightweight adapters across shared and task-specific components; the authors report 6.7-second single-GPU processing per clip and argue that whole-clip context supports occlusion infilling."
         },
         {
           "page": 6,
           "top": 0.2390656565656566,
           "left": 73.44,
           "title": "Action Pose: Deterministic Single-Forward Readout and Metric Geometry",
-          "children": []
+          "children": [],
+          "summary": "For each 16-second window, Anneal represents both hands with camera-space wrist translations, 6D wrist rotations, and 20 wrist-local joint offsets per hand, predicting 240 inter-frame action vectors from 241 frames at 15 fps. A deterministic zero-action query yields pose and camera estimates in one forward pass; calibration and optional stereo baseline condition metric predictions, while closed-form anchor-residual fusion corrects translation drift without iterative optimization. Training also uses multi-horizon camera and image-space reprojection supervision."
         },
         {
           "page": 7,
           "top": 0.3298737373737374,
           "left": 73.44,
           "title": "Action Language: Explicit Dual-Slot Bimanual Grammar",
-          "children": []
+          "children": [],
+          "summary": "Anneal encodes asynchronous bimanual actions as strictly timed rows with separate left- and right-hand slots, reserving B for coordinated actions and = for a hand that continues its prior state. The authors pair weighted language training with corrupted-prefix recovery and bounded unlikelihood to address repetition and heading loops. They report selecting 18,432 visual tokens at 6 fps, corresponding to 704 × 544 frames, as a readability–efficiency tradeoff."
         },
         {
           "page": 8,
@@ -52,7 +57,8 @@
           "title": "Two-Timescale Weights and Optional Geometric Refinement",
           "children": []
         }
-      ]
+      ],
+      "summary": "Anneal processes monocular or synchronized stereo video to produce synchronized 3D hand skeletons, metric head-camera trajectories, and structured action language. Its frozen Cosmos 3 backbone uses clip-level processing and task-specific low-rank adapters; pose is read out deterministically in one forward pass, while language uses explicit left/right timelines. The excerpt describes optional camera refinement and the distinct weight handling used for pose and language."
     },
     {
       "page": 8,
@@ -89,7 +95,8 @@
           "top": 0.5121717171717172,
           "left": 73.44,
           "title": "Action Language Quality and End-to-End Throughput",
-          "children": []
+          "children": [],
+          "summary": "The authors introduce AnnealBench, a ground-truth-free benchmark that uses a vision-language judge to score action timelines against sampled video frames for temporal fidelity, visual and semantic grounding, and structural validity. On 49 clips, Anneal scores 69.33 versus 61.86 for zero-shot Cosmos 3 Base and 72.39 for GPT-6.3 Astra; the authors note judge variance of about ±4.4 points. Anneal also produces timelines with 3D hands and camera trajectories in a median 6.7 seconds per 16-second clip on one GPU."
         },
         {
           "page": 13,
@@ -106,7 +113,8 @@
           "title": "Data Scaling to 20,000 Hours",
           "children": []
         }
-      ]
+      ],
+      "summary": "The experiments evaluate camera-space hand pose on 231 windows, world-space camera and hand geometry on 211 calibrated windows, action language on 49 clips, and controlled design ablations. The excerpt reports benchmark protocols and selected comparative results, including camera translation errors after optional bundle adjustment; these results depend on the specified datasets, splits, metrics, and evaluation conditions."
     },
     {
       "page": 16,
@@ -135,7 +143,8 @@
           "top": 0.12450757575757578,
           "left": 73.44,
           "title": "Rigid Wrist-Frame Hand Representation and World Composition",
-          "children": []
+          "children": [],
+          "summary": "The appendix specifies a rigid wrist-frame hand representation: each hand is predicted as a camera-space wrist pose plus 20 wrist-local joint offsets, which are transformed into camera-space joints. Camera motion is represented by both stepwise deltas and first-frame anchors; the authors integrate deltas and optionally smooth translation using anchors, retaining raw integration when disagreement exceeds 0.5 m or the window is short or padded."
         },
         {
           "page": 20,
@@ -213,16 +222,19 @@
           "top": 0.5945580808080808,
           "left": 73.44,
           "title": "Principled Ordering of Optional IMU Orientation Factors",
-          "children": []
+          "children": [],
+          "summary": "Optional IMU measurements are used only at inference, leaving the neural backbone visual-only. A 20° angular-consistency guard rejects mismatched calibration and falls back to vision-only bundle adjustment (BA); when calibration passes, soft IMU orientation factors are solved jointly within BA. In a 20-clip diagnostic, post-BA filtering worsened median orientation error from 0.441° to 0.723° and degraded 16 of 19 BA-accepted clips, while joint factors reduced the median to 0.312°."
         },
         {
           "page": 23,
           "top": 0.9041414141414142,
           "left": 73.44,
           "title": "Overlapping Sliding-Window Stitching for Long Recordings",
-          "children": []
+          "children": [],
+          "summary": "Recordings longer than 16 seconds are divided into overlapping 241-frame windows with 31-frame overlap and a 15.0-second stride. Adjacent world-space windows are aligned through Sim(3)/SE(3) pose-graph stitching across the overlap interior, skipping boundary frames; this reduced handoff residuals from 10.33 mm / 1.30° to 5.11 mm / 0.53°. Action-language timelines are joined at overlap midpoints, resolving carry markers at seams."
         }
-      ]
+      ],
+      "summary": "The excerpt describes optional camera-pose refinement, inertial fusion, and long-video stitching. Visual bundle adjustment initialized from the model’s metric-scale poses reduces orientation jitter, while guarded IMU factors improve orientation only when calibration passes a 20° consistency check; on a 20-clip diagnostic suite, soft IMU factors inside BA yield 0.312° median error versus 0.723° for post-BA filtering. For recordings beyond 16 seconds, overlapping windows are pose-graph aligned and action timelines are spliced at overlap midpoints."
     },
     {
       "page": 24,
@@ -235,14 +247,16 @@
           "top": 0.3191414141414141,
           "left": 73.44,
           "title": "Camera-Space Hand Pose Protocol",
-          "children": []
+          "children": [],
+          "summary": "Predicted hands are matched to same-handedness ground truth by greedy bounding-box IoU of at least 0.1, using boxes enlarged by 10%; presence-scored methods use a 0.5 detection threshold, while detector-free methods score every output. The protocol defines detection, root-relative pose, global orientation, camera-space translation, reprojection, temporal-jitter, and coverage-penalized metrics, excluding ground-truth hands with no joints inside the image. Reprojection error scales with focal length, so values are not directly comparable between ARCTIC and HOT3D."
         },
         {
           "page": 24,
           "top": 0.7120328282828283,
           "left": 73.44,
           "title": "World-Space Camera and Hand Protocols",
-          "children": []
+          "children": [],
+          "summary": "Camera trajectories are evaluated over 211 ARCTIC and HOT3D windows without scale fitting, using one-second relative-pose RMSE and an arc-length ratio whose ideal value is 1.0. World-space hand tracks are compared after proper SE(3) alignment on frames where all methods have true positives, with at least three common frames per track; the excerpt reports 70 ARCTIC and 346 HOT3D tracks. It also gives oracle-camera reference errors for Anneal’s camera-space hands: W/WA/RTE of 52.6 mm / 20.0 mm / 6.09% on ARCTIC and 56.6 mm / 19.8 mm / 5.45% on HOT3D."
         },
         {
           "page": 25,
@@ -257,9 +271,11 @@
           "top": 0.7310732323232323,
           "left": 73.44,
           "title": "Calibration Sensitivity and Frame-Rate Invariance",
-          "children": []
+          "children": [],
+          "summary": "A matched four-clip diagnostic on ARCTIC, HOT3D, and Ego-Standard compares known camera calibration with a learned null-intrinsics setting. Hiding intrinsics raises ARCTIC camera-space wrist-depth error from 24.2 to 56.2 mm, while root-relative finger articulation metrics remain virtually unchanged, suggesting the token anchors absolute metric depth rather than local pose. Resampling 30-fps video to 15 fps changes 3D hand error by only 0.10 mm relative to native 15-fps clips."
         }
-      ]
+      ],
+      "summary": "This excerpt documents hand-pose, world-space, and action-timeline evaluation protocols, plus calibration and frame-rate diagnostics. It defines matching thresholds and error metrics, including exclusions and cross-dataset comparability limits; reports that removing camera intrinsics increases ARCTIC wrist-depth error from 24.2 to 56.2 mm while local articulation is nearly unchanged, and that 30-to-15-fps resampling changes 3D hand error by 0.10 mm. It also specifies AnnealBench’s weighted visual-verification dimensions and notes that small score gaps warrant caution because judge outputs have run-to-run variance."
     }
   ]
 }

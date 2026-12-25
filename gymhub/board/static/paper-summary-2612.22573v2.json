@@ -57,7 +57,8 @@
       "top": 0.695090909090909,
       "left": 317.955,
       "title": "3 Panoramic Vision through the Lens of JEPA",
-      "children": []
+      "children": [],
+      "summary": "The section frames panoramic prediction in intrinsic spherical coordinates, separating which rays the student observes, which rays the teacher targets, and whether their coordinate frames match. Since rotation gives an exact correspondence between physical rays on a full sphere, cross-frame prediction can supervise projection-induced feature changes without estimating depth or motion; the excerpt describes the design rationale, not comparative results."
     },
     {
       "page": 4,
@@ -94,16 +95,19 @@
           "top": 0.4617209595959596,
           "left": 317.955,
           "title": "4.4 Spherical Predictive Objectives",
-          "children": []
+          "children": [],
+          "summary": "The objective approximates spherical integration by weighting ERP tokens in proportion to cos(latitude), and supervises both masked and visible patches, with the visible-patch loss scaled by a default weight of 0.5. Its two target forms are L1 regression of normalized teacher features and cross-entropy between learned distributions over 8,192 prototypes; the controlled comparison omits a global CLS-token loss and uses no semantic labels."
         },
         {
           "page": 6,
           "top": 0.09937500000000005,
           "left": 51.806,
           "title": "4.5 Cross-Orientation Consistency and Bare-Encoder Equivariance",
-          "children": []
+          "children": [],
+          "summary": "The authors show that matching predictions from different orientations to a shared canonical teacher bounds pairwise disagreement between predictor fields under spherical transport. They explicitly caution that this bound does not guarantee equivariance in the deployed encoder after the predictor is removed, so they evaluate bare-encoder equivariance separately."
         }
-      ]
+      ],
+      "summary": "360°-JEPA uses a masked student ViT, a momentum teacher encoding the complete panorama, and a predictor trained to match teacher features at corresponding physical rays, including across rotated ERP frames. It supports continuous feature regression and learned-prototype distribution matching, weights losses by spherical solid angle, and uses a higher-resolution teacher; the predictor and teacher are discarded at deployment, and predictor consistency alone does not guarantee equivariance of the bare encoder."
     },
     {
       "page": 6,
@@ -140,7 +144,8 @@
           "top": 0.7324179292929294,
           "left": 317.955,
           "title": "5.4 360RepBench Results and Generality",
-          "children": []
+          "children": [],
+          "summary": "This section reports a unified frozen-checkpoint evaluation on 360RepBench, covering scene perception, longitude-periodic instance understanding, and spherical diagnostics across 39 checkpoints and multiple model families. It also describes one-pass adaptation comparisons and reports that cross-frame training maintains segmentation performance through camera rotations up to 180°; the excerpt includes feature-only restoration leaderboard results but does not establish broad superiority across all tracks."
         },
         {
           "page": 13,
@@ -182,7 +187,8 @@
       "top": 0.7623813131313132,
       "left": 317.955,
       "title": "References",
-      "children": []
+      "children": [],
+      "summary": "This is reference-list material documenting cited works, followed by benchmark tables and scaling figures embedded in the excerpt. The cross-dataset table reports frozen-transfer results across indoor and outdoor panoramic benchmarks, while the scaling table compares six DINOv3 model sizes and one-pass adaptation; these are tabulated results rather than narrative exposition."
     },
     {
       "page": 20,
@@ -235,23 +241,27 @@
           "top": 0.2654444444444444,
           "left": 51.806,
           "title": "C.1 Design Choices",
-          "children": []
+          "children": [],
+          "summary": "A half-turn shift of half the teacher inputs relocates the panorama seam without extra forward passes; in the reported ViT-L run, it raised upright and rotated mIoU by 0.94 and 0.85 points. Raising teacher resolution from 256 × 512 to 384 × 768 improved depth δ1 by 4.10 ± 1.33 points across three paired seeds, with comparisons suggesting grid density, rather than added pixel detail, explains much of the gain. Solid-angle weighting gave smaller average gains, while auxiliary feature-difference objectives brought depth improvements with some semantic or scene-recognition trade-offs."
         },
         {
           "page": 24,
           "top": 0.20607575757575755,
           "left": 317.955,
           "title": "C.2 Adaptation Budget and Efficiency",
-          "children": []
+          "children": [],
+          "summary": "The appendix reports that a constant encoder learning rate of 2 × 10⁻⁵ degrades transfer over longer training, whereas lower rates maintained or improved results through the tested epochs. At fixed ViT-B updates, using two passes over 85k panoramas instead of repeated passes over 17k yielded small zero-shot transfer gains, but the ViT-L comparison of 85k and 140k panoramas showed no consistent improvement. The authors also report adaptation cost and equal deployed-model and starting-encoder forward operations, while noting that pseudo-label generation costs are estimated separately."
         }
-      ]
+      ],
+      "summary": "This appendix examines design and training choices for panoramic adaptation, including teacher resolution, seam handling, loss weighting, optimization schedules, data scale, and compute. Its reported comparisons favor denser teacher grids, modestly favor seam randomization and solid-angle weighting, and caution that auxiliary depth-oriented losses can reduce other task scores; results are specific to the tested models and runs."
     },
     {
       "page": 24,
       "top": 0.7438686868686869,
       "left": 317.955,
       "title": "D Released-Model Comparisons and Full Metrics",
-      "children": []
+      "children": [],
+      "summary": "This section introduces additional frozen-readout comparisons for unadapted models, one-pass adaptations, teacher-resolution controls, and published MTPano checkpoints. The excerpt’s ViT-B results show different strengths by metric: DINOv2-B has 88.20% room recognition, DINOv3-B has 48.06 upright mIoU, and one-pass same-frame distillation raises DINOv3-B rotated mIoU from 38.85 to 43.97 and depth δ1 from 63.96% to 68.78%. The remainder documents geometry diagnostics and feature-only enhancement scores in tables."
     },
     {
       "page": 25,
@@ -289,7 +299,8 @@
           "top": 0.6497979797979798,
           "left": 51.806,
           "title": "F.1 Additional Learning-Objective Comparisons",
-          "children": []
+          "children": [],
+          "summary": "In matched-budget comparisons, cross-rotation JEPA improves rotated segmentation over upright same-frame JEPA: the reported gains are 11.25 mIoU points for ViT-B and 10.90 for ViT-L. For V-JEPA 2.1-L, the cross-rotation model reaches 46.69 ± 0.56 rotated mIoU, versus 35.23 for upright same-frame JEPA; DINOv3-L cross-rotation raises rotated mIoU from 46.08 to 49.82 and depth δ1 from 67.25% to 77.87%. These are results under the stated training and evaluation setups, not general guarantees."
         },
         {
           "page": 27,
@@ -307,7 +318,8 @@
           "children": [],
           "summary": "For DINOv3-L continuous prediction, cross-frame supervision raised rotated mIoU from 38.08 to 48.13 when all patches were visible. Applying 25%–75% quadrant masking raised cross-frame rotated mIoU further to 50.06–50.39, while 50% masking gave the highest reported cross-frame upright mIoU, 51.80. The section also defines local ERP projection deformation using the singular values of the raster-warp Jacobian: their ratio measures anisotropic distortion and their product measures area scaling; the excerpt describes a planned stratification by distortion, not its results."
         }
-      ]
+      ],
+      "summary": "This appendix compares learning objectives, cross-dataset transfer, masking ratios, and projection-warp distortion. Under matched 85k-image, 2,656-update runs, adding cross-rotation supervision improves rotated mIoU over upright same-frame JEPA in the reported ViT-B and ViT-L comparisons; DINOv3-L cross-rotation reaches 49.82 rotated mIoU and 77.87% depth δ1, though same-frame distillation scores higher on rotated mIoU in that comparison. Additional evaluations report task-specific gains and limitations, including depth errors dominated by rays near 1,000 m in the synthetic driving test."
     },
     {
       "page": 27,
@@ -395,7 +407,8 @@
           "children": [],
           "summary": "Three-seed replications use seeds 42, 43, and 44 to evaluate DINOv3-L continuous mask-ratio conditions and predictor-free latitude-grouped feature agreement after DINOv3-L and V-JEPA 2.1-L adaptation. At 0% masking, rotated mIoU is 48.82 ± 0.63 for cross-frame targets versus 39.24 ± 2.44 for same-frame targets. The excerpt identifies the replication scope and result but does not provide further feature-agreement values."
         }
-      ]
+      ],
+      "summary": "This section reports a controlled DINOv3-L comparison across target frames and objectives, followed by extensive supporting tables on checkpoints, compute, target construction, seam effects, and adaptation variants. The visible factorial results say cross-frame supervision improves rotated mIoU, with probability targets scoring higher on rotated mIoU and continuous targets higher on depth δ1 under the stated conditions. The excerpt also describes a matched seam-versus-center evaluation and documents early checkpoints and training-resource measurements; several passages are truncated, so their missing findings cannot be summarized."
     },
     {
       "page": 31,
@@ -460,7 +473,8 @@
       "top": 0.672580808080808,
       "left": 317.955,
       "title": "J Encoder Learning Rate, Data Scale, and Teacher Updates on DINOv3-L",
-      "children": []
+      "children": [],
+      "summary": "On DINOv3-L, five-pass runs at encoder learning rate 2 × 10⁻⁶ show rotated mIoU rising by 1.37 points when the data pool expands from 8,500 to 42,500 images, and by another 0.22 from 85,000 to 140,000; pool size also changes update count, and the largest pool changes source composition. In a fixed-pool teacher sweep, raising EMA momentum from 0.996 to 0.9999 sharply improved rotated mIoU at encoder rate 2 × 10⁻⁵, but changed it by only 0.17 points at 2 × 10⁻⁶. The reported ten-pass result is a within-seed comparison, and the excerpt also documents predictor-rate and schedule tests."
     },
     {
       "page": 35,

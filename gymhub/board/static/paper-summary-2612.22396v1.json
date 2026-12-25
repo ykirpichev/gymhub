@@ -64,7 +64,8 @@
           "top": 0.5593141621827079,
           "left": 70.866,
           "title": "Distribution-Level Binding: Synchronized Audiovisual Supervision",
-          "children": []
+          "children": [],
+          "summary": "The authors describe HiDream’s Unified Transformer as jointly modeling text, video, and audio so that synchronized audiovisual supervision can couple visible actions with their sound and timing in a shared generation process. They argue this encourages causal and physically coherent event relationships, illustrating the intended effect with thread deformation and aligned bouncing-ball impacts; the excerpt offers qualitative examples, not quantitative evidence."
         },
         {
           "page": 9,
@@ -153,7 +154,8 @@
           "top": 0.7798892967014693,
           "left": 70.866,
           "title": "HiDream-O1-Video and HiDream-A1 on API World Bench",
-          "children": []
+          "children": [],
+          "summary": "On API World Bench’s 1,064 episodes, HiDream-O1-Video scores 62.4 overall, 6.8 points above the listed video-only comparator Seedance 2.5, but has weaker Temporal Control than that system. HiDream-A1 scores 82.7 and leads every listed category; the authors attribute its advantage partly to executable grounding, while noting that planning and cross-view consistency remain its weakest areas."
         },
         {
           "page": 20,

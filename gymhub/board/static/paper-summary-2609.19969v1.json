@@ -245,7 +245,8 @@
               "top": 0.7491715069664684,
               "left": 70.866,
               "title": "Evaluation Results",
-              "children": []
+              "children": [],
+              "summary": "The internal, controlled comparison reports DeepSeek-V4.1-Flash-Base with 8B/16B activated parameters, versus 13B for V4-Flash-Base and 49B for V4-Pro-Base; the authors describe its KV cache as substantially smaller while claiming performance on par with predecessors. The table shows mixed benchmark outcomes: V4.1-Flash leads on several knowledge, coding, and math measures, but trails on others, and multimodal scores are reported only for V4.1-Flash. The excerpt begins an internal-corpus BPB analysis but does not provide its results."
             }
           ],
           "summary": "The authors compare DeepSeek-V4.1-Flash-Base with DeepSeek-V4-Flash-Base and DeepSeek-V4-Pro-Base across world knowledge, language and reasoning, coding and mathematics, long context, and multimodal benchmarks. Their internal, controlled evaluation reports that V4.1-Flash uses fewer activated parameters than V4-Pro while achieving broadly comparable results, with some coding and mathematics scores higher and others lower. The excerpt also reports multimodal benchmark scores for V4.1-Flash, but provides no corresponding predecessor scores on those tasks, limiting direct comparison."
@@ -297,7 +298,8 @@
               "children": [],
               "summary": "The authors condition RL on a scalar reasoning-effort request b from 1 to 100, grouping responses by prompt and effort so that group-relative advantages do not compare different effort levels directly. Instead, a capped length penalty discourages long reasoning, with its coefficient decaying exponentially as requested effort rises; parameters control overall brevity pressure and separation between effort settings. At deployment, they claim one checkpoint can trade token cost against solution quality by varying b, including interpolated settings; their API maps max, high, and low tiers to b=100, 75, and 50."
             }
-          ]
+          ],
+          "summary": "The post-training recipe uses supervised fine-tuning, reinforcement learning, and on-policy distillation without novel algorithmic changes; the authors attribute observed gains primarily to scalable synthesis of verifiable tasks, interactive environments, and carefully filtered, deduplicated, difficulty-calibrated data. General-agent environments draw on voluntarily returned workflow interactions, mocked tools, and failure cases, while coding-agent environments use selected real sessions and eligible public repositories. The excerpt presents this as the authors’ assessment of their pipeline, not an isolated causal comparison."
         },
         {
           "page": 30,
@@ -358,7 +360,8 @@
               "top": 0.14986874769863046,
               "left": 70.866,
               "title": "Evaluation Results",
-              "children": []
+              "children": [],
+              "summary": "In the reported benchmark table, DeepSeek-V4.1-Flash improves over V4-Flash on multiple reasoning and agentic measures, including Codeforces (3471 vs. 3289), DeepSWE v1.1 (74.2% vs. 54.4%), and Terminal-Bench 2.1 (90.6% vs. 82.7%); some results remain below other listed models. The authors characterize its agentic performance as competitive with leading systems, while reporting that raising reasoning effort from 25 to 100 improves accuracy but costs roughly 2.5 times as many output tokens; moderate effort levels capture much of the gain at lower cost."
             },
             {
               "page": 34,
@@ -383,7 +386,8 @@
               "title": "Multi-Agent",
               "children": []
             }
-          ]
+          ],
+          "summary": "Post-training evaluation emphasizes reasoning and agentic tasks, with separate benchmark suites for code, cybersecurity, general, and visual agents; knowledge-heavy performance is assigned to pretraining evaluation. The excerpt specifies decoding settings and harnesses, including a 1M-token context for code-agent tests and 512k for visual-agent tests, and describes safeguards against benchmark gaming such as restricted internet access and removal of Git histories and transient caches. It also acknowledges that exploit-seeking behavior persists despite these precautions."
         }
       ],
       "summary": "The authors report that DeepSeek-V4.1-Flash-Base achieves the lowest bits-per-byte on all of their held-out internal R&D evaluation sets, where lower is better; those sets include internal documentation, proprietary code, and academic materials. The excerpt gives no numerical BPB values, so the size of the differences cannot be assessed. It then describes a post-training recipe of supervised fine-tuning, reinforcement learning, and on-policy distillation, emphasizing synthesized verifiable tasks and scalable agent environments rather than new optimization algorithms."
@@ -401,7 +405,8 @@
       "top": 0.1329615507964223,
       "left": 70.866,
       "title": "Author List",
-      "children": []
+      "children": [],
+      "summary": "The appendix lists authors alphabetically by first name and marks people who have departed from the team with an asterisk. It organizes the roster into Research & Engineering and Business & Compliance."
     },
     {
       "page": 47,

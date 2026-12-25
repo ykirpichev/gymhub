@@ -81,7 +81,8 @@
           "top": 0.13264084381570038,
           "left": 62.362,
           "title": "Results",
-          "children": []
+          "children": [],
+          "summary": "The authors report that Nemotron 3.5 Bolt E4B 4GB scores highest among the compared models on 15 of 21 reasoning-mode benchmarks, including all five instruction-following benchmarks and all three state/action-grounding benchmarks. In non-reasoning mode, they report the highest score on 14 of 21 benchmarks; these are benchmark comparisons, not evidence that it leads on every capability or task."
         },
         {
           "page": 7,
@@ -91,7 +92,8 @@
           "children": [],
           "summary": "The authors complement benchmark scores with qualitative live tests because individual benchmarks may not capture how capabilities combine over a full interaction. Scenarios cover virtual interactive characters, on-device voice assistants, and chat, examining coherent conversation, changing user intent, environmental feedback, ambiguity, and recovery from errors or tool failures. These tests are qualitative, so the excerpt provides no quantitative result or controlled comparison."
         }
-      ]
+      ],
+      "summary": "The evaluation uses NeMo-Gym across conversational proficiency, multi-turn tool use, instruction following, context robustness, and state/action grounding, with benchmark-specific judges and repeats chosen to target 1–2 percentage points of score variation. The authors report that the model leads competitors on 15 of 21 reasoning-mode benchmarks; they also supplement scores with qualitative live tests, noting that academic benchmarks capture only part of integrated conversational behavior."
     },
     {
       "page": 8,

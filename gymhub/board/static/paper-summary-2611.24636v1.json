@@ -23,14 +23,16 @@
           "top": 0.5844718431148962,
           "left": 73.701,
           "title": "2.1 Masked diffusion and block generation",
-          "children": []
+          "children": [],
+          "summary": "In absorbing-mask diffusion, each clean token is retained with probability α_t and otherwise replaced by a mask; the schedule runs from α_0=1 to α_1=0. The reconstruction objective applies a time-dependent weight to negative log-likelihood on masked positions. Block diffusion conditions each block on the prompt and completed preceding blocks while permitting bidirectional interaction within the block being denoised; block size, denoising passes, and token selection govern available parallelism."
         },
         {
           "page": 3,
           "top": 0.0909097388019812,
           "left": 73.701,
           "title": "2.2 Self-speculative decoding",
-          "children": []
+          "children": [],
+          "summary": "Self-speculative decoding uses diffusion-style parallel block prediction within a model to propose candidate tokens, then autoregressive verification determines which proposed prefix can be committed. The section presents this as a way to combine parallel drafting with verification, and notes that Nemotron-Labs-Diffusion supports autoregressive, diffusion, and self-speculative decoding in one model."
         },
         {
           "page": 3,
@@ -61,14 +63,16 @@
           "top": 0.65526731520745,
           "left": 73.701,
           "title": "3.2 Block-diffusion Gated DeltaNet",
-          "children": []
+          "children": [],
+          "summary": "BD-GDN holds a causal recurrent state summarizing completed context fixed during denoising, then combines a query-specific read from that state with bidirectional attention over valid positions in the active block, including unresolved masks. A shared softmax weights the history readout and current-block values; a learned log block-size term calibrates the history entry as the number of local competitors changes. Independent width-4 causal and right-context convolutions add local bidirectional features without crossing block boundaries; right taps initialize to zero, while clean prefill and cache commits remain causal."
         },
         {
           "page": 6,
           "top": 0.8332525626863366,
           "left": 73.701,
           "title": "3.3 Block-aware expert routing",
-          "children": []
+          "children": [],
+          "summary": "Block-aware routing first aggregates each valid token’s top-eight expert probabilities across the block, then keeps the smallest expert set covering a threshold τ of the aggregate probability mass; the released configuration uses τ=0.9. Tokens are subsequently routed top-eight within that coreset, with weights renormalized, while a shared expert is always evaluated. Each layer and denoising pass selects its own coreset; clean causal processing instead uses ordinary token-level routing."
         },
         {
           "page": 7,
@@ -160,7 +164,8 @@
           "children": [],
           "summary": "Joint prediction amortizes shared-context processing by predicting all answers in one block and denoising pass. With eight questions, mean group latency was 164 ms, compared with 1,243 ms for sequential independent calls and 249 ms for parallel independent calls, the latter allowing up to eight simultaneous requests; these correspond to 7.58× and 1.52× speedups. Measurements used the same GPU, checkpoint, and runtime configuration, with 16 measurements per plotted point across four fixed cases. Independent requests retain separate context and answer blocks even when batched."
         }
-      ]
+      ],
+      "summary": "The decision-model variant places up to eight questions and masked answer positions in one block, predicting all answers in a single denoising pass so they can share features; this variant is described as planned for a subsequent release. On the reported internal sets, joint prediction improves individual and complete-set accuracy over independent calls, though the authors caution that joint generation does not guarantee constraint satisfaction and that the repeatedly used internal sets are not blind tests. For eight questions, mean group latency is 164 ms jointly, versus 1,243 ms for sequential independent calls and 249 ms for parallel calls under the stated setup."
     },
     {
       "page": 16,
@@ -175,7 +180,8 @@
       "top": 0.32831723859411566,
       "left": 73.701,
       "title": "References",
-      "children": []
+      "children": [],
+      "summary": "The excerpt includes a conclusion describing Clover’s architecture, reported evaluation claims, limitations and planned work, followed by acknowledgments and a contributor list. The contributors are listed alphabetically by surname down each column, with boldface marking important contributors and a dagger indicating corresponding authors; the adjacent bibliography is organized as numbered references."
     }
   ]
 }

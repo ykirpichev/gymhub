@@ -71,7 +71,8 @@
           "top": 0.8521262626262627,
           "left": 108,
           "title": "Triplet examples",
-          "children": []
+          "children": [],
+          "summary": "Table 11 gives representative query-positive-negative triplets to illustrate relevance distinctions. For example, code implementing two’s-complement conversion is paired as relevant to a query about converting negative integers, while code for incrementing a number is the negative; another example matches a Revit model-closing query with a journal-entry method and contrasts it with a model-browser function."
         }
       ],
       "summary": "The evaluation covers six benchmarks with varied query types, languages, and candidate-pool sizes, including natural-language search, docstring queries, developer queries, and repository-level questions. To standardize comparison, the authors use every snippet in each benchmark’s pool as a candidate for every query and re-annotate the top 10 retrieved results with one LLM judge under a fixed prompt. This changes original protocols, such as 1,000-candidate limits, and does not establish that the resulting labels are human-validated."
@@ -89,7 +90,8 @@
       "top": 0.7532285353535354,
       "left": 108,
       "title": "Ablation Study",
-      "children": []
+      "children": [],
+      "summary": "The ablations report average MRR@10 across five benchmarks. LLM filtering and reranker filtering reach 85.56 and 85.51, respectively, versus 83.78 without filtering; the authors choose the reranker for comparable quality with a smaller model. The code-specialized Qwen2.5-Coder-0.5B initialization leads the tested backbones, while fine-tuning objectives KL, GTE+KL, and CLIP perform similarly (88.07, 88.03, and 88.05); direct one-stage teacher-score distillation was not evaluated."
     },
     {
       "page": 20,

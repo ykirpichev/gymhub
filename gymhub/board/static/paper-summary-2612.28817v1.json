@@ -122,7 +122,8 @@
       "top": 0.10101082089109024,
       "left": 62.362,
       "title": "References",
-      "children": []
+      "children": [],
+      "summary": "This section lists cited works on embodied-agent benchmarks, simulation, language models, agent tools, and related methods. Entries are numbered and include authors, titles, publication venues or document types, dates, and, where provided, software or publication-access details."
     },
     {
       "page": 17,
@@ -169,7 +170,8 @@
           "children": [],
           "summary": "Level 4 adds timed disruptions, such as fires, rainstorms, breaker trips, and patient alarms, without removing the main task. Only 4 of 240 episodes succeed (1.67%); three successes resolve an active event, and 16 of 19 post-onset resolutions still leave the main task unfinished. The reported breakdown includes missed hazard cues, delayed recognition of 15.1–166.6 seconds of game time, and weak resumption of interrupted workflows (event-resolution rate at most 13.6%). First-attempt humans complete 192/240 L4 tasks (80.00%); the human trials did not use the agents’ event-report protocol."
         }
-      ]
+      ],
+      "summary": "The appendix disaggregates results across the ten configurations, instruction conditions, independent and transfer trials, and human cohorts. VISTA has the highest independent completion rate at 44/96 (45.8%) and retains a mean 0.694 fraction of milestones at termination; the human reference completes 846/960 first attempts (88.13%). Performance varies sharply by scene, and the appendix documents energy accounting and L4 emergency bottlenecks: only 4/240 agent L4 trials succeed, compared with 192/240 human trials. These are reported benchmark outcomes, not evidence of general performance beyond the evaluated setup."
     },
     {
       "page": 20,
@@ -210,7 +212,8 @@
           "children": [],
           "summary": "Failed-trace inspection identifies recurring navigation reversals or threshold crossings after landmarks leave the 69.4° first-person field of view, blocking drag in narrow passages such as 0.7 m aisles, and interaction attempts without an eligible target in range. Other patterns include repeatedly actuating fixtures whose prerequisites are unmet and continuing main-task actions during active L4 alarms. The energy ledger separates blocking from interaction penalties, but a five-unit penalty by itself cannot identify whether distance, alignment, or missing prerequisites caused an interaction failure; trace inspection is needed."
         }
-      ]
+      ],
+      "summary": "Across 1,200 scored trials, the table classifies each episode into one mutually exclusive terminal outcome and reports peak and final milestone fractions. Energy depletion is the most frequent outcome (525 trials, 43.8%), while only four trials end in a fall; the authors interpret this pattern as indicating that decision-making, rather than balance failure, dominates benchmark outcomes. Mean peak progress exceeds final retained progress, consistent with some completed subgoals being undone before termination."
     },
     {
       "page": 25,
@@ -231,7 +234,8 @@
           "top": 0.10101082089109024,
           "left": 62.362,
           "title": "Dual-Perspective Camera Specifications",
-          "children": []
+          "children": [],
+          "summary": "Each observation round provides two unstitched 960 × 540 RGB views: a head-mounted first-person camera with a 69.4° horizontal and 42.5° vertical field of view, and switchable elevated third-person cameras. The first-person view supports close inspection of labels and objects, while third-person views provide room-level context around occlusions."
         },
         {
           "page": 26,
@@ -246,9 +250,11 @@
           "top": 0.10101082089109024,
           "left": 62.362,
           "title": "Semantic-Slot Annotation Protocol",
-          "children": []
+          "children": [],
+          "summary": "The annotation protocol divides standard instructions into six semantic-slot categories: actions, objects, destinations, quantities, states, and rules. Two annotators independently assess which slots are preserved or paraphrased in paired abstract instructions, resolving disagreements by consensus; the equally weighted 48 pairs yield a mean implicitness rate of 66.49%. This measures omitted prompt detail, not the behavioral difficulty of clues."
         }
-      ]
+      ],
+      "summary": "This appendix specifies the simulated control environment and interfaces, including the Unitree G1 morphology, target eligibility, action primitives, and episode limits. It also describes Native-track robot interfaces and reports integrity checks across 48 task configurations on Quanta X1 Pro/G; the excerpt documents simulator and reset verification rather than agent task-completion results."
     },
     {
       "page": 28,

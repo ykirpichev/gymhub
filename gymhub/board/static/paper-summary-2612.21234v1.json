@@ -39,7 +39,8 @@
           "top": 0.6367689393939394,
           "left": 108,
           "title": "Outcome labels, distribution, and reliability",
-          "children": []
+          "children": [],
+          "summary": "The study labels a change a gain when it improves the primary metric by more than 1%, using an absolute 0.01 threshold when relative effects are undefined; sensitivity checks show these choices alter plan-level AUROC by at most 0.02. Gains vary by source, and measured effects cluster near zero with heavy tails. Measurement stability is substantial but imperfect: resampling gives κ = 0.84, while remeasurement on another machine preserves 79% of outcome classes (κ = 0.69)."
         },
         {
           "page": 5,
@@ -161,7 +162,8 @@
       "top": 0.8559255050505051,
       "left": 108,
       "title": "The judges in detail",
-      "children": []
+      "children": [],
+      "summary": "This appendix documents judge models, serving arrangements, inference settings, prompt formats, and call and parsing counts. It also reports that Grok 4.7 frequently returned no answer—especially for idea-level single-change prompts—and explains that score tables use answered units whereas significance tests and paired comparisons count unanswered units at chance, affecting comparability."
     },
     {
       "page": 26,
@@ -184,14 +186,16 @@
       "top": 0.8523421717171717,
       "left": 108,
       "title": "Results at every level",
-      "children": []
+      "children": [],
+      "summary": "The results tables report judge performance by information level and task format, with plan-level pointwise AUROC and pairwise accuracy broken out for unrelated and dependency-linked changes. At plan level, the leading pointwise AUROCs are 0.728 for Claude Opus 5.5 and 0.724 for JEV-27B System 2; GPT-6 Astra leads on unrelated pairs with the diff at 0.753. Built-on-pair accuracy is low across judges, and the tables provide task-cluster bootstrap intervals for plan-level scores."
     },
     {
       "page": 32,
       "top": 0.10336111111111107,
       "left": 108,
       "title": "The diff-swap control",
-      "children": []
+      "children": [],
+      "summary": "The diff-swap control replaces each change’s diff with another change’s while retaining its original idea and plan; results cover 41 lists, 116 pairs, and 343 single changes where substitutes are available. GPT-6 Astra’s pairwise accuracy drops from 0.746 with its own diff to 0.379 with a swapped diff, and pointwise AUROC falls from 0.761 to 0.509. The authors caution that swapping creates a plan–implementation mismatch, so the control shows diff content influences predictions but cannot isolate the reasoning behind gains from genuine diffs."
     },
     {
       "page": 32,
@@ -254,7 +258,8 @@
       "top": 0.10336111111111107,
       "left": 108,
       "title": "Broken changes and other targets",
-      "children": []
+      "children": [],
+      "summary": "These tables evaluate correctness-failure prediction and other targets, including gain-versus-gain pairs, pairs involving broken changes, within-task effect correlation, and calibration. On pairs of two gains, the agent’s reviewer forecast scores 0.734, above every judge’s plan-level score (maximum 0.688); for pairs involving a broken change, judge scores range from 0.43 to 0.62. Correctness-failure AUROCs are also reported pooled and within task, with the pooled measure potentially reflecting task-level differences in failure rates."
     },
     {
       "page": 55,
@@ -285,7 +290,8 @@
       "top": 0.10336111111111107,
       "left": 108,
       "title": "Lessons from outcomes, and a judge with tools",
-      "children": []
+      "children": [],
+      "summary": "The section presents GPT-6 Astra’s development-split lessons for predicting gains, emphasizing base rates, credible measurement controls, causal links to the primary metric, interaction risks, and correctness as a separate gate; the authors note that several lessons reflect this agent’s outcomes rather than general engineering principles. A small tool-judge pilot reports AUROC 0.93 for detecting correctness failures across 28 changes, but within-repository AUROC is 0.79 and rests on only two broken changes. A fixed offline build-and-test baseline flags four of five broken changes and two of 23 working changes, and agrees with the tool judge on 26 of 28."
     }
   ]
 }

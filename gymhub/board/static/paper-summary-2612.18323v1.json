@@ -9,7 +9,8 @@
       "top": 0.09842550505050501,
       "left": 70.866,
       "title": "Introduction",
-      "children": []
+      "children": [],
+      "summary": "ColorGUI is presented as a mobile GUI-agent system that co-evolves its model, execution Harness, data, environments, and application knowledge. Its Harness combines knowledge-conditioned planning, stepwise GUI actions, asynchronous memory compression, and intervention detection; training uses offline RL on decision-level data and online RL on verifiable real- and mock-app rollouts. The authors report 76.7% success on their 1,000-task benchmark and 86.32% on MobileWorld’s GUI-only split; online RL improves overall success by 2.2 percentage points over the offline checkpoint, with a 1.1-point decline on out-of-domain tasks."
     },
     {
       "page": 5,
@@ -88,7 +89,8 @@
       "top": 0.09842550505050501,
       "left": 70.866,
       "title": "Agent Framework and Knowledge Evolution Details",
-      "children": []
+      "children": [],
+      "summary": "This appendix documents ColorGUI’s Operator actions and arguments, the Compressor’s concise task-status and deviation-reminder memory format, and the construction of application function trees from overlapping five-step interaction windows, followed by refinement and real-device verification. It reports text-only trees for 143 applications with 64,132 feature nodes, then illustrates reusable Weibo membership-price guidance and SOP execution: VIP and SVIP auto-renewing annual prices are identified, while the VVIP auto-renewing annual price remains unconfirmed because the displayed CNY 688 price is for a fixed 12-month plan."
     }
   ]
 }

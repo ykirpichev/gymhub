@@ -31,7 +31,8 @@
           "top": 0.1615037878787878,
           "left": 70.866,
           "title": "Problem setup",
-          "children": []
+          "children": [],
+          "summary": "The setup treats the left-arm policy’s episode as a partially observable Markov decision process: the right arm replays partner commands, affecting transitions while its state and plan remain hidden under standard observations. Partner timing is varied through pauses and speed changes, and the ego must infer task-specific partner cues from camera observations; a critical point is where ego progress must wait for that cue."
         },
         {
           "page": 4,
@@ -79,7 +80,8 @@
           "top": 0.7806590909090909,
           "left": 70.866,
           "title": "Evaluation setup",
-          "children": []
+          "children": [],
+          "summary": "The evaluation compares scratch-trained and pretrained monolithic policies, world-action models, and dual-system policies under shared partner conditions. Main-comparison action policies are trained as multitask models on original left-arm demonstrations for 20,000 AdamW steps, then evaluated controlling only the left arm over 2,000 episodes with head and left-wrist images and left-arm joint state; the excerpt also documents model configurations and success rates by timing condition."
         },
         {
           "page": 6,
@@ -151,7 +153,8 @@
           "top": 0.3207285353535354,
           "left": 70.866,
           "title": "Results",
-          "children": []
+          "children": [],
+          "summary": "For π 0.5, all three Fermata remedies more than double success under 8–16 s partner pauses, from 9.8% to 26.6–34.2%; the learned gate reaches 34.2%, versus 46.4% for the simulator-state oracle gate. Masking better preserves success under Original and 1.5× speed than held-pose targets, while held-pose targets follow pauses more closely but can delay departure after the cue. The authors interpret these results as evidence that action leakage contributes to premature departures."
         },
         {
           "page": 11,
@@ -161,7 +164,8 @@
           "children": [],
           "summary": "On a physical bimanual YAM robot, Fermata-hold increased mean success across three tasks under an 8 s partner pause from 22% to 50%, while both policies averaged 67% with original timing. Gains were concentrated in Lift Pot (25% to 55%) and Handover Mic (15% to 75%); Stack Blocks Three remained difficult, with success falling from 25% to 20%. Results average two rounds of 10 trials per condition, so the evaluation is small."
         }
-      ]
+      ],
+      "summary": "Fermata addresses action leakage, in which predicted action chunks during a wait include the departure that follows the partner’s cue. Its three remedies replace post-departure training targets with a held pose, mask those targets from the loss, or add a learned visual-and-state gate that holds the ego during waits; the gate requires a stillness check to avoid stopping short. The excerpt reports improved pause performance, while noting trade-offs in prompt departure and remaining gaps to an oracle gate."
     },
     {
       "page": 12,
@@ -182,7 +186,8 @@
           "top": 0.5373598484848485,
           "left": 70.866,
           "title": "Task Specifications",
-          "children": []
+          "children": [],
+          "summary": "The appendix documents task instructions, the demonstrated division of work between left-arm ego and right-arm partner, and simulation success criteria. Bold steps identify waits for partner cues; accompanying rules specify cue conditions and where pauses are inserted for each task, including multiple cue points for some handovers. The two assembly tasks are limited to their first assembly step."
         },
         {
           "page": 20,
@@ -214,7 +219,8 @@
           "top": 0.7301843434343435,
           "left": 70.866,
           "title": "Wait Labels and Held-Pose Targets",
-          "children": []
+          "children": [],
+          "summary": "The appendix defines wait labels and held-pose targets using simulator frames: observations occur at 16.7 Hz, and each predicted chunk contains 32 actions. A wait starts when the ego reaches its critical point and ends before the first frame showing the partner cue; actions from the recorded departure onward are replaced by the ego’s last pre-departure target. Fermata-mask selects the same actions but gives them zero loss; conversion changes training targets only."
         },
         {
           "page": 23,
@@ -237,7 +243,8 @@
           "top": 0.6476540404040404,
           "left": 70.866,
           "title": "Timing-Perturbed Demonstration Generation",
-          "children": []
+          "children": [],
+          "summary": "The authors generate 52 timing-perturbed demonstrations per task on original scenes: 26 include a 0.5–4 s partner pause, and 13 each use 0.75× or 1.25× speed. The timing change occurs at a randomly selected point in a task-specific interval where partner timing matters, and task rules make the ego hold at its critical point until the cue. The excerpt ends before fully specifying the filtering of generated demonstrations."
         }
       ],
       "summary": "The implementation defines waits from the ego’s arrival at a task-specific critical point until a simulator-observed partner cue, then constructs training targets that hold the left arm at its last pre-departure target; the masked variant instead removes loss on those actions. Re-planning uses a four-action tolerance check, while gates can use simulator state and stillness or a learned classifier based on frozen visual features, task, and joint state. Timing-perturbed demonstrations vary partner pauses and speed at randomized task-relevant points, with rule-based ego responses that hold until the partner cue."
@@ -253,14 +260,16 @@
           "top": 0.10808080808080811,
           "left": 70.866,
           "title": "Per-Task Results",
-          "children": []
+          "children": [],
+          "summary": "Per-task results show that Fermata-hold raises π 0.5 success under 8–16 s pauses in eight tasks, while neither policy succeeds in Beam or Plumber’s Block; across tasks its perturbed mean rises from 27.4% to 40.8%, with slightly lower success under Original. The largest Original-condition losses occur in Handover Mic, where held-pose targets can delay departure after the cue. The appendix also documents per-policy tables and clarifies that paired success counts only scenes solved under Original."
         },
         {
           "page": 24,
           "top": 0.8142537878787879,
           "left": 70.866,
           "title": "Insertion Failures in Beam and Plumber's Block",
-          "children": []
+          "children": [],
+          "summary": "The authors attribute the failures of Beam and Plumber’s Block to the precision required at insertion, not simply failure to reach or contact the parts. In Plumber’s Block, the tested policies often bring the tube into contact with the base but none seats it; in Beam, a base pose about 3 mm from the demonstrated pose prevents seating, and DP completes only 2 of 50 assemblies even when the error is reduced to 0.7 mm. Replayed expert demonstrations complete all 50 scenes in both tasks."
         },
         {
           "page": 27,
@@ -307,7 +316,8 @@
           "top": 0.4353181818181818,
           "left": 70.866,
           "title": "Timing Statistics under Original",
-          "children": []
+          "children": [],
+          "summary": "Under Original, the authors compare Fermata-hold and π0.5 only on scenes both policies solve. Across 190 such scenes, Fermata-hold’s median episode is 0.17 s longer; by task, the table also reports episode-length differences, the share of hold checks passing outside waits, and median cue-to-departure times. Neither policy solves a shared Beam or Plumber’s Block scene."
         }
       ],
       "summary": "Additional analyses report that Fermata-hold improves π0.5’s perturbed mean success from 27.4% to 40.8% across the eight tasks other than Beam and Plumber’s Block, where neither policy succeeds; it slightly reduces Original-condition success. Across policies without oracle information, holding generally reduces Original success, with a notable Handover Mic decline, while the oracle S2 behaves differently. The input-freeze analysis indicates that Fermata-hold’s cue detection depends primarily on camera images, and under partner slowdowns after resumption its departures follow delayed cues in several tasks where π0.5 does not. These results are task- and condition-dependent, and the excerpt includes multiple analyses rather than a single aggregate conclusion."
@@ -339,7 +349,8 @@
           "top": 0.854560606060606,
           "left": 70.866,
           "title": "Extended Pause Durations in Training Demonstrations",
-          "children": []
+          "children": [],
+          "summary": "The authors test whether training with pauses up to 24 s prevents early departures during 8–16 s evaluation pauses. With demonstrated targets, longer training pauses do not materially improve success under those evaluation pauses or stop early departures; held-pose targets improve pause performance, while the perturbed mean remains about the same when longer pauses are added. Across training sets, held-pose targets reduce the share of departing queries during partner pauses more than adding pauses to demonstrations does."
         },
         {
           "page": 34,
@@ -365,7 +376,8 @@
           "children": [],
           "summary": "A binary gate trained to identify wait frames achieved 98.2% balanced accuracy on held-out scenes, missing 2 of 378 waits and producing 6 spurious holds; median start/end timing error was 2 frames (0.12 s). Yet applying a hold immediately when the gate detects a wait can stop the arm before it reaches its waiting pose, because wait labels begin before the arm stops. Adding a stillness check—requiring joint, gripper, and target variation of at most 0.01 over 3 observations (120 ms)—improved the gate’s full-evaluation perturbed mean to 36.4%."
         }
-      ]
+      ],
+      "summary": "The excerpt reports that adding partner-state inputs to π0.5 barely changes its timing-shift performance, while predicting partner actions improves success under 8–16 s pauses from 9.8% to 14.8% but reduces success at 1.5× speed. All three variants remain about 10 percentage points below Fermata-hold on perturbed mean. It also documents comparisons of pause-duration training, masked versus held-pose targets, chunk execution, and a binary wait gate with a stillness check."
     },
     {
       "page": 37,
@@ -394,14 +406,16 @@
           "top": 0.3395883838383838,
           "left": 70.866,
           "title": "Re-planning Triggers",
-          "children": []
+          "children": [],
+          "summary": "On one policy trained with held-pose targets, the authors compare Fermata-hold’s four-action hold check with other re-planning triggers. Checking the first four predicted actions yields the highest success among hold checks in every condition except 8–16 s pauses, where checking eight actions does slightly better; checking all 32 ties full-chunk execution at 0.5× speed. Fixed re-planning every four actions lowers success under Original and uses 3.5 times as many policy queries as the four-action hold check."
         },
         {
           "page": 39,
           "top": 0.8614444444444445,
           "left": 70.866,
           "title": "Matched Demonstration Count",
-          "children": []
+          "children": [],
+          "summary": "The matched-count experiment tests whether earlier results depend on using more demonstrations than the original set. With the same demonstration count, held-pose targets plus re-planning raise success under 8–16 s pauses from 10% to 28%, while success under Original is lower; paused demonstrations alone barely change pause-condition success. The authors report that these patterns match the results with the other demonstration set."
         },
         {
           "page": 40,

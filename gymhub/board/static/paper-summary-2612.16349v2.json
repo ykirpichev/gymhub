@@ -39,7 +39,8 @@
           "top": 0.503989898989899,
           "left": 58.5,
           "title": "Region-wise Attention Approximation",
-          "children": []
+          "children": [],
+          "summary": "Attention is decomposed into each region’s total attention mass and its conditional distribution within that region, allowing sparse methods to be compared by how they handle selected and unselected regions. Hard sparse methods discard unselected regions and renormalize; their attention-map L1 error is 2(1−α), where α is the dense attention mass on selected regions. SLA instead adds a projected linear-attention approximation for assigned unselected regions."
         }
       ],
       "summary": "The section formulates attention over disjoint key regions: each region contributes a locally normalized output, weighted by its share of the global softmax normalization. Hard sparse methods omit unselected regions, so their attention-map error is 2(1−α), where α is the dense attention mass on selected regions; in Wan, selected blocks cover only about two thirds of attention. SLA adds a separately normalized linear-attention branch for some omitted regions, but may skip others. The authors argue neither approach uses video’s within-frame spatial structure."
@@ -111,7 +112,8 @@
           "top": 0.35795580808080807,
           "left": 58.5,
           "title": "Scaling to MiniMax-H3",
-          "children": []
+          "children": [],
+          "summary": "On the 33B-parameter MiniMax-H3 model, the authors report that Frame Attention has the highest overall VBench and VideoScore2 scores and the best similarity scores among the sparse methods, with overall scores slightly above Dense. They also describe its generated samples as visually closest to Dense, preserving scene layout and local details; the excerpt provides no numerical table values for this comparison."
         },
         {
           "page": 8,
@@ -159,14 +161,16 @@
           "top": 0.7732638888888889,
           "left": 317.25,
           "title": "Generation Quality",
-          "children": []
+          "children": [],
+          "summary": "Across eight reported VBench dimensions, Frame Attention has the highest mean among sparse methods on both backbones. The appendix also reports a reproduction of SLA2 on Wan2.1-1.3B, fine-tuned without SLA2’s quantization-aware training using the same data, training steps, and exact-attention budget as the other Wan models; the excerpt does not give the comparison’s results."
         },
         {
           "page": 12,
           "top": 0.2263093434343434,
           "left": 58.5,
           "title": "Inference Ablations",
-          "children": []
+          "children": [],
+          "summary": "The inference ablations test Wan2.1-1.3B at 95% and 80% sparsity without retraining and disable either attention branch in the same trained model on 352 matched VBench samples. The authors report that tail compensation improves the overall score, while exact computation is particularly important for semantic alignment; these tests measure dependence on branches, not separately trained alternatives."
         },
         {
           "page": 12,
@@ -181,7 +185,8 @@
           "top": 0.19070580808080806,
           "left": 317.25,
           "title": "Cross-Resolution Transfer",
-          "children": []
+          "children": [],
+          "summary": "Frame Attention has no frame-size-specific parameters apart from its spatial templates, so the authors transfer a 480p-trained Wan2.1-1.3B checkpoint to 720p (1280 × 704) without further training, recalibrating templates on the new latent grid. The tested checkpoint keeps seven of 30 layers dense; the authors report that it preserves Dense’s scene composition and subject appearance."
         }
       ],
       "summary": "The additional experiments report that Frame Attention has the highest mean across eight VBench dimensions among sparse methods on both Wan and LTX-Video, and compare it with a reproduction of SLA2 under matched Wan training and exact-attention budgets. In inference ablations on Wan, tail compensation improves overall VBench performance, while exact attention is particularly important for semantic alignment; these tests disable branches in the same trained model rather than comparing separately trained alternatives. Template analyses find the per-head template has the lowest attention-map error among tested variants, and per-step recalibration yields at most a 3.5% error reduction; using 50 timestep-specific template sets changes overall VBench by only 0.08."
@@ -205,14 +210,16 @@
           "top": 0.771385101010101,
           "left": 58.5,
           "title": "Tiled Attention with Online Softmax",
-          "children": []
+          "children": [],
+          "summary": "Tiled attention avoids materializing the full n × n attention matrices, which the excerpt identifies as a source of high-bandwidth-memory traffic and a bottleneck for long sequences. FlashAttention processes key-value tiles on-chip and incrementally combines each region’s locally normalized output using its log-sum-exp value, retaining only running normalization and output state; block-sparse kernels use the same procedure but visit selected regions only."
         },
         {
           "page": 14,
           "top": 0.6150328282828282,
           "left": 317.25,
           "title": "Dropping and Reconstructing Unselected Attention",
-          "children": []
+          "children": [],
+          "summary": "For fixed attention with selected regions carrying total mass α, hard dropping and renormalizing the rest has L1 attention-map error exactly 2(1−α). A reconstruction that preserves true region masses and substitutes normalized templates only for unselected regions has error Σ_{r∉Ω} π_r d_r, where d_r is the template’s conditional-distribution L1 error; thus its improvement over dropping is Σ_{r∉Ω} π_r(2−d_r)."
         },
         {
           "page": 15,
@@ -227,9 +234,11 @@
           "top": 0.7345795454545455,
           "left": 317.25,
           "title": "Effect of Estimated Region Weights",
-          "children": []
+          "children": [],
+          "summary": "With estimated region weights, the attention-map L1 error is bounded by the sum of spatial-pattern mismatch and region-mass estimation error; reconstruction is guaranteed to beat hard dropping when the mass error is below Σ_{r∉Ω} π_r(2−d_r). For a gated reconstruction, the bound separates gate mismatch, tail-weight error, and pattern approximation, and output error is at most Vmax times attention-map L1 error; this bound does not guarantee better realized outputs or generation quality."
         }
-      ]
+      ],
+      "summary": "The appendix derives bounds for region-based attention reconstruction. With true region masses, replacing unselected conditional distributions by normalized templates has L1 attention-map error at most 2(1−α), and improves on hard dropping by an amount determined by template mismatch; estimated masses add a separate error term. It also proves that the spatial marginal is the KL-optimal shared frame template, while noting this does not guarantee lower realized output error or better generation quality."
     },
     {
       "page": 16,
@@ -257,7 +266,8 @@
           "top": 0.8171780303030304,
           "left": 317.25,
           "title": "Structure-Aware Spatiotemporal Attention",
-          "children": []
+          "children": [],
+          "summary": "Prior structure-aware methods exploit recurring attention patterns, locality, temporal distance, pooled query/key representations, or structured operators to guide computation or define sparse masks; some identify high-mass patterns offline from calibration data. In contrast, Frame Attention calibrates normalized intra-frame distributions and combines them with estimated frame-level masses to approximate attention in regions omitted by sparse selection."
         }
       ]
     }

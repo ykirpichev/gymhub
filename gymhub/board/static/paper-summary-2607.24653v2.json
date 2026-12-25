@@ -29,7 +29,8 @@
               "top": 0.1628876262626262,
               "left": 72,
               "title": "Kimi Delta Attention",
-              "children": []
+              "children": [],
+              "summary": "Kimi Delta Attention updates a recurrent state using channel-wise retention factors and a delta-rule write strength, then reads the state with the query. It computes chunks in parallel while carrying state between chunks; Kimi K3 bounds log-decay below at −5, which the authors say keeps 16-token-tile rescaling within BF16 range and allows dense Tensor Core computation instead of explicit position-pair calculations for diagonal tiles. Its output also uses head-wise RMSNorm and an input-dependent full-rank gate."
             },
             {
               "page": 5,
@@ -39,7 +40,8 @@
               "children": [],
               "summary": "Gated Multi-head Latent Attention (MLA) stores a low-dimensional latent vector for each token’s key–value representation and reconstructs keys and values during attention, reducing KV-cache footprint while retaining global token-to-token interaction. Kimi K3 applies No Position Encoding to MLA queries and keys, relying on intervening KDA layers for position-sensitive mixing, and adds an input-dependent, channel-wise full-rank output gate. During training, the attention output is kept in FP32 to address biased rounding error; this doubles the output tile’s on-chip footprint, so the authors redesign staging to preserve shared memory for the KV pipeline."
             }
-          ]
+          ],
+          "summary": "Each backbone block uses three Kimi Delta Attention (KDA) layers followed by one Gated Multi-head Latent Attention (MLA) layer, with an additional global-attention MLA layer at the backbone’s end. KDA provides recurrent, channel-decayed sequence mixing; MLA supplies global token interaction with a compressed key–value cache, and both use input-dependent full-rank output gates. The authors bound KDA log-decay at −5 to keep chunk rescaling within BF16 range, enabling Tensor Core matrix multiplication for diagonal as well as off-diagonal tiles."
         },
         {
           "page": 6,
@@ -98,7 +100,8 @@
           "children": [],
           "summary": "Kimi K3 applies Muon’s Newton–Schulz orthogonalization separately to each attention head’s Q, K, and V momentum blocks rather than to each full projection matrix. The authors’ rationale is that full-matrix orthogonalization couples heads and can let larger-scale heads dominate, whereas per-head treatment normalizes update scales more evenly. They report more balanced head learning and improved stability at larger scales, while also noting slightly lower optimizer overhead because the per-head blocks are tall and cheaper to process."
         }
-      ]
+      ],
+      "summary": "Kimi K3 scales information flow through a hybrid attention pattern, Attention Residuals across layers, and sparse Stable LatentMoE channel mixing; its vision pathway encodes images and video into the shared embedding space. The report claims these components, alongside revised training and data recipes, improve overall scaling efficiency by approximately 2.5× over Kimi K2."
     },
     {
       "page": 10,
@@ -174,7 +177,8 @@
               "top": 0.8021704545454545,
               "left": 72,
               "title": "Multi-Teacher On-Policy Distillation",
-              "children": []
+              "children": [],
+              "summary": "Multi-Teacher On-Policy Distillation trains the student using the teacher selected for the sampled domain and reasoning effort (low, high, or max), among nine specialists. A clipped, stop-gradient per-token log-probability ratio supplies a dense reward, with a positive clipping threshold intended to stabilize RL; the authors report no clear convergence-speed or final-performance advantage from the more fine-grained top-k distillation objectives they also tested."
             },
             {
               "page": 14,
@@ -198,7 +202,8 @@
               "top": 0.7805467171717172,
               "left": 72,
               "title": "Unified White-Box RL Environment",
-              "children": []
+              "children": [],
+              "summary": "The authors describe a configurable RL environment that composes agent harnesses from modules such as tool interfaces, prompts, context management, skills, memories, and subagents. Dynamically varying these configurations across task groups is intended to reduce overfitting to one harness’s conventions and support training across domains; the excerpt does not report a measured effect."
             },
             {
               "page": 15,
@@ -304,7 +309,8 @@
               "top": 0.23942550505050506,
               "left": 72,
               "title": "Memory-Efficient Training",
-              "children": []
+              "children": [],
+              "summary": "The training system treats activation storage as a per-tensor policy, combining recomputation, quantization, and offload; most activations use block-wise FP8 quantization with offload, while element-wise operations use recomputation. Additional memory measures include recomputing MoE dispatch, checkpointing Attention Residuals, balancing activations across pipeline ranks via remote offload, sharding and CPU-offloading gradients, and gathering Muon parameter shards through pipelined peer-to-peer transfers rather than a full all-gather."
             },
             {
               "page": 21,
@@ -474,7 +480,8 @@
       "top": 0.3571098484848485,
       "left": 72,
       "title": "Case Studies",
-      "children": []
+      "children": [],
+      "summary": "The case studies report work across kernel optimization, compiler development, chip design, research coding, knowledge work, and video editing. For GPU kernels, the authors report AttnRes latency falling from 283.6 ms to 114.4 ms, and DSA and KDA runtimes falling by 55.1% and 73.6%, respectively; they also describe MiniTriton’s benchmark and training results and a prototype chip’s simulated throughput. These are report-specific demonstrations, not evidence of general performance across tasks or hardware."
     },
     {
       "page": 34,
@@ -489,7 +496,8 @@
       "top": 0.07272727272727275,
       "left": 72,
       "title": "Contributions",
-      "children": []
+      "children": [],
+      "summary": "The contributions section documents the report’s contributor list, arranged alphabetically by last name and continued across pages 41–42. The excerpt consists of names and does not provide individual roles or contribution descriptions."
     },
     {
       "page": 43,
@@ -504,7 +512,8 @@
       "top": 0.4466780303030303,
       "left": 72,
       "title": "Derivation of Quantile Balancing",
-      "children": []
+      "children": [],
+      "summary": "The appendix derives Quantile Balancing (QB) as alternating exact coordinate minimization of the dual of a maximum-score balanced assignment problem: token and expert thresholds are each updated to the corresponding 1 − k/n quantile of adjusted router scores. The resulting assignment is implemented as fixed Top-k routing with a learned expert bias; token thresholds are discarded, so deployment needs no quantile computation. The authors relate QB to sign-based loss-free updates, describing QB as an exact coordinate-minimizer step rather than a fixed-size sign step."
     },
     {
       "page": 44,

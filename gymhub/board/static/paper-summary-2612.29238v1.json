@@ -34,7 +34,8 @@
           "children": [],
           "summary": "The excerpt groups world-generation models by how they represent and update state. Video models encode appearance and dynamics implicitly within bounded contexts; structured 3D methods support revisits and viewpoint control but are often static and accumulate reconstruction error; 4D methods add dynamics but are commonly bounded or action-agnostic; interactive video models accept actions yet can remain fragile over long horizons. As learned and explicit approaches converge, the authors argue that model class alone does not predict persistence or responsiveness, so capability should be evaluated on the generated world itself."
         }
-      ]
+      ],
+      "summary": "The related-work review argues that prior benchmarks tend to offer either broad representation coverage or broad capability coverage, but not both: video and 3D/4D evaluations often omit interaction and memory, while interactive suites do not span all representations. WorldAtlas’s proposed response is a shared video-observation, next-state protocol that evaluates four capability dimensions plus a separate measure of state persistence; the excerpt presents this as the authors’ framing, not an independently established conclusion."
     },
     {
       "page": 6,
@@ -139,7 +140,8 @@
             }
           ]
         }
-      ]
+      ],
+      "summary": "WorldAtlas Arena treats world generation as next-state generation: from an observed image, a text-described target transition, and layout or control inputs, a system produces video showing a state not present in the input. Evaluation checks consistency with evidence and required changes across representations, using separate static, dynamic, and interactive tasks and reporting four capability dimensions plus memory. The excerpt also describes human evaluation by 30 experts, but provides no results for it."
     },
     {
       "page": 26,
@@ -204,7 +206,8 @@
           ],
           "summary": "Across the reported suites, aggregate scores can obscure substantial differences between capabilities. In static generation, overall rank closely tracks generative quality and spatiotemporal consistency but is essentially uncorrelated with camera control, which receives little weight in the aggregate. In dynamic generation, consistency and physical plausibility tend to trade off; in long sequences, action accuracy does not reliably imply a completed camera loop. The authors caution that small score differences lack uncertainty estimates and should be read descriptively."
         }
-      ]
+      ],
+      "summary": "The authors report that their screened metric suite was checked against prior benchmark evidence and preliminary analyses, then compared with blinded preferences from 200 annotators, including 30 senior experts; they claim agreement with expert judgments and ranking stability across resolution and aspect-ratio changes. Results show capability trade-offs rather than a single uniformly strong profile: for example, at 60 seconds Matrix-Game 3.0 leads overall, but its return-gate success does not imply strong geometric closure or rendering recovery. Scores are comparable within, not across, suites because evaluated model sets differ."
     },
     {
       "page": 36,
@@ -247,7 +250,8 @@
               "top": 0.724314393939394,
               "left": 70.866,
               "title": "Source Collection and Filtering",
-              "children": []
+              "children": [],
+              "summary": "The section describes collection and filtering of candidate images and videos from academic datasets and stock-media sources. Automated checks assess image quality, exposure, viewpoint, duplication, and video continuity, motion, overlays, and redundancy; reviewers then verify task feasibility and annotation consistency. The retained data are targeted for coverage across source, scene, visual domain, and task, but the excerpt notes that category counts are not exactly balanced."
             },
             {
               "page": 52,
@@ -276,7 +280,8 @@
           ],
           "summary": "The curation appendix reports source pools and retained benchmark composition, distinguishing published dataset sizes from WorldAtlas instance counts. Table 8 lists 5,960 image or input entries and 4,961 evaluator-side reference videos, with static, dynamic, and memory subsets; the memory set contains 480 instances at each of 30 and 60 seconds. Counts are not uniformly balanced across categories, and reference videos are evaluator-side material rather than inputs supplied to evaluated systems."
         }
-      ]
+      ],
+      "summary": "This appendix section documents author contributions by naming project members, contributors, and advisors and assigning roles such as protocol design, benchmark development, evaluation review, data-quality oversight, pipeline testing, and advising. The excerpt ends during the advisor list, so it does not provide a complete account of all contributors or roles."
     },
     {
       "page": 57,
@@ -354,14 +359,16 @@
           "top": 0.21911363636363637,
           "left": 70.866,
           "title": "Expanded Dimension- and Atomic-Level Findings",
-          "children": []
+          "children": [],
+          "summary": "The expanded findings report that benchmark capabilities frequently diverge: static visual consistency and camera control trade off, while dynamic temporal consistency and physical plausibility are negatively associated (Spearman ρ = −0.43 across 30 models with complete scores). In long-sequence tests, step-level action accuracy only weakly predicts return-loop completion, and short-clip consistency does not predict memory. The authors also report that discrete-action models deteriorate less than camera-pose models when rollout duration doubles, while emphasizing that these are benchmark correlations and that strong local control does not ensure faithful scene recovery."
         },
         {
           "page": 68,
           "top": 0.8110214646464646,
           "left": 70.866,
           "title": "Atomic Metric Tables",
-          "children": []
+          "children": [],
+          "summary": "This appendix provides atomic metric tables underlying the static and dynamic dimension summaries; the main text already reports all 17 long-sequence metrics, and dynamic controllability is represented by prompt alignment in Table 4. The tables rank models by averages over the listed metrics and show individual scores on a 0–100 scale, covering image-static generative quality, spatiotemporal consistency and controllability, plus image-dynamic quality, consistency and physical plausibility. The excerpt is partial, so it does not support a complete comparison across all models or tables."
         }
       ],
       "summary": "The evaluation appendix describes fixed-anchor mappings that put diverse native metrics on a higher-is-better 0–1 scale, while emphasizing that a common scale does not make their meanings interchangeable. It reports a blinded preference study with 200 domain annotators and observational cross-format diagnostics, but cautions that format correlations can be confounded by model architecture and training data. For long-sequence memory, the fitted half-life score can rise even as recovery measures worsen, so it should be read with recovery scores, the return gate, and fit criteria."

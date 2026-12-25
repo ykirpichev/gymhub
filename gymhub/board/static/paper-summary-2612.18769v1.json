@@ -50,7 +50,8 @@
           "children": [],
           "summary": "The protocol addresses leakage and comparability through three integrity requirements. Evolution receives only permitted evidence from its designated arena and remains blind to held-out evaluation; public-test tasks prohibit training on test items or derived signals and use post-run audits, while hidden-test inputs and labels are physically excluded. Comparisons must match research and evolution budgets, hardware, tools, and data permissions, with repeated trials and dispersion reported for high-variance tracks where required. Failed, partial, or unaudited trials remain in the denominator, and raw per-task metrics precede any normalized cross-task aggregate."
         }
-      ]
+      ],
+      "summary": "RSI-Compass separates the research system, which persists and can be improved, from the task-specific target artifact, which is reset for each task. It defines three evaluation tiers—baseline research capability, improvement after one evolution step, and whether evolution itself improves across rounds—and requires frozen snapshots, held-out evaluation, matched budgets, isolation controls, and reporting of raw branch scores to distinguish genuine recursive gains from transfer, leakage, or ceiling effects."
     },
     {
       "page": 8,
@@ -139,14 +140,16 @@
       "top": 0.8662171717171717,
       "left": 108,
       "title": "Conclusion and Future Work",
-      "children": []
+      "children": [],
+      "summary": "The authors present RSI-Compass as an auditable, algorithm-agnostic evaluation framework and report four methodological findings: evolution can reduce run-to-run variability; structural-search methods can lose transfer under scale-up while textual skill distillation transfers positively; transfer differs by target class; and multi-round evaluation needs architectural leakage controls. They note that v0.1 leaves researcher model weights unchanged and identify weight-level evolution and empirical Tier 2 evaluation as open directions; the excerpt ends before completing the latter limitation."
     },
     {
       "page": 21,
       "top": 0.5709002525252526,
       "left": 108,
       "title": "Author Contributions",
-      "children": []
+      "children": [],
+      "summary": "This section lists the paper’s authors and marks Lucian Gu, Hugo Liu, Phoenix Yang, and Kai Chen with asterisks; a note states that the asterisk denotes equal contribution."
     },
     {
       "page": 21,

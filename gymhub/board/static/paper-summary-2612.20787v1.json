@@ -17,7 +17,8 @@
       "top": 0.5949646464646464,
       "left": 307.44,
       "title": "Related Work",
-      "children": []
+      "children": [],
+      "summary": "The related-work section positions ICAD as combining reference conditioning with a synthetic training prior that explicitly models anomaly labels. Unlike methods that fit per series or score forecast/reconstruction errors, ICAD uses declared-normal reference data and estimates a posterior over query labels; the authors report higher scores than Time-RCD on four of five tracks, while noting that their combination of ideas is the novel contribution."
     },
     {
       "page": 3,
@@ -38,7 +39,8 @@
           "top": 0.8211275252525252,
           "left": 307.44,
           "title": "The Synthetic Prior",
-          "children": []
+          "children": [],
+          "summary": "The synthetic prior generates training triples of reference window, later query window, and query labels; the model is trained without real series. Synthetic processes combine optional trends, seasonal components and noise, while queries receive event interventions or, with probability 0.07, come entirely from another process. Labels include random margins around interventions and, with probability 0.15, frequent point outliers that may also occur unlabeled in the reference."
         },
         {
           "page": 4,
@@ -85,14 +87,16 @@
           "top": 0.5981641414141414,
           "left": 307.44,
           "title": "RQ2: What Carries the Result",
-          "children": []
+          "children": [],
+          "summary": "Ablations identify label generation and multiple scoring resolutions as important: removing annotation margins and frequent outliers lowers VUS-PR by 0.030 and 0.037 on the two TSB-AD tracks, while native-resolution-only scoring costs 0.199 and 0.161. A fivefold larger model has no significant effect. Prefix use and multiple references provide smaller gains; averaging four models adds 0.025 and 0.015, and a post-evaluation distilled model retains that gain."
         },
         {
           "page": 7,
           "top": 0.7315984848484848,
           "left": 55.44,
           "title": "RQ3: The Limit of the Frozen Pipeline",
-          "children": []
+          "children": [],
+          "summary": "ICAD underperforms on TAB-M, scoring 0.361 versus AxonAD’s 0.526; the authors trace the gap mainly to SKAB, where a separately recorded prefix is joined to test data. Windows crossing that join score normal post-join points as anomalous, especially when tests are short. Post-hoc Split and Align rules raise TAB-M to 0.506, but the authors caution that the affected data informed those rules, so this is not an independent test."
         },
         {
           "page": 8,
@@ -110,14 +114,16 @@
       "top": 0.359459595959596,
       "left": 307.44,
       "title": "Conclusion",
-      "children": []
+      "children": [],
+      "summary": "The authors conclude that ICAD learns a comparison from synthetic data and applies it using normal reference data, with a 2.7-million-parameter model leading four of five benchmark tracks under one frozen configuration. They identify the assumption that prefix and test belong to one recording as the cause of the remaining track’s failure and report a post-hoc repair. Limitations include the need for a normal reference stretch and independent channel scoring, which misses anomalies defined only by cross-channel relationships."
     },
     {
       "page": 14,
       "top": 0.08467297979797984,
       "left": 55.44,
       "title": "Glossary",
-      "children": []
+      "children": [],
+      "summary": "The glossary defines the paper’s method variants, inference rules, evaluation tracks and recurring terms. It distinguishes ICAD-1, the single-model frozen-pipeline entry, from ICAD, the four-model average, and ICAD-J, which adds the Split and Align rules; it also defines terms such as prefix, reference, query, prior, join and VUS-PR."
     },
     {
       "page": 14,
@@ -234,7 +240,8 @@
           "top": 0.47182449494949497,
           "left": 55.44,
           "title": "TAB",
-          "children": []
+          "children": [],
+          "summary": "On held-out TAB-U, ICAD scores mean VUS-PR 0.718 across 184 GAIA series, compared with 0.571 for Syntropic; performance on the 141 clean-prefix series is also higher (0.730 versus 0.563). On TAB-M, frozen ICAD scores 0.361 across 47 series, below AxonAD’s 0.526. Post-hoc ICAD-J raises the TAB-M mean to 0.506, but this was developed after the evaluation and should not be treated as a frozen result; TAB-M includes only one PUMP series."
         },
         {
           "page": 33,
@@ -260,14 +267,16 @@
           "children": [],
           "summary": "Inference costs were measured on one RTX 4090, reporting seconds per series, throughput and peak GPU memory; per-series training is included where applicable, while CPU PCA ran multiple series in parallel. ICAD-1 took 0.29–8.23 seconds per series across the listed tracks and used 0.1–2.5 GB; the larger ICAD variant took 1.13–33.07 seconds and used the same track-specific memory. Methods vary substantially: for example, TAB-M Time-RCD-M processed 20,741 points per second but peaked at 21.5 GB, the highest memory use shown."
         }
-      ]
+      ],
+      "summary": "The appendix reports detailed benchmark results, paired per-series comparisons, dataset-level breakdowns, case studies, and inference costs. On TSB-AD-U, ICAD reaches mean VUS-PR 0.718 over 350 series, versus 0.678 for CHARM; on TSB-AD-M, ICAD reaches 0.598 over 180 series, while a post-run few-level filter reaches 0.620. Results vary by dataset: ICAD underperforms CHARM on several U datasets, including NAB, Daphnet, and SWaT, so the aggregate advantage is not uniform."
     },
     {
       "page": 36,
       "top": 0.7422487373737373,
       "left": 55.44,
       "title": "Ablations",
-      "children": []
+      "children": [],
+      "summary": "The ablation tables compare prior, model-averaging, and inference-pipeline variants on TSB-AD-U and TSB-AD-M, with paired differences from ICAD-1. Removing the annotation model lowers mean VUS-PR on all five reported splits, while averaging four seeds raises it on the evaluation splits; the authors note that evaluation ablations were computed after the frozen run. Separate baseline tests show that trusted-prefix handling and multiresolution scoring improve Time-RCD, but do not close its gap to ICAD; the authors caution that unavailable coarse resolutions are omitted for short series."
     },
     {
       "page": 38,

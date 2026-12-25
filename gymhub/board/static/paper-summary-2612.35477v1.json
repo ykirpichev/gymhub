@@ -17,7 +17,8 @@
       "top": 0.3316729797979797,
       "left": 317.25,
       "title": "Background and Related Work",
-      "children": []
+      "children": [],
+      "summary": "Prior work reduces video-generation steps through distillation, including autoregressive methods that train on their own rollouts and use cached context; related approaches handle multi-view synchronization, camera-controlled re-angling, or explicit geometry. The authors position SyncStream as jointly generating synchronized views autoregressively without inference-time 3D reconstruction, and describe a relative-pose reward for post-training its causal student."
     },
     {
       "page": 3,
@@ -122,7 +123,8 @@
           "children": [],
           "summary": "In qualitative comparisons, both SyncStream and MV-Forcing produce plausible two-view videos, while the authors report lower camera error and faster generation for SyncStream on the evaluation set. Their 30-second examples show more cross-view content discrepancies in MV-Forcing, including an extra person or lighthouse, whereas SyncStream’s views remain more consistent in those examples. In re-angling examples, SyncStream and fine-tuned ReCamMaster and ReDirector approach the requested rotations, while FlashRender under-rotates most visibly for elevation and changes some scene details. Appendix examples are described as sharper and higher-contrast after frame-quality DMD, with relative camera pose retained."
         }
-      ]
+      ],
+      "summary": "On the reported fixed-camera text-to-two-view benchmark, SyncStream has lower rotation and translation errors than MV-Forcing and SynCamMaster (6.02° and 7.62°) and generates an 81-frame video in 9.5 s; MV-Forcing scores higher on Dynamic. For 32 held-out static-camera re-angling videos, SyncStream likewise has the lowest pose errors (6.05° and 12.55°) and takes 8.8 s, versus 27.1–255.4 s for the listed alternatives. These results use the authors’ evaluation protocols and hardware; the excerpt also reports that frame-quality distillation improves some quality metrics while reducing Dynamic."
     },
     {
       "page": 9,
@@ -151,7 +153,8 @@
           "top": 0.7495239898989899,
           "left": 58.5,
           "title": "Re-angling comparison with Vista4D and ReCamMaster",
-          "children": []
+          "children": [],
+          "summary": "In an 81-frame held-out re-angling comparison, the authors report that Vista4D most accurately reaches the requested camera pose, but depth-estimation errors produce visible artifacts, including a wavy boundary and a floating head. SyncStream’s implicit method avoids those depth-related artifacts in the examples, while fine-tuned ReCamMaster under-rotates and changes scene content in one case; the comparison is illustrated at selected frames, not presented as a general quantitative result."
         },
         {
           "page": 12,
