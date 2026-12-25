@@ -344,7 +344,7 @@ const paperStudy = (() => {
       threads.start(step,pick,params,topic,resume,pin,tools);
     }
     const workspace = paperWorkspace.bind(root,paper,viewer,space,persist,signal,ask,!parts[3] || parts[3]===space.reading?.step);
-    const context={read,space,persist,ask,viewer,available,jump:workspace.jump};
+    const context={read,space,persist,signal,ask,viewer,available,jump:workspace.jump};
     if (paper.flash) help=flashReader.bind(root,context);
     else if (paper.story) help=paperLessons.bind(root,paper,context);
     readerTools=paperTools.bind(root,paper,{

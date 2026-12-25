@@ -158,7 +158,40 @@ const paperChapters = (() => {
     const nav=document.createElement("nav");
     nav.className="ph-outline";
     nav.setAttribute("aria-label","Paper outline");
-    pdf.append(nav);
+    const grip=document.createElement("button");
+    grip.className="ph-outline-grip";
+    grip.setAttribute("role","separator");
+    grip.setAttribute("aria-label","Resize outline");
+    grip.setAttribute("aria-orientation","vertical");
+    pdf.append(nav,grip);
+    function sizeOutline(preferred=space.outlineWidth) {
+      const width=pdf.clientWidth;
+      if (!width) return;
+      // Keep at least 280px for the page plus its two 8px margins.
+      const min=140, max=Math.max(min,Math.min(Math.floor(width/2),width-296));
+      const initial=Math.min(282,Math.max(180,Math.round(width/4)));
+      const size=Math.min(max,Math.max(min,Number(preferred)||initial));
+      nav.style.setProperty("--outline-width",size+"px");
+      grip.setAttribute("aria-valuemin",min);
+      grip.setAttribute("aria-valuemax",max);
+      grip.setAttribute("aria-valuenow",size);
+      grip.setAttribute("aria-valuetext",size+" pixels");
+      return size;
+    }
+    const bounds=new ResizeObserver(()=>sizeOutline());
+    bounds.observe(pdf);
+    signal.addEventListener("abort",()=>bounds.disconnect());
+    paperWorkspace.resizeHandle(grip,{
+      start() {
+        const start=nav.offsetWidth;
+        return dx=>{space.outlineWidth=sizeOutline(Math.round(start+dx));};
+      },
+      reset() {
+        delete space.outlineWidth;
+        sizeOutline();
+      },
+      save:persist
+    });
     const toggle=document.createElement("button");
     toggle.innerHTML=studioIcon("list")+" Outline";
     toggle.className="ph-toggle";

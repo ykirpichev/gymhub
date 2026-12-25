@@ -238,12 +238,13 @@ const flashReader = (() => {
     if (Object.hasOwn(terms,q)) return q;
     return Object.keys(terms).find(t=>t.length>1 && new RegExp("^"+t+"s?$","i").test(q));
   }
-  function bind(root,{space,persist,jump,ask,viewer,available}) {
+  function bind(root,context) {
+    const {space,persist,jump}=context;
     const find=s=>root.querySelector(s);
     bindComparison(find(".fa-demo"));
     claimLab.bind(root);
     let x=update(root,space.flashWeight);
-    const {explain,hide}=paperLessons.inlineHelp(root,{space,ask,viewer,available},
+    const {explain,hide}=paperLessons.inlineHelp(root,context,
       /\b(?:[Aa]ttention|tokens?|head|HBM|SRAM|tile|[Ss]oftmax|scores?|weights?|gradients?|exp|m|O)\b|ℓ/g,identify,describe);
     find("[data-weight]").onchange=e=>{
       x=update(root,+e.target.value);

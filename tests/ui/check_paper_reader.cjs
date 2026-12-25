@@ -50,6 +50,14 @@ async function check(browser, width) {
     return route.fulfill({body:""});
   });
   const fits = async () => assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth+1));
+  async function drag(handle,dx,dy=0) {
+    const box=await handle.boundingBox();
+    const x=box.x+box.width/2, y=box.y+box.height/2;
+    await page.mouse.move(x,y);
+    await page.mouse.down();
+    await page.mouse.move(x+dx,y+dy,{steps:6});
+    await page.mouse.up();
+  }
   const shot = async label => {
     await fits();
     if (fixtures) await page.screenshot({path:path.join(fixtures,label+width+".png")});
@@ -245,6 +253,21 @@ async function check(browser, width) {
     return r.left>=0 && r.right<=innerWidth && r.top>=0 && r.bottom<=innerHeight &&
       el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
   }));
+  const corner=explanation.getByRole("button",{name:"Resize explanation"});
+  const before=await explanation.boundingBox();
+  const dx=width<600 ? -60 : 90;
+  await drag(corner,dx,40);
+  await corner.press("ArrowDown");
+  const resized=await explanation.boundingBox();
+  assert.equal(resized.width,before.width+dx);
+  assert(Math.abs(resized.height-before.height-56)<=1);
+  assert(resized.x>=0 && resized.y>=0 && resized.x+resized.width<=width && resized.y+resized.height<=900);
+  await explanation.locator(".fa-close").click();
+  await passage.evaluate(node=>window.getSelection().selectAllChildren(node));
+  await page.getByRole("button",{name:"Explain",exact:true}).click();
+  assert.equal((await explanation.boundingBox()).width,resized.width);
+  await corner.dblclick();
+  assert.equal((await explanation.boundingBox()).width,before.width);
   await explanation.locator("[data-followup]").click();
   const context=await page.locator(".pt-context pre").textContent();
   assert.match(context,/Selected text on p. 6/);
@@ -282,6 +305,47 @@ async function check(browser, width) {
   await page.goto(origin + "/#/papers/flash-attention/guide");
   await page.locator(".paper-head > small").filter({hasText:"15 min"}).waitFor();
   assert.equal(await page.locator(".pr-modes").count(),0);
+  if (width>=1000) {
+    await page.goto(origin+"/#/papers/flash-attention");
+    const outline=page.getByRole("separator",{name:"Resize outline"});
+    const sizes=()=>page.evaluate(()=>[".pr-pdf",".ps-dialog",".ph-outline",".pr-pages"]
+      .map(selector=>document.querySelector(selector).offsetWidth));
+    await page.click('.ph-outline [data-chapter="4"]');
+    await page.waitForSelector('.ps-text[data-page="4"]');
+    const [pdf,companion]=await sizes();
+    await drag(grip,96);
+    const [wider,narrower,nav,pages]=await sizes();
+    assert(wider>pdf+85 && narrower<companion-85);
+    await drag(outline,70);
+    const resized=await sizes();
+    assert.deepEqual(resized,[wider,narrower,nav+70,pages-70]);
+    assert.equal(await page.inputValue("[data-page-form] input"),"4");
+    await page.click(".ph-toggle");
+    assert(await outline.isHidden());
+    assert((await sizes())[3]>pages);
+    await page.click(".ph-toggle");
+    await shot("resized");
+    const quote=page.locator(".ps-text[data-page='4'] span").filter({hasText:/Attention/i}).first();
+    await quote.scrollIntoViewIfNeeded();
+    await quote.evaluate(node=>window.getSelection().selectAllChildren(node));
+    await page.getByRole("button",{name:"Explain",exact:true}).click();
+    await drag(corner,100,55);
+    await shot("explanation");
+    await corner.press("Escape");
+    await page.reload();
+    await page.waitForSelector(".ph-outline [aria-current]");
+    assert.deepEqual(await sizes(),resized);
+    await outline.press("ArrowLeft");
+    assert.equal((await sizes())[2],nav+54);
+    await grip.press("Home");
+    await outline.dblclick();
+    assert.equal((await sizes())[0],pdf);
+    await drag(grip,-500);
+    assert((await sizes())[3]>=280);
+    await drag(grip,850);
+    assert((await sizes())[1]>=330);
+    await fits();
+  }
   assert.deepEqual(errors,[]);
   await page.close();
 }
