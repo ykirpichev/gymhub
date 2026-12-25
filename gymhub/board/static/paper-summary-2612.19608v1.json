@@ -31,9 +31,11 @@
           "top": 0.491635101010101,
           "left": 57.6,
           "title": "Phase Vulnerability of the DeepSeek Architecture",
-          "children": []
+          "children": [],
+          "summary": "Stride-four compressed sparse attention creates periodic retrieval weaknesses tied to a token’s position within its compression window. On the 128K-token NIAH-P test, the final pre-training stage achieved 73.58% accuracy with a 28.91-percentage-point phase gap, versus 60.84% and 33.20 points for DeepSeek-V4-Flash-Base. Phase gaps remained below one percentage point on RULER and AIME 2026."
         }
-      ]
+      ],
+      "summary": "N3-266B-Base is a 43-layer mixture-of-experts transformer with 265.4 billion parameters, activating 13.8 billion per token. It modifies DeepSeek-V4-Flash with three initial dense SwiGLU layers, Identity HC residual connections and no multi-token prediction module. Each subsequent layer selects six of 256 routed experts alongside one shared expert. Attention starts with two sliding-window layers, then alternates compressed sparse and heavily compressed attention."
     },
     {
       "page": 6,
@@ -65,7 +67,8 @@
           "children": [],
           "summary": "At a fixed 300B-token training budget, rewritten Nemotron-CC outperformed the original by 3.12 MMLU-Pro points despite covering fewer unique documents; the authors caution that this does not establish a change in scaling exponents. Successive retrieval and QA-synthesis improvements raised SimpleQA accuracy to 84.0% from a 56.1% starting checkpoint, using a generator scoring 35.6% closed-book. Separately, repository reconstruction combined frozen tests with adversarial solving to deliver 97,273 verified executable tasks."
         }
-      ]
+      ],
+      "summary": "The authors argue that data quality requires systematic verification because its value depends on the training configuration and noise increasingly influences model updates as clean examples are learned. Expert-defined verification loops assess each source–pipeline pair, covering over 4,000 datasets through 264 experiments and 2,675 evaluations. Case studies illustrate improvements to web-text rewriting, rollout generation and repository-rebuilding environments."
     },
     {
       "page": 18,
@@ -78,7 +81,8 @@
           "top": 0.3251830808080808,
           "left": 57.6,
           "title": "Training Recipe",
-          "children": []
+          "children": [],
+          "summary": "Training uses 7.5, 4.9 and 3.0 trillion tokens at context lengths of 64K, 256K and 1M, respectively, followed by 400 billion annealing tokens at 1M context. The token count per update stays fixed while the mixture shifts toward question answering and agentic data. Annealing applies cosine learning-rate decay and disables both routing auxiliary losses; gradient norms show no sustained divergence."
         },
         {
           "page": 20,
@@ -92,9 +96,11 @@
           "top": 0.5207058080808081,
           "left": 57.6,
           "title": "Recommended Adaptation Settings",
-          "children": []
+          "children": [],
+          "summary": "The authors recommend initializing continued pre-training and supervised fine-tuning from the base checkpoint with fresh optimizer states and BF16 precision. Continued pre-training uses Muon and AdamW, 1M-token sequences and separate gradient clipping. Fine-tuning uses AdamW, 256K-token sequences and global clipping at 0.1, freezes router gates and the indexer, and computes loss only on assistant responses, including reasoning tokens."
         }
-      ]
+      ],
+      "summary": "N3-266B-Base trains from scratch on 15.8 trillion tokens, progressively extending context from 64K to 1M tokens before annealing. Controlled pilot experiments guide the use of sparse attention from the outset, selective Muon and AdamW optimization, and an indexer learning rate one fiftieth of the main model’s. Separate gradient clipping prevents large indexer gradients from suppressing main-model updates."
     },
     {
       "page": 22,
@@ -280,7 +286,8 @@
           "top": 0.5605808080808081,
           "left": 57.6,
           "title": "Tiny-SFT Evaluation",
-          "children": []
+          "children": [],
+          "summary": "The appendix documents Tiny-SFT evaluation protocols for general capabilities, agentic tasks and formal theorem proving. Tables specify benchmark-specific sampling, output limits, grading methods, agent harnesses and execution budgets. Formal proofs are evaluated using Lean 4.35 and Lean Comparator with a two-hour limit per problem, while general and agentic tasks use benchmark-specific automated checks or model judges."
         }
       ],
       "summary": "Intermediate monitoring uses unweighted averages over 22 prompted benchmarks and 13 post-Tiny-SFT benchmarks. The final prompted comparison uses 17 benchmarks selected through contamination analysis, scoring generated plain-text completions without chat templates or likelihood ranking. Decoding is greedy except for HumanEval+, whose pass@1 averages four samples. Post-Tiny-SFT evaluations use task-specific sampling and grading, bounded agent runs, and formal theorem proving with Lean 4.35 and a two-hour limit per problem."

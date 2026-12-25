@@ -9,7 +9,8 @@
       "top": 0.6761325757575758,
       "left": 70.866,
       "title": "Introduction",
-      "children": []
+      "children": [],
+      "summary": "Failure Logit Extrapolation (FLEx) is a training-free decoding method that contrasts a model’s predictions with and without previous failures, steering generation away from failure-induced biases while retaining plausible tokens. Across eight models and six benchmarks, the authors report a 3.3 percentage-point average improvement in solve@8 over independent sampling, alongside greater answer diversity and better downstream rejection-sampling results."
     },
     {
       "page": 3,
@@ -63,7 +64,8 @@
           "top": 0.8516035353535354,
           "left": 70.866,
           "title": "Scaling the number of failures to contrast",
-          "children": []
+          "children": [],
+          "summary": "On Qwen3-4B across AIME 2025, AIME 2026, and HMMT 2026, the authors find that FLEx’s solve@8 increases monotonically as more failed attempts are retained for contrast. Retaining no failures reduces performance close to the independent-sampling baseline, suggesting that accumulated failures provide increasingly useful guidance about which reasoning paths to avoid."
         },
         {
           "page": 8,
@@ -73,7 +75,8 @@
           "children": [],
           "summary": "The authors evaluated Qwen3-4B on AIME 2025 and HMMT 2026 with up to 256 attempts, randomly selecting seven previous failures as context from attempt eight onward. FLEx consistently outperformed independent sampling from two attempts onward, with a peak advantage of 9.4 percentage points at 125 attempts. FLEx matched the coverage of 256 independent attempts in approximately 104 attempts, demonstrating greater sample efficiency under an attempt-count budget."
         }
-      ]
+      ],
+      "summary": "The authors evaluate FLEx against five baselines across eight models and six mathematics, coding, and instruction-following benchmarks. FLEx achieves the highest average solve@8 on seven of eight models and significantly outperforms independent sampling on all eight. It also produces more distinct mathematical answers at matched attempt budgets and maintains its solve-rate advantage as sampling increases to 256 attempts."
     },
     {
       "page": 8,
