@@ -36,7 +36,11 @@ const paperPaths = (() => {
     return uid ? `gymhub:papers:v2:${encodeURIComponent(uid)}:${id}` : "gymhub:guest:v1:papers:" + id;
   }
   function load(id) {
-    try { return JSON.parse(localStorage.getItem(storeKey(id))) || {done: []}; } catch { return {done: []}; }
+    try {
+      const data = JSON.parse(localStorage.getItem(storeKey(id)));
+      if (Array.isArray(data?.done)) return data;
+    } catch {}
+    return {done: []};
   }
   function save(id, data) {
     try { localStorage.setItem(storeKey(id), JSON.stringify(data)); } catch {}
@@ -101,6 +105,7 @@ const paperPaths = (() => {
             `<button type="button" class="button primary paper-next" data-finish ${done?"hidden":""}>Finish reading</button>
             <div data-practice ${done?"":"hidden"}>
               <p class="small" role="status" data-finished>${done?"✓ Reading finished":""}</p>
+              <div data-up-next></div>
               ${paper.story ? nextHtml(paper) : `<a class="button primary" href="${flashJourney.link(guestMode())}">${flashJourney.label(guestMode())}</a>
               <details class="fa-extra"><summary>Practice details and exercise previews</summary>${proveHtml(paper,new Set())}</details>`}
             </div>`}
@@ -177,6 +182,7 @@ const paperPaths = (() => {
         <button class="studio-link" aria-expanded="false" aria-controls="paper-import">${studioIcon("plus")} Open by link</button>
       </header>
       <div id="paper-import" hidden>${anyPaperHtml()}</div>
+      <div data-up-next></div>
       ${paperStudy.library()}
       <div data-library><p role="status">Loading papers…</p></div>
       <div data-admin></div>
@@ -196,10 +202,9 @@ const paperPaths = (() => {
     const slot = view.querySelector("[data-library]");
     const cards = await library.cards();
     if (!slot.isConnected) return;
-    const builtIn = Object.values(papers).map(p => ({
-      ...p, steps: p.steps.length, minutes: p.steps.reduce((sum, step) => sum + step.minutes, 0)
-    }));
-    browse(slot, [...builtIn, ...(cards || [])]);
+    const entries = catalog(cards);
+    paperQueue.mount(view.querySelector("[data-up-next]"), null, entries);
+    browse(slot, entries);
     if (!cards) {
       slot.insertAdjacentHTML("afterbegin", '<p role="alert">More papers could not load. <button class="small-button">Retry</button></p>');
       slot.querySelector("button").onclick = list;
@@ -208,22 +213,30 @@ const paperPaths = (() => {
     if (admin && !guestMode() && typeof state === "object" && state.me?.user?.is_admin) paperAdmin.render(admin);
   }
 
-  function browse(slot, cards) {
-    const pageSize = 8;
-    const counts = new Map();
-    const entries = cards.map(card => {
+  function catalog(cards) {
+    const builtIn = Object.values(papers).map(p => ({
+      ...p, steps: p.steps.length, minutes: p.steps.reduce((sum, step) => sum + step.minutes, 0)
+    }));
+    return [...builtIn, ...(cards || [])].map(card => {
       const topics = [...new Set(paperTopics(card))];
       if (!topics.length) topics.push("other");
-      for (const topic of topics) counts.set(topic, (counts.get(topic) || 0) + 1);
-      const {done = []} = load(card.id);
+      const {done = [], finishedAt} = load(card.id);
       const completed = Object.hasOwn(papers, card.id) ? papers[card.id].steps.filter(s => done.includes(s.id)).length
         : Math.min(done.length, card.steps);
-      const progress = !completed ? "new" : completed === card.steps ? "done" : "started";
+      const progress = finishedAt || completed === card.steps ? "done" : completed ? "started" : "new";
       const text = [card.full, card.title, "arXiv " + card.arxiv, card.blurb, ...topics.map(topicLabel)].join(" ").toLowerCase();
       // Reviewed papers share one reading time across all legacy routes.
       const minutes = paperLessons.reviewed(card) ? 15 : !card.flash && card.steps >= 4 ? Math.max(45, card.minutes || 0) : card.minutes;
-      return {card, topics, completed, progress, text, minutes};
+      return {card, topics, completed, progress, text, minutes, finishedAt};
     });
+  }
+
+  function browse(slot, entries) {
+    const pageSize = 8;
+    const counts = new Map();
+    for (const entry of entries) {
+      for (const topic of entry.topics) counts.set(topic, (counts.get(topic) || 0) + 1);
+    }
     const topics = [...counts.keys()].sort((a,b) => topicLabel(a).localeCompare(topicLabel(b)));
     slot.innerHTML = `<div class="paper-filters" role="search" aria-label="Paper library">
         <label>${studioIcon("search")}<input type="search" placeholder="Search papers or arXiv ID" aria-label="Search papers"></label>
@@ -362,7 +375,7 @@ const paperPaths = (() => {
         ${card.blurb ? `<span class="paper-blurb">${esc(card.blurb)}</span>` : ""}</span>
       <span class="paper-topic" data-topic="${esc(primary)}">${esc(primary === "rsi" ? "RSI" : topicLabel(primary))}</span>
       <span class="paper-time"><span>${studioIcon("clock")}${!card.flash && !paperLessons.reviewed(card) && card.steps >= 4 ? "3–" : ""}${esc(minutes)} min</span>
-        <small class="${completed ? "paper-started" : ""}">${esc(steps)}</small></span>
+        <small class="${progress !== "new" ? "paper-started" : ""}">${esc(steps)}</small></span>
       ${studioIcon("arrow")}</a>`;
   }
 
@@ -376,15 +389,15 @@ const paperPaths = (() => {
   // claim checked against its page. Published ones are public; admins also open drafts.
   const library = (() => {
     const cache = new Map();
-    async function get(url) {
-      const response = await fetch(url, {credentials: "same-origin", headers: {"X-Gymhub": "1"}});
+    async function get(url, credentials = "same-origin") {
+      const response = await fetch(url, {credentials, headers: {"X-Gymhub": "1"}});
       if (!response.ok) throw new Error(response.status);
       return response.json();
     }
     return {
       async cards() {
         if (guestMode() && publicLibrary.data.papers) return publicLibrary.data.papers;
-        try { return (await get("/api/guest/papers")).papers || []; } catch { return null; }
+        try { return (await get("/api/guest/papers", "omit")).papers || []; } catch { return null; }
       },
       async path(id) {
         if (guestMode() && publicLibrary.data.paper?.id === id) return publicLibrary.data.paper;
@@ -517,7 +530,7 @@ const paperPaths = (() => {
 
   function nextHtml(paper) {
     return `<section class="panel paper-prove" id="prove">
-      <div class="studio-head"><h2>${studioIcon("book")} Next</h2></div>
+      <div class="studio-head"><h2>${studioIcon("book")} More practice</h2></div>
       ${paper.story ? "" : "<p>Use the recall question to check whether you can apply the idea without notes.</p>"}
       <p><a href="${base()}#/papers">More papers →</a></p>
       <div data-related></div>
@@ -539,6 +552,7 @@ const paperPaths = (() => {
     if (typeof setCrumbs === "function") setCrumbs([["Papers", "#/papers"], [paper.title, null]]);
     document.title = paper.title + " · Papers · GymHub";
     if (id === "flash-attention" && parts[2] === "pilot") return flashPilot.render(paper);
+    paperQueue.opened(id);
     const data = load(id);
     const picked = research.prediction(paper);
     const result = paper.steps.find(s => s.prediction);
@@ -609,6 +623,7 @@ const paperPaths = (() => {
       ${skim ? "" : `${paper.steps.map((step, i) => stepHtml(paper, step, i, data, i === (requested < 0 ? next : requested))).join("")}
       ${paper.singlePath ? "" : `
       ${guide ? paperReader.outcome(paper) : ""}
+      <div data-up-next></div>
       ${proveHtml(paper, new Set())}`}
       ${done || data.skipped?.length ? `<p class="small muted"><button class="paper-reset">Start the path again</button></p>` : ""}`}
       ${guide ? "</div>" : ""}
@@ -627,7 +642,10 @@ const paperPaths = (() => {
     // Consume passage links once so advancing the guide won't reopen a note.
     if (requested >= 0 || parts[3]) parts = parts.slice(0,parts[3] ? 3 : 2);
     const related = view.querySelector("[data-related]");
-    if (related && done === paper.steps.length) research.related(related, paper, guestMode());
+    if (done === paper.steps.length || (paper.singlePath && data.done.includes(paper.steps.at(-1).id))) {
+      paperQueue.mount(view.querySelector(".paper-path [data-up-next]"), paper);
+      if (related) research.related(related, paper, guestMode());
+    }
 
     if (!guestMode() && state.me && state.selectionScope) {
       // Fingerprint the published step, never the rendered DOM or a learner's answers.
@@ -715,8 +733,11 @@ const paperPaths = (() => {
     const markDone = () => {
       const data = load(paper.id);
       if (!data.done.includes(step.id)) data.done.push(step.id);
+      const finished = paper.singlePath ? step === paper.steps.at(-1) : paper.steps.every(s => data.done.includes(s.id));
+      if (finished) data.finishedAt ??= Date.now();
       if (data.skipped) data.skipped = data.skipped.filter(id => id !== step.id);
       save(paper.id, data);
+      if (finished) paperQueue.mount(view.querySelector(".paper-path [data-up-next]"), paper);
       el.classList.add("done");
       el.querySelector("[data-skip]")?.remove();
       el.querySelector(".paper-num").textContent = "✓";
@@ -831,5 +852,20 @@ const paperPaths = (() => {
     </section>`;
   }
 
-  return {papers, render, feature, list, quickMinutes};
+  // Finishing the PDF does not award guide steps or answer any checks.
+  function chapterFinish(root, paper) {
+    function show() {
+      root.innerHTML = '<p role="status">✓ Reading finished</p><div data-up-next></div>';
+      paperQueue.mount(root.lastElementChild, paper);
+    }
+    if (load(paper.id).finishedAt) return show();
+    root.innerHTML = '<button type="button" class="button primary">Finish reading</button>';
+    root.firstElementChild.onclick = () => {
+      save(paper.id, {...load(paper.id), finishedAt: Date.now()});
+      show();
+    };
+  }
+
+  return {papers, render, feature, list, quickMinutes, topicLabel, chapterFinish,
+    entries: async () => catalog(await library.cards())};
 })();

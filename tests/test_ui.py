@@ -494,6 +494,9 @@ def test_research_recommendations():
     _check_static_ui("check_research.cjs")
 
 
+def test_paper_queue():
+    _check_static_ui("check_paper_queue.cjs")
+
 
 def test_paper_path():
     _check_static_ui("check_paper_path.cjs")

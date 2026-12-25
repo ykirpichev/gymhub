@@ -2319,6 +2319,7 @@ function setViewMode(mode) {
 // ---------- router ----------------------------------------------------------------------------
 
 function highlightNav(section) {
+  paperQueue.badge();
   document.querySelectorAll("[data-nav]").forEach(link => {
     const active = link.dataset.nav === section;
     link.classList.toggle("active", active);

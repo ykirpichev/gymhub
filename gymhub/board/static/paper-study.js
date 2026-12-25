@@ -546,5 +546,9 @@ const paperStudy = (() => {
     },{signal});
     if (parts[4]) requestAnimationFrame(()=>reveal(savedPassage(parts[4])));
   }
-  return {enabled, readingLink, controls, library, bind, pdfText, resume};
+  function activity(id) {
+    const {saved, time} = read(id);
+    return {saved, time};
+  }
+  return {enabled, readingLink, controls, library, bind, pdfText, resume, activity};
 })();

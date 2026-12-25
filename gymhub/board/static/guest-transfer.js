@@ -12,6 +12,7 @@ const guestTransfer = (() => {
       const [name, ...rest] = key.split(":");
       return ["gymhub", name, "v1", uid, ...rest].join(":");
     }
+    if (key === "paper-reminders") return "gymhub:paper-reminders:v1:" + encodeURIComponent(uid);
     if (key === "prep") return "gymhub:prep:" + uid;
     if (/^transformer:[\w-]+$/.test(key)) return "gymhub:transformer:" + uid + ":" + key.slice(12);
     if (/^papers:[\w-]+$/.test(key)) return "gymhub:papers:v2:" + encodeURIComponent(uid) + ":" + key.slice(7);
@@ -82,6 +83,7 @@ const guestTransfer = (() => {
     if (member === null || member === guest) return guest;
     if (key === "last" || key === "resume" || key === "plans:focus" || key.startsWith("lang:")) return guest;
     if (["skills","skills:pending","mistakes"].includes(key)) return mergeHistory(key, member, guest);
+    if (key === "paper-reminders") return JSON.stringify({...JSON.parse(guest), ...JSON.parse(member)});
     if (key.startsWith("papers:")) {
       const a = JSON.parse(member), b = JSON.parse(guest);
       const done = union(a.done, b.done);
