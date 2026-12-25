@@ -180,6 +180,7 @@ async function check(browser, width) {
     localStorage.setItem(prefix+"retry","1");
     localStorage.setItem(prefix+"numpy:draft:axes","x.T");
     localStorage.setItem(prefix+"drill:one","7");
+    localStorage.setItem(prefix+"paper-reminders",JSON.stringify({loopserve:"20300101"}));
     localStorage.setItem(prefix+"research",JSON.stringify({"papers/flash-attention":{ok:true,at:10,due:20,stage:1}}));
   }, guest);
   await page.click("#user .button");
@@ -198,6 +199,7 @@ async function check(browser, width) {
   assert.equal(await read(guest+"retry"),"1");
   assert.equal(await read("gymhub:numpy:v1:"+uid+":draft:axes"),"x.T");
   assert.equal(await read("gymhub:agent-drill:"+uid+":one"),"7");
+  assert.equal(JSON.parse(await read("gymhub:paper-reminders:v1:"+encodeURIComponent(uid))).loopserve,"20300101");
   assert.equal(JSON.parse(await read("gymhub:research:v1:"+uid))["papers/flash-attention"].stage,1);
   assert.equal(await page.locator("#keep-guest").count(),0);
   await logout();

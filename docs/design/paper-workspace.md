@@ -10,6 +10,16 @@ The remaining questions connect the example to the method, show the authors’ m
 
 Select a dotted term or highlight text and choose **Explain** for local help. **Ask about this step** opens a conversation with worked examples for the current question. Select a suggestion to draft a question, then edit it before sending. A question about a PDF selection includes the open guide step. Page buttons under a reply link to pages the tutor cites from the supplied context. The notebook holds saved discussions, assistant roles and comparison controls. Conversations retain the inputs used when they started. Opening a discussion does not send a question.
 
+## Choosing the next paper
+
+**Up next** on Home and Papers offers a primary read and up to two alternatives. Each suggestion explains the connection and shows the estimated reading time. Saved papers, unfinished guides, recent reading and missed predictions influence the order. The queue uses the public catalog and skips completed papers. It makes no tutor requests.
+
+Choose **Finish reading** at the bottom of the companion or the end of the guide to see a follow-up. Finishing in the companion leaves guide steps and exercises untouched. For example, after FlashAttention the reader suggests StrideKV when it’s available and unread.
+
+**Remind me tomorrow** saves a reminder in this browser. Starting on the next local calendar day, a dot appears on Papers and the paper moves to the front of Up next. Opening the paper or dismissing the reminder clears it. Guests and signed-in readers have separate reminders. Choosing to keep guest work at sign-in also transfers reminders.
+
+For an alert while GymHub is closed, choose **Add to calendar** and import the event. It starts at 9 AM local time and links to the paper. Manage the imported event separately in your calendar.
+
 ## Reading by chapter
 
 Choose **Companion** or open `#/papers/flash-attention/chapters` to read the original PDF beside its outline and AI summaries. Choose a heading to go to its position in the paper. On a phone, choose a chapter from the list and tap its heading to open the PDF. Choose **Guide** to return to the guided questions.

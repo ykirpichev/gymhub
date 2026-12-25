@@ -938,6 +938,7 @@ async function renderHome() {
     ${flashJourney.home(data.reviews?.flash_week)}
     ${guestTransfer.summary()}
     ${homeCourses(summary.recent)}
+    <div data-up-next></div>
     ${firstVisit && hasAgents ? learningPreview(false) : ""}
     ${firstVisit && state.me.can_run ? computePreview(false) : ""}
     ${!focus ? paperPaths.feature(false, data.reviews?.flash_week) : ""}
@@ -969,6 +970,7 @@ async function renderHome() {
     ${!gyms.length ? '<p class="muted">No courses are published yet. You can still practice with drills and labs. <a href="#/compute">Set up a worker</a></p>' : ""}
   </div>`;
   dailyPractice.mount(view.querySelector("[data-today]"),focus,state.me.can_run ? data.reviews?.due : []);
+  paperQueue.mount(view.querySelector("[data-up-next]"));
   bindGoal(gyms);
   homeWeek(summary.days);
   view.querySelector(".home-activity").addEventListener("toggle", event => (state.homeActivityOpen = event.target.open));

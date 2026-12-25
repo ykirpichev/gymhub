@@ -277,3 +277,36 @@ details.pr-summary { padding: 12px 20px; margin-bottom: 12px; }
 .flash-week { margin: 16px 0; padding: 14px 18px; }
 .flash-week p { margin: 3px 0 0; }
 .flash-course-link { padding: 6px 12px; background: var(--wash); }
+
+/* A single recommendation in the reader, with two alternatives on Home and Papers. */
+[data-up-next]:not(:empty) { container-type: inline-size; margin: 20px 0; }
+.paper-queue {
+  display: grid; gap: 18px; padding: clamp(16px, 3cqi, 26px); border-radius: 16px; border: 1px solid var(--line);
+  background: linear-gradient(115deg, color-mix(in srgb, var(--good) 6%, var(--panel)), var(--panel) 72%);
+  color: var(--text); overflow-wrap: anywhere; font-size: 15px; line-height: 1.45;
+}
+.paper-queue h2 { display: flex; align-items: center; gap: 7px; color: var(--good); font-size: 15px; margin: 0 0 14px; }
+.paper-queue h2 svg { width: 18px; height: 18px; }
+.paper-queue .pq-main h3 { font-size: clamp(21px, 3cqi, 26px); line-height: 1.16; margin: 5px 0 8px; letter-spacing: -.025em; }
+.paper-queue .pq-main p { margin: 0; max-width: 62ch; }
+.pq-meta, .pq-more small, .pq-actions span { font-size: 13px; color: var(--muted); }
+.pq-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 18px; font-size: 13px; }
+.paper-queue .pq-actions button { background: none; border: 0; cursor: pointer; color: var(--good); padding: 8px 0; font: inherit; font-weight: 600; }
+.pq-more { border-top: 1px solid var(--line); padding-top: 16px; display: grid; align-content: center; }
+.pq-more b { font-size: 13px; }
+.pq-more a { padding: 12px 0; display: grid; gap: 3px; color: var(--text); text-decoration: none; }
+.pq-more a + a { border-top: 1px solid var(--line); }
+.pq-actions button:hover, .pq-more a:hover strong { text-decoration: underline; }
+.pq-pending { grid-column: 1/-1; border-top: 1px solid var(--line); padding-top: 12px; font-size: 13px; }
+.pq-pending .pq-actions { margin-top: 4px; }
+.pq-status { font-size: 13px; grid-column: 1/-1; }
+.pq-status:empty { display: none; }
+@container (min-width: 690px) {
+  .paper-queue:has(.pq-more) { grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); gap: 26px; }
+  .pq-more { border-top: 0; padding: 0 0 0 24px; border-left: 1px solid var(--line); }
+}
+#nav-papers[data-reminder] { position: relative; }
+#nav-papers[data-reminder]::after {
+  content: ""; position: absolute; top: 3px; right: 0; width: 7px; height: 7px;
+  background: var(--good); border-radius: 50%;
+}

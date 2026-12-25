@@ -176,5 +176,5 @@ const research = (() => {
     delete history["papers/" + id];
     save(history);
   }
-  return {load, warm, search, mount, related, prediction, fromReader, reset};
+  return {load, warm, search, mount, related, read, prediction, fromReader, reset};
 })();

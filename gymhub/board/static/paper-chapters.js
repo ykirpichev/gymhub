@@ -282,7 +282,8 @@ const paperChapters = (() => {
       panel.innerHTML=`<div class="ph-intro"><p class="paper-tag">${attribution || (paperSummaries[version]?"AI summaries":"Paper outline")} · ${tree.length} ${tree[0].fallback?"pages":"chapters"}</p>
         <h3>${esc(paper.title)}</h3>
         <select aria-label="Choose chapter">${items.map((item,i)=>`<option value="${i}">${esc(item.title)}</option>`).join("")}</select></div>`+
-        tree.map(item=>draw(item,false)).join("");
+        tree.map(item=>draw(item,false)).join("") + '<div data-chapter-finish></div>';
+      paperPaths.chapterFinish(panel.querySelector("[data-chapter-finish]"), paper);
       panel.querySelector("select").onchange=e=>highlight(items[e.target.value]);
       counts();
       for (const box of [panel,nav]) {

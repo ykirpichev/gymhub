@@ -78,6 +78,7 @@ const guestPractice = (() => {
     view.innerHTML = `<div class="studio goal-home guest-library">
       ${returning ? start : ""}
       ${bugHunt.section(!returning)}
+      <div data-up-next></div>
       <div class="studio-head guest-heading"><h2>Read a paper, then build its key idea</h2>
         <a class="studio-link" href="#/papers">All paper guides ${studioIcon("arrow")}</a></div>
       ${paperPaths.feature(false)}
@@ -88,6 +89,7 @@ const guestPractice = (() => {
     bugHunt.mount(view.querySelector(".bug-hunt")).catch(error => console.warn("Bug hunt unavailable", error));
     checkLabs(view.querySelector(".guest-labs"));
     dailyPractice.mount(view.querySelector("[data-today]"), focus);
+    paperQueue.mount(view.querySelector("[data-up-next]"));
     bindGoal();
     view.querySelector("#guest-clear").onclick = wipe;
   }

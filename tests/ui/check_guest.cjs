@@ -88,7 +88,7 @@ async function check(browser, width) {
   const publicReads = [];
   page.on("request", req => {
     const url = new URL(req.url());
-    if (url.origin === base && url.pathname === "/api/guest/paper-practice" &&
+    if (url.origin === base && ["/api/guest/paper-practice", "/api/guest/papers"].includes(url.pathname) &&
         req.method() === "GET" && !url.search && !req.postData()) {
       publicReads.push(req.allHeaders());
       return;
