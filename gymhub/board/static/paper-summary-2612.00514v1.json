@@ -42,7 +42,8 @@
           "children": [],
           "summary": "In llama.cpp tests using Q4_0 weights, batch size 1, and GPU offload, LFM3-1.7B led the tested baselines in prefill and decode throughput and used the least peak memory on three devices at 32K context. Relative to the best baseline, reported gains were 2.51–2.80× in prefill and 1.85–2.77× in decode, with 1.40–1.66× lower memory. At 128K it remained fastest on tested devices; all baselines were killed on the iPhone. On one B300 it reached 41,710 output tokens/s at 1,024 concurrent requests, while latency comparisons on a B200 also compare different serving systems."
         }
-      ]
+      ],
+      "summary": "LFM3-1.7B uses a 24-layer tri-hybrid backbone: 13 gated short-convolution layers, 5 sliding-window GQA layers with a 256-token window, and 6 global GQA layers, each followed by a SwiGLU feed-forward network. The design also uses head-wise attention gates, partial RoPE in global layers, and sandwich normalization; the authors report faster decoding than LFM2-1.2B at 8K context when normalized by parameter count, based on seven CPU and on-device GPU targets."
     },
     {
       "page": 12,
@@ -82,7 +83,8 @@
           "children": [],
           "summary": "The parallel depth decoder predicts LiquidCodec’s 12 codebook tokens per audio frame without requiring 12 sequential decoding steps. A three-layer bidirectional decoder is conditioned on the backbone state; training masks random token subsets, while inference fills four randomly selected positions in each of three passes. Completed frame embeddings are summed and returned to the backbone, so generation remains autoregressive across frames even though codes within each frame are predicted in parallel."
         }
-      ]
+      ],
+      "summary": "The section describes on-device vision and audio encoders and a speech-output path. The vision encoder combines gated 2D convolutions with bidirectional attention and, in the authors’ 13-benchmark comparison, matches the Qwen3.5-2B encoder at 2.2× lower compute; the causal audio encoder emits one token every 80 ms with bounded state. Speech output uses LiquidCodec, which the authors report runs at 361× real time for encoding and 87× for decoding on one Apple M4 Max CPU thread in FP32."
     },
     {
       "page": 16,
@@ -159,7 +161,8 @@
           "top": 0.5461111111111111,
           "left": 72,
           "title": "Agentic Reinforcement Learning",
-          "children": []
+          "children": [],
+          "summary": "After MOPD, agentic RL trains on 20,000 multi-turn tasks from six sources, using episode-outcome rewards across three agent harnesses and up to 50 turns per episode. The authors report gains on several agentic benchmarks, including SWE-bench Verified rising from 37.20 to 43.40 and Terminal-Bench 2.1 from 7.87 to 12.92; across 22 other reported scores, excluding specified benchmarks, changes averaged 1.5 points in either direction."
         },
         {
           "page": 22,
@@ -223,7 +226,8 @@
           "top": 0.42332070707070707,
           "left": 72,
           "title": "Vision Reinforcement Learning",
-          "children": []
+          "children": [],
+          "summary": "Vision RL starts from the SFT model and uses GSPO on prompts spanning seven areas, with task-specific rewards and no KL, length-bonus, or overlong-response penalty. Training uses eight rollouts for each of 252 prompts per step, response limits of 8,192 tokens, and selects the step-950 checkpoint as both the vision teacher and MOPD initialization."
         },
         {
           "page": 27,
@@ -389,21 +393,24 @@
       "top": 0.6955770202020202,
       "left": 72,
       "title": "Authors",
-      "children": []
+      "children": [],
+      "summary": "This section lists the paper’s contributors in alphabetical order by last name. The excerpt then begins the references section, so it documents contributor names rather than research findings."
     },
     {
       "page": 53,
       "top": 0.08713510101010097,
       "left": 72,
       "title": "References",
-      "children": []
+      "children": [],
+      "summary": "The excerpt is a bibliography containing cited works, with entries organized alphabetically by author surname across the displayed pages. It provides publication titles, venues or identifiers, and dates where listed; it does not report findings from the chapter."
     },
     {
       "page": 72,
       "top": 0.08713510101010097,
       "left": 72,
       "title": "Text Evaluation Details",
-      "children": []
+      "children": [],
+      "summary": "This appendix records text-evaluation serving and decoding settings: models use vLLM in BF16 at full context length, generally with temperature 0.6 and top-p 0.95 unless specified otherwise. It also lists benchmark-specific decoding limits, trial counts, and agent harnesses, including three trials for Claw-Eval and up to 250 turns for SWE-bench."
     },
     {
       "page": 72,
@@ -487,7 +494,8 @@
           "top": 0.4277752525252525,
           "left": 72,
           "title": "Manipulation",
-          "children": []
+          "children": [],
+          "summary": "The manipulation head predicts eight-step action chunks over 32 padded dimensions, using masked loss that combines absolute error for ordinary actions with binary cross-entropy for gripper logits. One checkpoint is trained across 15 embodiment configurations on about 436,000 episodes (2,400 hours), with 47% of samples from simulation. Evaluation covers LIBERO and RoboCasa-GR1; the excerpt specifies protocols but does not report this model’s success results."
         }
       ],
       "summary": "The appendix specifies training and evaluation protocols for orchestration, navigation, and manipulation. Orchestration uses a vision-language policy with a separate skill monitor that cancels a skill when the stop probability meets the held-out threshold of 0.8 and the predicted outcome is not “as planned”; its tests use ten task families with 30 held-out seeds each. Navigation decodes three residual-code levels into ten relative SE(2) waypoints, while manipulation predicts eight action queries using masked regression and gripper binary-cross-entropy losses; reported datasets and simulations delimit the scope of these evaluations."

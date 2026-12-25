@@ -73,7 +73,8 @@
       "top": 0.8243952020202021,
       "left": 58.5,
       "title": "EraseKeep-Bench",
-      "children": []
+      "children": [],
+      "summary": "EraseKeep-Bench contains 1,200 paired cases from 200 backgrounds, including short and long clips and nine spoken languages. Each background has six variants sharing a clean target; per-frame overlay annotations define exact edit supports, so the benchmark separately measures reconstruction within overlays and preservation outside them, as well as full-frame and temporal errors."
     },
     {
       "page": 5,
@@ -94,7 +95,8 @@
           "top": 0.35207575757575765,
           "left": 58.5,
           "title": "Object removal on public benchmarks",
-          "children": []
+          "children": [],
+          "summary": "On 60 ROSE and 43 VOR-Eval videos, EraseAnything reports the highest PSNR and SSIM among compared methods, exceeding the reported EffectErase PSNR by 2.15 dB and 1.89 dB, respectively. EffectErase instead has the lowest LPIPS on both benchmarks and lowest FVD on ROSE; EraseAnything has the lowest FVD on VOR-Eval. Some comparison scores are published results from prior evaluations, not uniform retraining."
         },
         {
           "page": 6,
@@ -196,14 +198,16 @@
           ],
           "summary": "The qualitative examples illustrate intermediate clean estimates that reveal reconstructed content even while the state passed to the next call remains noisy; the state and estimate coincide at the final zero-noise Euler update. The authors report fewer visible remnants and closer matching of clean-target texture and geometry than in selected baselines, including a glass-table scene and a lamp before a mirror. They also show failure cases on real videos: scene lettering resembling subtitles is removed, while parts of a large decorative title remain."
         }
-      ]
+      ],
+      "summary": "On ROSE and VOR-Eval, EraseAnything reports the highest PSNR and SSIM, while EffectErase has lower LPIPS on both and lower FVD on ROSE; EraseAnything has lower FVD on VOR-Eval. Ablations indicate benefits from occupancy and paired-change weighting and from supervising intermediate clean estimates and temporal differences. Joint training costs 286 GPU-hours versus 316 for two specialists, with modestly lower task-specific PSNR; the excerpt also notes real-video failures involving scene text and large decorative overlays."
     },
     {
       "page": 12,
       "top": 0.27093434343434347,
       "left": 58.5,
       "title": "Conclusion",
-      "children": []
+      "children": [],
+      "summary": "The authors present EraseAnything as a unified method that uses masks or instructions to identify targets and paired clean videos to supervise the complete edit, including effects beyond object boundaries. They report the best PSNR on ROSE and VOR-Eval and the best Edit PSNR with lowest background error on mixed overlays, while noting increased remaining-background error versus the unchanged source on object benchmarks and a failure to distinguish an in-scene electronic sign from an overlay."
     },
     {
       "page": 13,
@@ -232,7 +236,8 @@
           "top": 0.5483800505050506,
           "left": 317.25,
           "title": "Four-call reconstruction and loss aggregation",
-          "children": []
+          "children": [],
+          "summary": "Training differentiates through four Euler updates and combines an endpoint reconstruction loss with weighted supervision on the first three clean estimates, temporal differences, and occupancy. Region weights are 3 for annotated targets, 2 for source–clean changes above an RGB threshold of 0.05, and 1 elsewhere, with the largest applicable weight taking precedence; the objective coefficients for clean-estimate, temporal, and occupancy losses are 0.05, 0.2, and 0.1."
         },
         {
           "page": 14,
@@ -263,16 +268,19 @@
           "top": 0.8209166666666666,
           "left": 58.5,
           "title": "Optimization settings",
-          "children": []
+          "children": [],
+          "summary": "Training freezes the VAE, semantic encoder, appended queries, and connector, and trains the DiT with AdamW in mixed BF16 precision using fully sharded data parallelism and gradient checkpointing. Each device processes one 41-frame example; the listed settings include a 2 × 10⁻⁶ learning rate, 500-update warmup, gradient clipping at 1.0, and four generator calls."
         },
         {
           "page": 14,
           "top": 0.37363131313131315,
           "left": 317.25,
           "title": "Controls for module ablations",
-          "children": []
+          "children": [],
+          "summary": "The ablation controls define the evaluation references and isolate changes to inputs or losses: the input-cue study changes only the source-resolution mask, while keeping the instruction, target, and scoring regions fixed. Loss ablations remove one term at a time or use 1/1/1 instead of 3/2/1 region weights; the occupancy ablation sets its weight to zero with other specified components held fixed."
         }
-      ]
+      ],
+      "summary": "Joint training uses 176,362 paired examples: 16,663 from ROSE, 57,735 from VOR, and 101,964 overlay pairs, sampled with probabilities 0.25, 0.25, and 0.50. Object examples use instance masks and a fixed instruction; overlay examples use an instruction and zero mask. Training freezes the VAE and semantic components and uses BF16 with AdamW; the appendix also documents data composition, optimization settings, and ablation controls."
     },
     {
       "page": 14,
@@ -301,7 +309,8 @@
           "top": 0.5686098484848485,
           "left": 58.5,
           "title": "Alpha compositing and exact edit supports",
-          "children": []
+          "children": [],
+          "summary": "The excerpt specifies integer alpha compositing for watermarks, logos, banners, and subtitles, applied in that order, and defines edit support as pixels with positive effective alpha even if RGB values do not change. Box-assisted regions expand each sprite’s tight support rectangle by eight native pixels; validation checks outside-support equality, decoded-frame hashes, audio, frame counts, timestamps, and annotation bounds."
         },
         {
           "page": 15,
@@ -325,21 +334,24 @@
           "top": 0.3279520202020203,
           "left": 317.25,
           "title": "Public object-removal benchmarks",
-          "children": []
+          "children": [],
+          "summary": "The public-benchmark protocol runs EraseAnything on an aspect-preserving 1024 × 576 canvas, then restores source dimensions, frame count, and rate and encodes at H.264 CRF 18. Full-sequence metrics use all 90 ROSE or 240 VOR-Eval frames at 832 × 480; regional MAE pools RGB errors on a 1024 × 576 canvas, separating annotated objects, paired changes above a 0.05 source–target difference threshold, and remaining background."
         },
         {
           "page": 15,
           "top": 0.5854747474747475,
           "left": 317.25,
           "title": "Overlay inputs and baseline inference",
-          "children": []
+          "children": [],
+          "summary": "The excerpt documents baseline inference and scoring for mixed overlays: methods use different frame-retention, canvas, and propagation settings, then outputs are restored to source dimensions, frame rate, and frame count and scored without pasting source pixels back outside boxes. Table S3 gives background counts by spoken language before rendering six task variants; Table S4 lists each method’s input type, steps, and landscape canvas or size ceiling."
         },
         {
           "page": 16,
           "top": 0.37815782828282823,
           "left": 58.5,
           "title": "Regional reconstruction and temporal metrics",
-          "children": []
+          "children": [],
+          "summary": "The appendix defines pooled regional pixel metrics over exact alpha-defined overlay support, its complement, or the full frame; PSNR is capped at 100 dB, and Keep MAE isolates background error. It also specifies SSIM and LPIPS procedures and temporal difference error over adjacent frames excluding target scene cuts, with sampled-frame schedules for perceptual metrics; reported clip means first average related clips within source groups."
         }
       ],
       "summary": "The protocols standardize inference outputs by restoring source dimensions, frame count, and frame rate, with specified windowing, retained-frame counts, canvases, and method-specific propagation or denoising settings. Public-benchmark regional MAE separates annotated object pixels, associated changes identified by a 0.05 source–target RGB-difference threshold, and remaining background pixels. For overlay evaluation, exact alpha-defined supports determine Edit and Keep regions; pooled PSNR is capped at 100 dB, while SSIM, LPIPS, and temporal difference error use defined spatial and temporal sampling procedures. Reported clip means average within source groups first, so related clips do not count as independent groups."

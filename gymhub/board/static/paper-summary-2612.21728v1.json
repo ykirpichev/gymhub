@@ -39,16 +39,19 @@
           "top": 0.4693358585858586,
           "left": 72,
           "title": "2.3 Asymmetric Cross-Branch Attention",
-          "children": []
+          "children": [],
+          "summary": "AuxGeoWAM adds one-way attention from geometry queries to visual features while preventing video and action queries from reading geometry tokens. This lets XYZ denoising gradients update visual features without creating a forward geometry-to-policy path. The temporal mask varies by backbone: Fast-WAM-Joint uses current-step visual context for current geometry and joint context for future geometry, while LingBot-VA uses causal teacher forcing that permits visual context through the current step but geometry context only from earlier steps."
         },
         {
           "page": 4,
           "top": 0.09090909090909091,
           "left": 317.25,
           "title": "2.4 Training Objective and Inference",
-          "children": []
+          "children": [],
+          "summary": "For examples with point-map supervision, training adds a geometry flow-matching loss over valid XYZ coordinates to the original video–action loss, weighted by λ_geo; examples without such supervision use only the original loss. Since video and action streams do not read geometry tokens, Geometry DiT and its dedicated projections are removed at inference, leaving the backbone’s original inputs and decoding procedure unchanged."
         }
-      ]
+      ],
+      "summary": "AuxGeoWAM adds a Geometry DiT branch that learns to denoise normalized XYZ point maps back-projected from depth, using video-stream features and a flow-matching loss alongside the original video–action objective. Geometry queries can read visual features, but video and action tokens cannot read geometry, so the auxiliary loss can train shared visual representations without adding a geometry-dependent inference path; the branch is removed at deployment, where actions use the backbone’s original inputs."
     },
     {
       "page": 4,
@@ -61,7 +64,8 @@
           "top": 0.501084595959596,
           "left": 317.25,
           "title": "3.1 Experimental Setup",
-          "children": []
+          "children": [],
+          "summary": "The experiments test auxiliary XYZ supervision on LIBERO and RoboTwin 2.0 using Fast-WAM-Joint, with simulator depth for targets and 30,000 training steps per benchmark; a separate four-task G1 comparison initializes AuxGeoWAM and LingBot-VA from the same pretrained backbone, but applies measured head-camera geometry supervision only to AuxGeoWAM in the second training stage. In the reported benchmark table, AuxGeoWAM scores 99.25% average success on LIBERO and 93.17% on RoboTwin 2.0, versus 98.50% and 90.60% for Fast-WAM-Joint, respectively; these are comparisons under the stated benchmark setups, not evidence that every policy or condition improves."
         },
         {
           "page": 5,
@@ -92,7 +96,8 @@
           "top": 0.803590909090909,
           "left": 72,
           "title": "3.5 Real-World Robustness",
-          "children": []
+          "children": [],
+          "summary": "Without retraining, the authors test the same three policies after lowering the tabletop from 74 to 68 cm or randomizing its surface texture at 74 cm. AuxGeoWAM records 54/80 successes (67.5%) on the lowered table and 55/80 (68.75%) with varied textures, compared with 60/80 (75.0%) in the Clean condition; it exceeds the stronger baseline in these tests by 22.5 and 20 percentage points, respectively."
         },
         {
           "page": 7,
@@ -124,7 +129,8 @@
           "top": 0.5590555555555555,
           "left": 72,
           "title": "4.2 Geometry-Aware World Action Models",
-          "children": []
+          "children": [],
+          "summary": "This related-work discussion distinguishes policies that use geometric observations at deployment from approaches that use geometry only as training supervision. The authors position AuxGeoWAM as training directly on ground-truth-depth XYZ point maps, then removing the geometry branch; unlike methods relying on reconstructed geometry or geometric features at action time, its video and action streams cannot read geometry tokens, and denoising gradients instead update visual features."
         }
       ],
       "summary": "The related-work discussion situates world action models between video-based planning, predictive visual representations, and joint video–action generation. It distinguishes geometry used as an action-time observation from geometry used only to train representations, and reviews approaches based on depth maps, trajectory fields, relational features, or learned geometric teachers. The authors position AuxGeoWAM as using ground-truth-depth-derived XYZ targets to denoise current and future point maps during training; geometry tokens do not feed the video or action streams, and the auxiliary branch is removed at deployment."
@@ -134,7 +140,8 @@
       "top": 0.31502398989898994,
       "left": 317.25,
       "title": "5 Conclusion",
-      "children": []
+      "children": [],
+      "summary": "The authors conclude that auxiliary denoising of current and future XYZ point maps can improve manipulation while leaving deployment inputs and decoding unchanged. They report gains over Fast-WAM-Joint of 0.75 percentage points on LIBERO and 2.57 on RoboTwin 2.0, and 75.0% full-task success on four real-world tasks in the Clean condition, 22.5 points above the strongest evaluated baseline. They also report that extending supervision to wrist views helps with ground-truth XYZ but hurts with VGGT-Ω features on ten RoboTwin tasks, indicating that the outcome depends on the supervision source."
     },
     {
       "page": 10,
@@ -160,7 +167,8 @@
               "top": 0.3101553030303031,
               "left": 72,
               "title": "A.1 Training Details",
-              "children": []
+              "children": [],
+              "summary": "Simulation demonstrations were replayed to obtain camera-aligned depth, which was back-projected into per-camera XYZ maps and normalized using fixed, episode-weighted statistics; invalid points were excluded from geometry loss. The excerpt describes a weighted geometry flow-matching loss and 30,000-step training from scratch, with Geometry DiT initialized from pretrained Wan2.2 Video DiT weights; its branches do not share parameters after initialization."
             },
             {
               "page": 12,
@@ -208,19 +216,22 @@
               "top": 0.7575000000000001,
               "left": 72,
               "title": "B.2 Two-Stage Training and Deployment Inputs",
-              "children": []
+              "children": [],
+              "summary": "All three policies use head and wrist RGB views, while only AuxGeoWAM receives head-camera XYZ depth targets during stage-two training; deployment requires RGB, language, and robot state but no depth. The policies train for 10,000 steps on 3,712 episodes, then 10,000 more on a 1,973-episode subset, with auxiliary geometry supervision only for AuxGeoWAM in the second stage."
             },
             {
               "page": 16,
               "top": 0.38994823232323234,
               "left": 72,
               "title": "B.3 Evaluation and Robustness Protocols",
-              "children": []
+              "children": [],
+              "summary": "Evaluation trials require sequential pickup and placement of the same product, with placement attempted only after a successful grasp and no grasp retry. The protocol scores approach, lift, and placement separately and defines full-task success as completing both pickup and placement; robustness tests lower the table or vary its texture without retraining, using 80 trials per condition."
             }
           ],
           "summary": "The real-world setup uses 3,712 single-instruction training episodes across Supermarket and PickPlace; the 1,973 Supermarket episodes with complete head-camera depth form the stage-two subset. Policies receive head- and wrist-camera RGB, while geometry targets are derived only from head-camera depth during training. Evaluation tests four grocery products in sequential right-arm pickup-and-placement trials into a felt bag, with randomized starting poses and separately tested tabletop height and texture perturbations."
         }
-      ]
+      ],
+      "summary": "The appendix documents simulation training and evaluation, a ten-task RoboTwin 2.0 ablation, VGGT-Ω depth-error analysis, and real-world data collection, training, deployment, and evaluation protocols. The excerpt specifies that the depth diagnostic spans all 50 RoboTwin 2.0 tasks, while the ten-task ablation uses a separate, smaller set of runs; it does not provide the diagnostic’s error results."
     }
   ]
 }

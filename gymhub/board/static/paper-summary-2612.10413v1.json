@@ -40,7 +40,8 @@
           "title": "Screw-based Articulation Modeling",
           "children": []
         }
-      ]
+      ],
+      "summary": "The related work distinguishes per-instance superquadric fitting and learning-based decomposition from SUPERART, which predicts a shared decomposition across multiple states. Prior articulation methods use video optimization or separate joint models; SUPERART instead predicts motion from multi-state point clouds using unified screw parameters for revolute and prismatic motion."
     },
     {
       "page": 2,
@@ -63,7 +64,8 @@
           "children": [],
           "summary": "Screw theory encodes a 3D rigid motion with a normalized six-dimensional axis S=(ω,v), whose angular and linear components combine rotation and translation, and a one-dimensional joint parameter θ. The associated matrix [S] is mapped to a rigid transformation ΔT(θ) in SE(3) using the exponential map. Revolute motion has θ as its joint angle, while for prismatic motion θ is the translation distance; the formulation therefore covers both joint types."
         }
-      ]
+      ],
+      "summary": "The preliminaries define superquadrics by positive axis scales and two shape exponents, with tapering and bending extensions; a primitive is transformed into scene coordinates by rotation and translation and uses 19 scalar parameters. Screw theory describes rigid motion with a normalized six-dimensional axis and a scalar joint parameter, whose exponential map gives the transformation; that parameter is an angle for revolute joints and a distance for prismatic joints."
     },
     {
       "page": 3,
@@ -132,14 +134,16 @@
           "top": 0.8323661616161616,
           "left": 317.25,
           "title": "Ablations",
-          "children": []
+          "children": [],
+          "summary": "On PartNet-Mobility, ablations without test-time optimization show that removing cross-state alignment worsens moving-part reconstruction and motion recovery, while removing the motion-group decoder and grouping loss particularly degrades group segmentation. The authors report that multi-state test-time optimization reduces L1-w from 2.621 to 1.740 and EPE from 6.641 to 5.278 relative to SUPERART without TTO, and also improves mIoU."
         },
         {
           "page": 8,
           "top": 0.8177765151515152,
           "left": 58.5,
           "title": "Downstream Applications",
-          "children": []
+          "children": [],
+          "summary": "The authors demonstrate two uses of SUPERART’s superquadrics and screw-based joint parameters: planning and executing a robot’s opening and closing of a laptop from point clouds in two states, and generating articulated object assets. For generation, predicted parts and motion groups guide mesh creation from reference images; the joints support reanimation and URDF export for simulation."
         }
       ],
       "summary": "The evaluation uses approximately 1.9K objects from 36 PartNet-Mobility and Articraft categories; training samples 2–4 articulation states, while evaluation uses 12 fixed states per object. On PartNet-Mobility, SUPERART reports lower moving-part reconstruction error and greater cross-state consistency than the listed learning-based per-state baselines, with a modest increase in primitive count over SuperFlex. It also obtains the best reported motion-group mIoU and moving-point EPE among the compared methods; these are authors’ benchmark results, not guarantees beyond the evaluated data."
@@ -149,7 +153,8 @@
       "top": 0.8423497474747474,
       "left": 317.25,
       "title": "Conclusion",
-      "children": []
+      "children": [],
+      "summary": "The authors present SUPERART, a feed-forward method that decomposes unordered point clouds from multiple articulation states into state-consistent superquadrics and predicts shared screw motion for groups of parts. They claim that combining geometric and motion information across observations yields a representation useful for articulated manipulation and generating rearticulable objects."
     },
     {
       "page": 11,
@@ -173,7 +178,8 @@
           "children": [],
           "summary": "For rotational motion, the screw axis is specified by unit direction ω and a point q on the axis; pitch h gives translation along the axis per radian. The linear component is v = −ω × q + hω, combining axis location and translation along the axis. A revolute joint has h = 0 and uses θ as the rotation angle; a prismatic joint has ω = 0 and uses a unit v as the translation direction, with θ as translation distance. The formulation also represents helical motion, and the authors apply it to depth-one kinematic trees."
         }
-      ]
+      ],
+      "summary": "The appendix specifies that superquadric deformation applies tapering, then bending along the y-, x-, and z-axes; taper parameters are constrained to have magnitude below 1, and bending curves the central axis while moving and tilting cross-sections. It also defines screw motion through an axis direction, axis point, pitch, and motion parameter, covering revolute, prismatic, and helical motion; the method focuses on depth-one kinematic trees."
     },
     {
       "page": 11,
@@ -235,7 +241,8 @@
           "top": 0.7383194444444445,
           "left": 317.25,
           "title": "Qualitative Ablation Analysis",
-          "children": []
+          "children": [],
+          "summary": "In the eyeglasses ablation, removing motion grouping makes separate motion predictions for each superquadric, causing shapes assigned to the same physical part to move inconsistently and altering the reconstructed glasses arm. The full method applies a shared rigid transformation within each motion group, preserving the parts’ relative configuration in this example."
         },
         {
           "page": 14,
@@ -260,7 +267,8 @@
           "title": "Limitations",
           "children": []
         }
-      ]
+      ],
+      "summary": "The appendix reports that, although the main quantitative evaluations use 12 input states, SUPERART was trained with 2–4 states and tested with 2–100; mean L1-w changed little as input count varied, while mean motion endpoint error tended to decrease with more states. At 12 states, total processing time averaged 2.262 seconds per object on PartNet-Mobility and 2.317 seconds on Articraft; the authors also note failures involving symmetric parts and small moving parts."
     }
   ]
 }

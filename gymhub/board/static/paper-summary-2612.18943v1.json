@@ -114,7 +114,8 @@
           "top": 0.7518191212628728,
           "left": 70.866,
           "title": "5.1 Training Data",
-          "children": []
+          "children": [],
+          "summary": "The training data combine Qwen-Image-2.0 data spanning text-to-image generation and single- and multi-image editing with transparency-generation and referring-image-matting datasets collected by Qwen-Image-Layered 1.5. The authors state that no training dataset for transparent image editing was available."
         },
         {
           "page": 8,
@@ -151,21 +152,24 @@
               "top": 0.6116060292912375,
               "left": 70.866,
               "title": "5.3.3 Transparent Image Generation",
-              "children": []
+              "children": [],
+              "summary": "On GenEval transparent-image generation, Qwen-Image-2.1 scores 0.89 overall, the highest among the listed methods, compared with 0.79 for Qwen-Image-Layered 1.5 and 0.77 for OmniAlpha. The authors also report qualitative advantages in text rendering and prompt adherence; these results are specific to the reported benchmark and examples."
             },
             {
               "page": 13,
               "top": 0.6161184952903586,
               "left": 70.866,
               "title": "5.3.4 Transparent Image Editing",
-              "children": []
+              "children": [],
+              "summary": "On TransEdit-Bench, Qwen-Image-2.1 records the highest overall score in both English (8.78) and Chinese (8.63) among the listed methods, with strong transparency-consistency scores. The authors’ qualitative comparison says it follows editing prompts while maintaining transparency, unlike baselines that miss instructions or produce matting artifacts."
             },
             {
               "page": 14,
               "top": 0.5717005784603689,
               "left": 70.866,
               "title": "5.3.5 Referring Image Matting",
-              "children": []
+              "children": [],
+              "summary": "On RefMatte-RW100, Qwen-Image-2.1 achieves the lowest reported MSE (0.016) and MAD (0.021), which the authors describe as state-of-the-art performance on those metrics. Its SAD is 36.840, not the best listed: OmniAlpha reports 14.768. The excerpt also cites qualitative examples as evidence of semantic controllability."
             }
           ],
           "summary": "On Qwen-Image-Bench, the authors report an overall score of 60.28 for Qwen-Image-2.1, higher than the listed open-source models, including MOSS-Image-SFT at 58.07; the excerpt says it leads those models on all five reported dimensions. On GEdit single-image editing, it scores 8.366 overall in English and 8.524 in Chinese, with semantic consistency of 9.123 and 9.274, respectively. The excerpt presents benchmark comparisons but does not establish performance beyond the listed evaluations."

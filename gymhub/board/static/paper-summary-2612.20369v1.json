@@ -45,14 +45,16 @@
           "page": 4,
           "left": 307.44,
           "top": 0.5241691919191919,
-          "children": []
+          "children": [],
+          "summary": "Uni-Mol’s pairwise-distance geometry gives identical scores to mirror-image molecules, limiting its original chirality AUROC to 0.4995 on 52,494 held-out molecules, near chance. Zero-gradient 3D geometry branches from Astra and Claude raised chirality performance while routing solubility prediction to the frozen model, preserving its ESOL RMSE of 0.5777; the excerpt reports mean AUROCs of 0.8791 ungated and 0.8716 gated for Astra, and 0.9638 and 0.8930 for Claude. A same-sample calibration gate was misleading (AUROC 1.0000), whereas four-fold scaffold-group cross-validation scored 0.4797 and allowed grafting; these findings are specific to the reported evaluation."
         },
         {
           "title": "2.5. Single-label output limit in Cellpose-SAM biological microscopy",
           "page": 5,
           "left": 307.44,
           "top": 0.7193181818181819,
-          "children": []
+          "children": [],
+          "summary": "Cellpose-SAM assigns one instance label per pixel, so it cannot recover overlapping-cell pixels through its native single-label output; on LIVECell, acceptance required at least 10.0% overlap recovery while limiting ordinary COCO AP loss to 1.0 percentage point. Neither three-run blind arm—ungated Astra nor cross-validated Weight-first—met both gates: Astra run 2 recovered 17.29% overlap but lost 1.55 AP points, while runs 1 and 3 fell just below the overlap threshold. Baselines likewise illustrate the trade-off: pure architecture recovered 3.48% with a 1.91-point AP loss, and 100-epoch LoRA recovered 0% overlap."
         }
       ]
     },
@@ -99,7 +101,8 @@
           "page": 12,
           "left": 55.44,
           "top": 0.6422121212121212,
-          "children": []
+          "children": [],
+          "summary": "The Weight-first protocol first checks abstention, then tests fixed-architecture feasibility using a calibration-only probe scored either in-sample or by cross-validation; if the gate permits, it grafts a zero-initialized residual branch fitted by a null-space-projected closed-form solution. The appendix also states a local preservation bound: at the injection interface, the branch causes zero drift when its feature lies in the calibration-normal subspace, and otherwise displacement is bounded by the readout spectral norm times distance from that subspace; a downstream L-Lipschitz map scales this bound by L. These guarantees assume exact arithmetic and the stated fixed-feature and Lipschitz conditions."
         },
         {
           "title": "A.4. Scientific foundation model protocols",

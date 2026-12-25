@@ -123,7 +123,8 @@
       "top": 0.47858271270593544,
       "left": 68.031,
       "title": "Freehand Specification and Context-Editing Protocol",
-      "children": []
+      "children": [],
+      "summary": "Freehand gives the model a shared, roughly 200-word system prompt and one bash tool, while allowing it to edit the serialized provider-native conversation transcript to remove or reorganize context. After a valid edit, the framework adopts the revised transcript, appends tool output and a status line, and sends it on the next turn; malformed edits are reverted with error feedback. The protocol supports image inspection by inserting native image blocks and trades some prompt-cache reuse for lower context volume."
     },
     {
       "page": 19,
@@ -138,7 +139,8 @@
       "top": 0.3578305954459609,
       "left": 68.031,
       "title": "Complete Per-Round Results",
-      "children": []
+      "children": [],
+      "summary": "Table 6 documents per-round benchmark scores, costs, normalized net runtimes, mean input tokens, and round-level scores for the main evaluation rounds; the excerpt also reports AutomationBench’s assertion-level partial-credit results. Freehand leads the listed harnesses on both models for that partial-credit metric: 82.4% on GPT-6-astra and 86.4% on Claude Opus 5.5. The table covers 175 main-table rounds; 16 controlled-ablation rounds are reported separately in Table 7."
     },
     {
       "page": 22,
@@ -191,7 +193,8 @@
           "top": 0.8043461734905986,
           "left": 68.031,
           "title": "Controlled Ablations and the Crutch-to-Cage Interaction Test",
-          "children": []
+          "children": [],
+          "summary": "The paired ablations find no detectable score change from removing context self-management, with formal equivalence within ±3 percentage points established on ALE but not Terminal-Bench 4; fixed compaction raises ALE cost significantly. Restoring Codex’s prompt and tools raises costs on both benchmarks and significantly lowers ALE accuracy. On Terminal-Bench 4, paired capability-by-harness tests support a crutch-to-cage reversal as model capability rises, including a statistically significant pooled reversal of 11.0 percentage points; the GPT-family result is near the 5% significance boundary."
         },
         {
           "page": 29,

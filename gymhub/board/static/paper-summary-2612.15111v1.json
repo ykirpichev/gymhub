@@ -61,9 +61,11 @@
               "top": 0.2992386363636363,
               "left": 72,
               "title": "Sensors",
-              "children": []
+              "children": [],
+              "summary": "AGX Cave provides both simulated hardware sensors and ideal measurements read directly from the simulation. Hardware models include ray-traced lidar and configurable colour, depth, and stereo cameras; ideal interfaces expose robot state, noise-free IMU and force–torque measurements, terrain heightmaps, configurable ray-caster observations, and body contact forces. Ideal geometric and force measurements can bypass perception hardware and, for contact forces, serve as privileged training information."
             }
-          ]
+          ],
+          "summary": "AGX Cave combines reusable OpenPLX physics models with scene-configured assets: OpenPLX definitions are mapped to AGX Dynamics objects, while asset interfaces handle initialization, state access, control, and episode resets. The framework supports multiple robot and rigid-object types, scene-level contact-material definitions, and rigid or deformable terrain; its wheel–soil model relates slip and sinkage to stresses, traction, resistance, and soil displacement using established terramechanics relations."
         },
         {
           "page": 7,
@@ -180,7 +182,8 @@
           ],
           "summary": "The excavation environments reuse a CAD-derived OpenPLX model of a Komatsu PC138US, with joint limits and effort limits based on manufacturer specifications and actuator delays calibrated against physical free-space motions. They provide reusable controls, observations, and reward terms for tasks ranging from bucket-tip reaching and dumping to soil-interaction problems; the excerpt describes Rock Capturing, Bucket Filling, and Repeated Truck Loading as examples, but does not provide a complete set of results for the section."
         }
-      ]
+      ],
+      "summary": "The excerpt describes learning environments spanning humanoid locomotion, lunar rover navigation, manipulation, and excavator tasks. In the humanoid example, a comparison reports that in 26% of eligible trial pairs only the sand-trained policy recovers, with the illustrated recovery shifting support to the left foot while withdrawing the sunk right foot; the Nomad environment models lunar gravity and deformable terrain, while excavation examples include rock capture, bucket filling, and sequencing pretrained skills for repeated truck loading."
     },
     {
       "page": 19,
@@ -195,7 +198,8 @@
       "top": 0.41728535353535356,
       "left": 72,
       "title": "Acknowledgements",
-      "children": []
+      "children": [],
+      "summary": "The acknowledgements state that the work received partial support from Horizon Europe Project XSCAVE under Grant 101189836. The remainder of the excerpt is a numbered reference list covering simulation frameworks, robotics and terrain-learning research, sensor documentation, and related work."
     }
   ]
 }

@@ -9,7 +9,8 @@
       "top": 0.7286199494949495,
       "left": 108,
       "title": "Introduction",
-      "children": []
+      "children": [],
+      "summary": "Long-context serving is constrained by the KV cache, which grows with context length and batch size. Sparse attention and CPU offloading reduce GPU memory needs but require repeatedly selecting and loading relevant entries; the authors report that this retrieval takes 68.3–77.1% of the decoding critical path at 60K context. They motivate StrideKV’s shared periodic retrieval schedule as a way to reduce this cost while preserving accuracy close to per-step retrieval."
     },
     {
       "page": 3,
@@ -120,7 +121,8 @@
           "top": 0.618395202020202,
           "left": 108,
           "title": "Ablation: effect of stride",
-          "children": []
+          "children": [],
+          "summary": "The ablation compares retrieval every step (s=1) with reuse intervals of two and three steps. Across six model–context throughput configurations, s=2 reaches 1.34–1.66× the s=1 throughput, while mean 128K RULER accuracy across three native 128K+ models falls by 0.65 percentage points; s=3 reaches 1.65–2.09× throughput, with a 1.41-point mean accuracy decrease. The authors use s=2 by default as a balance between speed and accuracy."
         }
       ],
       "summary": "The experiments assess accuracy, throughput, comparisons with prior reuse schedules and FreeKV, and stride ablations. On 128K RULER across four models, stride 2 changes average scores relative to ShadowKV by +0.29, −0.80, −1.44, and −0.43 percentage points, respectively; the reported mean decrease is 0.60 points. On an A100, it improves throughput over ShadowKV by 34.4–66.0% at matched batch sizes across two models and three context lengths. These results concern the reported configurations, including CPU-offloaded sparse KV methods."
@@ -144,7 +146,8 @@
           "top": 0.1261363636363636,
           "left": 108,
           "title": "Adaptive predicate and execution",
-          "children": []
+          "children": [],
+          "summary": "The adaptive correction predicate averages cosine similarity between the current and previous post-rotation queries across the query heads sharing each KV head, and requests correction when that average is strictly below γ; the first step initializes the working set. A larger γ makes correction more likely. The implementation uses GPU-resident masks, separate correction and speculation updates, and dependency events to coordinate cache use, while noting that conditional graph replays still have dispatch cost."
         },
         {
           "page": 17,
@@ -175,7 +178,8 @@
           "top": 0.8627550505050505,
           "left": 108,
           "title": "Paired throughput values",
-          "children": []
+          "children": [],
+          "summary": "The appendix provides paired throughput values for ShadowKV, ShadowKV-Adaptive, and fixed-stride s=2, measured in tokens/s across batch sizes and replicated or distinct requests. Fixed-stride retrieval improves throughput over ShadowKV for all tested compositions and batch sizes; for distinct requests, gains range from 24.22% at batch size 1 to 49.25% at batch size 32. The excerpt also reports that token agreement between s=2 and s=1 varies across decode-step windows, particularly for free-running generation."
         },
         {
           "page": 20,

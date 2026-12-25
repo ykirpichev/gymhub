@@ -63,7 +63,8 @@
           "top": 0.4764339759350984,
           "left": 70.866,
           "title": "Per-Round OPD Fitting and Cumulative Shift",
-          "children": []
+          "children": [],
+          "summary": "Across nine rounds on 90 AIME problems, 256 synthesized problems and 32 OPD steps per round produced post-distillation top-16 overlap of 0.9811–0.9892 and reverse KL of 0.00034–0.00096; subsequent RL reopened the divergence. From S1 to T10, reverse KL rose to 0.04725, about 3.77 times the cold-start value, while the direct-to-cumulative symmetric-KL path-length ratio was 0.559, which the authors interpret as sustained progress rather than local oscillation."
         },
         {
           "page": 5,

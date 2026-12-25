@@ -9,7 +9,8 @@
       "top": 0.09090909090909091,
       "left": 58.5,
       "title": "Introduction",
-      "children": []
+      "children": [],
+      "summary": "JiT-World assigns persistent world state and action execution to agents and a world engine, while a streaming video model supplies detailed visual realization. Its central interface is object-level 3D boxes projected to 2D, intended to speed region construction and avoid requiring paired 3D annotations for training. The authors report stronger motion adherence than five video-generation baselines, but these are claims about their experiments, not general guarantees."
     },
     {
       "page": 2,
@@ -38,7 +39,8 @@
           "top": 0.4784659090909091,
           "left": 58.5,
           "title": "Proxy-Conditioned Generation",
-          "children": []
+          "children": [],
+          "summary": "The section distinguishes methods that condition images or clips on supplied layouts from systems that maintain a world state. It describes JiT-World as extending the world during exploration, allowing NPC agents to choose actions, and learning from tracked 2D boxes in real videos. Unlike the concurrent system discussed, it represents background elements too and does not restrict control to entities in the initial frame."
         }
       ],
       "summary": "Prior work uses LLM agents to arrange assets, write scene code, or plan character behavior, but graphics-rendered environments require agents to model visible surfaces and motion. Video world models can stream interactive views and retrieve earlier frames by camera pose, yet their memory cannot reveal changes to objects moved while unseen. Proxy-conditioned methods use layouts or geometry to guide generation; the authors distinguish JiT-World by maintaining explicit box-based state, growing scenes during exploration, and letting NPC agents act, with 2D box tracks learned from in-the-wild video."
@@ -61,21 +63,24 @@
           "top": 0.6965694444444445,
           "left": 317.25,
           "title": "Box-Centric Framework",
-          "children": []
+          "children": [],
+          "summary": "The framework separates persistent world execution from visual generation through a shared box interface. Agents construct regions and NPC behavior; the engine updates entities and trajectories, and the video model generates each block from projected boxes, text, and visual history. History includes the first frame, the previous block, and two earlier blocks retrieved by camera pose."
         },
         {
           "page": 4,
           "top": 0.6375479797979798,
           "left": 58.5,
           "title": "Agentic World Construction and Interaction",
-          "children": []
+          "children": [],
+          "summary": "The construction agent plans regions and instantiates chunks; the engine checks placement constraints, assigns persistent identities, and reloads saved state on revisits. NPCs use LLM-generated programs to navigate, manipulate objects, or communicate, with access to structured world state beyond the camera view. Executed interactions update and preserve entity state, while projected boxes convey those changes to video generation."
         },
         {
           "page": 5,
           "top": 0.2050909090909091,
           "left": 58.5,
           "title": "Box-Conditioned Streaming Generation",
-          "children": []
+          "children": [],
+          "summary": "The engine projects each visible entity’s 3D box into a normalized 2D rectangle enclosing its unoccluded pixels; fully hidden entities are omitted. The model combines box-outline video with scene-wide and entity-specific text, using regional attention to associate descriptions with moving boxes while retaining cross-region visual context. History supplies appearance references, including two earlier blocks selected by camera-pose similarity."
         }
       ],
       "summary": "JiT-World separates persistent world execution from visual generation through entities with identities, descriptions, and 3D boxes; the engine updates states and projects visible boxes into video conditions, while visual history supplies appearance context. A construction agent plans regions and NPC agents execute programs through the engine, preserving interactions outside the camera view. The video model receives box trajectories, scene and entity text, and history comprising the first frame, previous block, and two pose-retrieved blocks. Training can use 2D box tracks from real videos rather than reconstructed scenes or paired 3D annotations."
@@ -115,14 +120,16 @@
           "top": 0.7122613636363636,
           "left": 317.25,
           "title": "Out-of-Sight Dynamics",
-          "children": []
+          "children": [],
+          "summary": "The authors illustrate the world engine continuing to update NPCs, a duck, and a pedestrian while they are out of view. On camera return, the video model renders their changed positions using projected boxes. The excerpt points to supplementary material for a comparison that varies only the NPC action; it does not report quantitative results here."
         },
         {
           "page": 7,
           "top": 0.816138888888889,
           "left": 317.25,
           "title": "Ablation Studies",
-          "children": []
+          "children": [],
+          "summary": "In a box-conditioning ablation, removing regional attention reduces keyframe IoU from 0.960 to 0.874, while removing the box-outline video reduces it to 0.695; the excerpt says VBench quality changes by at most 0.37 points. A separate history ablation reports that pose-based retrieval scores best on all four listed consistency metrics, compared with random retrieval and using only the preceding block."
         }
       ],
       "summary": "The experiments evaluate box-conditioned video generation, construction cost relative to coarse meshes, persistence of off-screen changes, and component ablations. The video model uses a frozen MiniMax-H3 backbone with LoRA adapters and is trained on approximately 100,000 clips, progressing from box-conditioned generation to causal 17-frame blocks and four-step distillation. On 30 scenes, JiT-World leads the reported methods in box IoU and GPT Astra action-completion and visual-quality ratings, although two camera-trajectory systems are reference comparisons rather than equal-condition baselines."
@@ -140,21 +147,24 @@
       "top": 0.3503308080808081,
       "left": 58.5,
       "title": "Different NPC Actions in the Same Scene",
-      "children": []
+      "children": [],
+      "summary": "JiT-World varies an NPC’s action while keeping the scene’s initial image and camera path fixed, with the action occurring outside the camera’s view. When the camera returns, the visible outcome differs even though no generated frame depicted the action and the retrieved history still shows the earlier scene; the authors present this as evidence that off-screen events are maintained in persistent world state rather than only in generated pixels."
     },
     {
       "page": 12,
       "top": 0.5544936868686868,
       "left": 58.5,
       "title": "Incremental World Construction",
-      "children": []
+      "children": [],
+      "summary": "Across 12 exploration scenes, the authors compare box and coarse-mesh representations for incremental world construction, scoring layout quality on 0–5 scales. Boxes reduce mean single-chunk latency from 14.09 s to 1.52 s and use 39% fewer input tokens and 95% fewer output tokens; their mean prompt-adherence and plausibility scores are also higher (4.32 and 4.42 versus 4.16 and 4.05). Token totals are pooled over 1,771 chunks, while latency averages chunks with at least six objects."
     },
     {
       "page": 12,
       "top": 0.4315555555555555,
       "left": 317.25,
       "title": "Ambiguity of Coarse Mesh Proxies",
-      "children": []
+      "children": [],
+      "summary": "The section argues that coarse meshes conflate intended geometry with rough placeholders, leaving a video model unable to tell which details to preserve and which to correct. In the illustrated ride, mesh-conditioned generation preserves the castle but also copies approximate mitten-shaped hands and blocky horses; box inputs with regional descriptions instead specify position and extent while leaving detailed appearance to the model. This example supports a representation-level limitation, not a claim that every mesh-conditioned result behaves identically."
     },
     {
       "page": 13,
@@ -177,7 +187,8 @@
       "top": 0.5596489898989899,
       "left": 317.25,
       "title": "Additional Visualizations",
-      "children": []
+      "children": [],
+      "summary": "This section catalogs supplementary visualizations: figures S6 and S7 show box worlds, projected boxes, object manipulation, exploration, and on- and off-screen events; figures S8–S10 add roaming and NPC interaction examples. The figures document examples rather than reporting quantitative evaluation."
     }
   ]
 }

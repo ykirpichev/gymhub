@@ -46,7 +46,8 @@
           "page": 4,
           "left": 307.44000000000005,
           "top": 0.8491136363636365,
-          "children": []
+          "children": [],
+          "summary": "Command Correction uses the forecast as a speculative-decoding draft, reusing matching tokens and realigning the draft after mismatches to reduce update generation time. The controller compares completed command fields with the original forecast; discrepancies beyond field-specific tolerances trigger braking if the robot is still moving and the update is incomplete. Once the update finishes, control hands off to its target, computed from the state at observation time to avoid repeating displacement."
         },
         {
           "title": "3.4. Motion Blending",
@@ -125,7 +126,8 @@
           "page": 15,
           "left": 55.44,
           "top": 0.3746856060606061,
-          "children": []
+          "children": [],
+          "summary": "This appendix derives idle-time accounting for turns that run to completion. Update waiting is the positive remainder of update latency after forecast-command execution and braking; waiting for the next forecast is the positive remainder after the update, execution, and any prior wait. The procedure also specifies control-period rounding, step-budget handling, and a two-second request limit, beyond which the simulator does not advance and forecast execution and blending are disabled for that turn."
         }
       ],
       "summary": "The implementation retains SPAR’s prompt and full observation–response history, representing actions as decimal-valued JSON fields; forecasts use estimated robot state and current images in a temporary request that is not added to history. Both schedules use suffix decoding, while the suffix cache is disabled so forecast tokens are supplied explicitly for verification. The controller compares updated fields against forecasts using tolerances of 1 cm per translation component and 0.05 rad per rotation component; gripper commands are compared by sign. Offline forecast evaluations do not affect execution or episode time."
@@ -141,7 +143,8 @@
           "page": 17,
           "left": 55.44,
           "top": 0.21200757575757587,
-          "children": []
+          "children": [],
+          "summary": "The appendix defines progress at handoff as the reduction in distance from the EEF to the updated-command target, using that target as a fixed reference and a 3 mm threshold. Across 42,814 asynchronous LIBERO transitions, 31,414 made more than 3 mm of progress without waiting. Among 42,075 handoffs, distance decreased in 94.6%; the reported fraction was 99.3% for targets over 2 cm away and 76.6% for targets within 2 cm."
         }
       ],
       "summary": "Token mismatches trigger braking only when a revised command field exceeds its tolerance; a mismatch in the example changed position by just 0.1 cm and did not stop the robot, while a later 1.7 cm change in vertical displacement exceeded the 1 cm tolerance. Across 12,356 brake signals on LIBERO, 64.23% led to braking and redirection before stopping, while 21.08% were followed by handoff without braking; median delays from signal to braking start and end were 23.21 ms and 80.15 ms. The draft supplied 84.8% of tokens received after braking began, and the authors report that motion toward the updated target commonly continued during correction."
@@ -165,7 +168,8 @@
           "page": 17,
           "left": 55.44,
           "top": 0.7509962121212121,
-          "children": []
+          "children": [],
+          "summary": "In 276 matched LIBERO trial pairs, the asynchronous robot starts moving at the second observation without idle time and reaches the same target an average of 197 ms sooner than the synchronous robot; update latency is 111 ms lower. For the subset in which the robot brakes, the target is still reached 142 ms sooner on average. Matching requires equivalent first-turn conditions and the same second-turn state, command, and target."
         },
         {
           "title": "C.3. Timing and Speed at the First Transition",
@@ -175,7 +179,8 @@
           "children": [],
           "summary": "With Motion Blending, the controller switched early in 1,675 of 1,695 trials that passed the command tests; in the other 20, the end-effector settled at the first target. In matched asynchronous runs with no idle time, early switching saved one to four execution steps before the next observation when it occurred. Under the authors’ bounded speed-change comparison, the blending upper bound was below the no-blending lower bound in 1,457 of 1,496 pairs; this measures net speed change, not jerk or the speed spectrum."
         }
-      ]
+      ],
+      "summary": "The appendix reports paired LIBERO timing comparisons. AsyncRUA reaches 80% success in 10.86 s versus 15.46 s synchronously; among 276 matched pairs reaching the same target, it reaches that target 197 ms sooner on average, while update latency is 111 ms lower. Its speed analysis reports that blending enables an early transition in 1,675 of 1,695 eligible trials, and that the bounded speed-change comparison favors blending in 1,457 of 1,496 pairs; the authors note this measures net speed change, not jerk or the speed spectrum."
     },
     {
       "title": "D. Additional Experimental Results",

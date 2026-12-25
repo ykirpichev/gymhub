@@ -58,7 +58,8 @@
           "children": [],
           "summary": "Data Factory generates and curates SFT trajectories and RL tasksets using shared inference and sandbox infrastructure. Its pipeline separates task proposal, implementation, execution, and review, then uses audits and rollout analysis to detect defective instructions, environments, or verifiers and route issues for revision. Repeated solver rollouts calibrate difficulty relative to the policy, harness, and reasoning effort, helping avoid groups with no reward variation; calibration is ongoing as policy capabilities change."
         }
-      ]
+      ],
+      "summary": "The post-training platform uses prime-rl to decouple inference, training, and orchestration, allowing rollouts, optimizer steps, and weight updates to proceed asynchronously rather than waiting for the slowest episode. For INTELLECT-4, the system runs more than 20,000 rollouts in parallel, with 264 inference GPUs and 192 trainer GPUs; this asynchronous design makes training off-policy."
     },
     {
       "page": 13,
@@ -163,7 +164,8 @@
       "top": 0.2982310606060605,
       "left": 108,
       "title": "Limitations",
-      "children": []
+      "children": [],
+      "summary": "The authors describe three limitations: INTELLECT-4 processes text only, shares its knowledge cutoff with DeepSeek-V4-Flash-Base, and can enter repetitive, excessively long output loops at top-p = 1. They report that this behavior is absent below top-p 1 and recommend top-p = 0.95, the setting used for their evaluations."
     },
     {
       "page": 27,
@@ -178,14 +180,16 @@
       "top": 0.09090909090909091,
       "left": 108,
       "title": "References",
-      "children": []
+      "children": [],
+      "summary": "This section is a bibliography, listing cited papers, technical reports, blog posts, software, and other resources in numbered-reference format. The excerpt shows selected entries across multiple pages rather than the complete reference list."
     },
     {
       "page": 35,
       "top": 0.09090909090909091,
       "left": 108,
       "title": "Author List",
-      "children": []
+      "children": [],
+      "summary": "This section documents the paper’s author list as a sequence of personal names. The excerpt is cut off after the name beginning “Sami Jaghouar B,” so it does not provide the complete list."
     },
     {
       "page": 35,
@@ -258,7 +262,8 @@
       "top": 0.13123484848484848,
       "left": 108,
       "title": "Context Parallelism for DeepSeek-V4 Attention",
-      "children": []
+      "children": [],
+      "summary": "The appendix describes context parallelism for DeepSeek-V4 attention: ranks exchange a small halo for local windows and pooling, then all-gather compressed entries for long-range attention, while keeping queries sharded. It also balances the position-dependent CSA indexer workload by moving excess query rows between paired ranks; the excerpt describes the design but provides no performance measurements."
     },
     {
       "page": 40,
@@ -273,7 +278,8 @@
       "top": 0.3872916666666667,
       "left": 108,
       "title": "Fused Load Balancing in Mega MoE",
-      "children": []
+      "children": [],
+      "summary": "The appendix describes a Mega MoE load-balancing method that redirects overflow tokens from overloaded expert-owning GPUs to less-loaded GPUs, targeting a cap of 1.05 times average load while preserving outputs and input gradients. In reported DeepSeek-V4-Flash tests, real-routing layer speedups ranged from 1.26× to 1.48× as expert parallelism increased from 8 to 32 GPUs; synthetic-skew results and buffer reductions are also reported under specified hardware and batch conditions."
     },
     {
       "page": 42,
@@ -329,7 +335,8 @@
       "top": 0.43540656565656566,
       "left": 108,
       "title": "Data Factory Details",
-      "children": []
+      "children": [],
+      "summary": "The appendix documents Data Factory pipeline practices: checkpointed jobs, resumable calibration attempts, versioned task artifacts, and schema- and checksum-validated SFT dataset builds. It defines archived-episode pass rates per original scored attempt, excluding infrastructure errors and missing scores, and describes how rollout traces are sampled and recorded."
     },
     {
       "page": 45,

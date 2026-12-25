@@ -9,7 +9,8 @@
       "page": 1,
       "left": 55.44,
       "top": 0.6053270202020202,
-      "children": []
+      "children": [],
+      "summary": "The introduction argues that shorter model replies do not necessarily reduce task-level cost: on ALFWorld, Caveman cut output tokens per call but increased calls and total tokens per task while slightly lowering success. The study therefore evaluates harness revisions using whole-trajectory token cost and a quality constraint; across tested method–benchmark pairs, three reduced mean token use while matching or exceeding baseline mean quality. The authors note that savings and their break-even time vary by method and benchmark."
     },
     {
       "title": "2. Related Work",
@@ -30,14 +31,16 @@
           "page": 2,
           "left": 307.44,
           "top": 0.18796969696969706,
-          "children": []
+          "children": [],
+          "summary": "The experiments hold model weights, scoring, tool permissions, and task limits fixed while varying the agent harness, and pair executions by task and seed. The task-execution model is Qwen3.8-27b and the harness-improvement model is GPT-6.1-sol; two runs use independent search and execution seeds. Benchmarks retain their native harnesses and official per-task quality metrics."
         },
         {
           "title": "3.2. Whole-trajectory token accounting",
           "page": 2,
           "left": 307.44,
           "top": 0.5451527777777778,
-          "children": []
+          "children": [],
+          "summary": "Token cost is the sum of recorded input and output tokens across every call in a completed task trajectory, including repeated context and specified auxiliary calls. The study averages quality and cost arithmetically across tasks, includes both successes and failures, reports quality differences in percentage points and savings relative to the native harness, and accounts for search and selection costs separately."
         },
         {
           "title": "3.3. Search, selection, and test",
@@ -76,7 +79,8 @@
           "page": 5,
           "left": 307.44,
           "top": 0.7554255050505051,
-          "children": []
+          "children": [],
+          "summary": "AFlow’s HotpotQA savings came almost entirely from lower input-token use: mean input fell from 29,227.79 to 5,146.30 tokens per task, while output use and calls per task changed little. The workflow sent fewer demonstrations on repeated requests while retaining retrieved paragraphs and native stopping, without adding review calls. On ALFWorld, RRSI reduced output tokens, especially in checker responses, while call frequency fell only slightly."
         },
         {
           "title": "5.3. How quality and cost changed across generations",
@@ -102,7 +106,8 @@
           "children": [],
           "summary": "Estimated break-even counts divide search and selection tokens by mean per-task savings. AFlow on HotpotQA spent 20.09–22.20 million tokens and saved 23,904–24,265 tokens per task, implying break-even after 841–915 additional tasks; RRSI on ALFWorld spent 151.36–161.75 million and saved 1,731–2,034 tokens per task, implying 79,542–87,461 tasks. At 10,000 additional tasks, the estimates imply roughly 220 million net tokens saved by AFlow but 134–141 million more tokens spent by RRSI than native execution. These projections assume observed savings persist and compare only two method–benchmark pairs."
         }
-      ]
+      ],
+      "summary": "Across 15 method–benchmark pairs with candidates tested in both runs, three lowered mean token use while matching or exceeding baseline mean quality: AFlow on HotpotQA (79.70% savings), RRSI on ALFWorld (22.68%), and GEPA-P on τ²-Bench (1.48%). The authors caution that passing Selection does not establish statistical noninferiority on Test; for HotpotQA and ALFWorld, reported paired intervals for quality differences include zero. Other methods sometimes saved tokens at a quality cost."
     },
     {
       "title": "6. Discussion and Limitations",
@@ -131,7 +136,8 @@
           "page": 12,
           "left": 55.44,
           "top": 0.16854166666666667,
-          "children": []
+          "children": [],
+          "summary": "This appendix section documents data collection and validation performed on December 11, 2026. It reports 60 results from 20 static controls and 40 searches, combining directly executed test episodes with entries reused from matched baseline runs; task IDs, seeds, scores, costs, and call counts were checked. It also notes incomplete call-level records for specific S01 baselines and that costs from earlier failed attempts are excluded."
         },
         {
           "title": "A.2. Task lists and native dataset splits",
@@ -334,7 +340,8 @@
           "page": 26,
           "left": 55.44,
           "top": 0.1217121212121213,
-          "children": []
+          "children": [],
+          "summary": "Policy discovery timing and post-nomination search costs varied by method and benchmark. On HotpotQA, AFlow continued searching after its eventual winners were nominated, spending another 5.73 million Evolve evaluation tokens in S01 and 5.50 million in S02; RRSI found a qualifying policy only in S02, first nominating it in round 6 and then spending 11.39 million tokens through round 18. On ALFWorld, RRSI’s post-nomination spending was 8.0% and 12.9% of the respective run totals, while GEPA-P’s selected S02 policy was first nominated in round 44, after which 31.38 million tokens were spent."
         },
         {
           "title": "F.2. Evaluation costs during search",
@@ -352,7 +359,8 @@
           "children": [],
           "summary": "The figures plot nominee quality changes and mean-cost ratios against proposal or evaluation round, relative to the paired native harness H₀; parity lines and different markers distinguish the baseline, seeds, and selected test candidates. Evolve points use the matched tasks from each round, but batches and parents vary, so the authors leave points unconnected. Shared gates allow quality loss of 200/(n+m) percentage points and cost up to 103% of the parent’s mean; Selection then chooses the cheapest qualifying policy on its fixed task set, with ties broken by quality."
         }
-      ]
+      ],
+      "summary": "The section tracks when qualifying policies first appeared and how much additional search evaluation followed, alongside figures comparing Evolve, Selection, and Test outcomes across benchmarks. Search often continued after a qualifying nomination: for example, AFlow spent another 5.73 million and 5.50 million Evolve tokens in two HotpotQA runs, while RRSI found a qualifying HotpotQA policy only in S02. The plotted results use benchmark-specific quality tolerances and do not establish that later nominees were better overall."
     },
     {
       "title": "G. Paired Execution Cases",
@@ -381,7 +389,8 @@
           "page": 38,
           "left": 55.440000000000005,
           "top": 0.5618888888888889,
-          "children": []
+          "children": [],
+          "summary": "The section decomposes token savings by whether the baseline and candidate succeeded on each task; the group contributions sum to total savings, and negative contributions indicate increased candidate cost. On HotpotQA S02, AFlow saved tokens in all four outcome groups, whereas on AppWorld S01, RRSI’s savings came mainly from joint failures. On ALFWorld, joint successes drove most RRSI savings, while tasks solved only by the baseline increased costs."
         },
         {
           "title": "H.3. Quality and cost by task category",

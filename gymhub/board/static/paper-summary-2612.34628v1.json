@@ -56,7 +56,8 @@
           "top": 0.802340909090909,
           "left": 108,
           "title": "Experimental Setup",
-          "children": []
+          "children": [],
+          "summary": "The evaluation compares SMAT across tightly coupled software reconstruction, loosely coupled bug fixing, and largely sequential terminal tasks, using task-specific success metrics alongside wall-clock time and total token cost. Baselines include single-agent runs, independent attempts, orchestrator-led teams, and decentralized teams; the authors treat exceeding pass@k or the union of independent attempts at no greater cost as evidence of collective intelligence."
         },
         {
           "page": 5,

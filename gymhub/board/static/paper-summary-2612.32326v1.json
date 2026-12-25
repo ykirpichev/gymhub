@@ -39,14 +39,16 @@
           "page": 5,
           "left": 70.866,
           "top": 0.573277981684068,
-          "children": []
+          "children": [],
+          "summary": "MiaodaBench differs from prior application-generation benchmarks by evaluating five artifact categories in one harness and grounding tasks in real user queries, structured PRDs, and production-derived rubrics. The authors argue this checks functionality without requiring pixel-level imitation of one reference. Compared with WebCoderBench’s 1,572 web prompts, MiaodaBench uses 184 tasks, prioritizing category breadth, difficulty balance, bounded build recovery, and separate interactive usability and aesthetics checks."
         },
         {
           "title": "3.3 Five Application Categories and Suite Composition",
           "page": 5,
           "left": 70.866,
           "top": 0.7841463849196451,
-          "children": []
+          "children": [],
+          "summary": "MiaodaBench contains 184 query–PRD tasks across games (49), web apps (47), tools (40), mini programs (36), and mobile apps (12), stratified across four difficulty tiers; D3 is the largest tier with 63 tasks. The authors provide parallel Chinese and English specifications. Median PRDs are 4.94 times longer than queries in Chinese and 4.63 times longer in English, expanding user intent into page structures, rules, exceptions, and acceptance steps."
         },
         {
           "title": "3.4 Implementation Form",
@@ -144,7 +146,8 @@
           "page": 12,
           "left": 70.866,
           "top": 0.39848555036881295,
-          "children": []
+          "children": [],
+          "summary": "All nine models are evaluated with the same scaffold, task inputs, runtime tools, and a ceiling of 150 sequential tool steps, across all 184 tasks. Each task allows up to four construction attempts; the first valid sealed artifact is judged, rather than selecting the best reward score. Build failures remain in the denominator and receive zero aesthetics, while usability and aesthetics are assessed independently from fresh restores."
         },
         {
           "title": "6.2 Main Results",
@@ -176,7 +179,8 @@
           "page": 14,
           "left": 70.866,
           "top": 0.6020204539785482,
-          "children": []
+          "children": [],
+          "summary": "The authors report that aesthetic means vary less across models than binary pass rates because 36 of 47 rubric items measure defect avoidance, which modern models often score highly on. Instead, visual_strengths accounts for 55.6% of between-model aesthetic discrimination. Aesthetic outcomes also vary by category: games have the highest pooled pass rate (36.5%) and tools the lowest (17.5%); the authors caution that small category and difficulty strata are noisy."
         },
         {
           "title": "7.3 Joint Difficulty × Category Matrices",
@@ -218,7 +222,8 @@
       "page": 17,
       "left": 70.86599999999994,
       "top": 0.14379313211939787,
-      "children": []
+      "children": [],
+      "summary": "The authors present MiaodaBench as an end-to-end benchmark of 184 bilingual query–PRD tasks spanning five application types, evaluated through a sealed construction harness and interactive usability and aesthetics checks. They report that usability and aesthetics are distinct capabilities, with rankings influenced by high-difficulty tasks and aesthetic separation driven more by deliberate visual highlights than by defect avoidance. The benchmark, harness, reward agent, and evaluation traces are released for further research."
     },
     {
       "title": "A Task Suite, Worked Example, and Aesthetics Rubric Structure",

@@ -89,7 +89,8 @@
           "top": 0.7858863636363637,
           "left": 70.866,
           "title": "Supervised Fine-tuning (SFT)",
-          "children": []
+          "children": [],
+          "summary": "Supervised fine-tuning extends capabilities acquired during mid-training toward general instruction following. The recipe mixes synthetic and human-generated examples covering reasoning, coding, mathematics, general instructions, and agentic behaviors such as tool use and multi-step task execution; the excerpt says training runs for approximately one epoch per dataset, but cuts off before describing further scheduling details."
         },
         {
           "page": 6,
@@ -170,7 +171,8 @@
           "top": 0.837685606060606,
           "left": 70.866,
           "title": "Speculative Decoding",
-          "children": []
+          "children": [],
+          "summary": "The authors use DFlash speculative decoding with a lightweight block-diffusion drafter that predicts a block of marginal probabilities in one forward pass, sampling them independently to form a draft block. They train the drafter offline with supervised learning on target-model on-policy rollouts from a combined pool of SFT and RL prompts; masked-block anchors are sampled from response tokens at a rate of 1/16, and training uses the D-PACE objective."
         }
       ],
       "summary": "For low-batch-size deployment on edge devices, the authors target weight-only quantization to fit within 24- or 32-GB memory budgets while reserving space for the KV cache and other components, and use DFlash speculative decoding. They compare quantization methods by held-out text and code ΔNLL and downstream results, selecting Q4KM for 24-GB deployment and EvoPress for 32-GB deployment; on 15 tasks, their reported average accuracies are 74.8% and 75.6%, respectively, versus 75.7% for BF16. The excerpt gives the drafter’s training approach but does not report decoding speedups."
@@ -227,16 +229,19 @@
           "top": 0.10808080808080811,
           "left": 70.866,
           "title": "Core Contributors",
-          "children": []
+          "children": [],
+          "summary": "The excerpt lists the paper’s core contributors by name under section 11.1; it provides no descriptions of individual roles or contributions."
         },
         {
           "page": 14,
           "top": 0.33601767676767674,
           "left": 70.866,
           "title": "Contributors",
-          "children": []
+          "children": [],
+          "summary": "The excerpt begins a list of contributors under section 11.2, naming individuals alphabetically through the start of the H surnames. It contains no role descriptions, and the excerpt’s later material consists of references rather than additional contributor details."
         }
-      ]
+      ],
+      "summary": "This section documents the paper’s core contributors, followed by references. The contributor names begin on page 14 and continue onto page 15; the excerpt then shows references spanning later pages."
     },
     {
       "page": 25,
@@ -265,14 +270,16 @@
           "top": 0.20632070707070702,
           "left": 70.866,
           "title": "Reasoning & Knowledge",
-          "children": []
+          "children": [],
+          "summary": "This section describes evaluation methods for reasoning and factual knowledge: DeepSearchQA tests multi-step web research over 900 questions, AIME 2026 uses 30 difficult mathematics problems, GPQA Diamond uses 198 expert-validated science questions, and ARC-AGI uses 400 visual grid puzzles. The excerpt specifies differing graders, run counts, and result sources, so the reported measures are not based on one uniform evaluation procedure."
         },
         {
           "page": 28,
           "top": 0.6905530303030303,
           "left": 70.866,
           "title": "Instruction Following & Steerability",
-          "children": []
+          "children": [],
+          "summary": "The section evaluates instruction following with IFBench’s 294 constraint-based tasks and specialized work with SkillsBench’s 86 software and data-engineering tasks. IFBench reports mean pass rate over four runs; SkillsBench runs tasks in isolated containers with tools and mounted skill folders, then uses hidden pytest tests to compute a weighted fraction of tests passed, averaged across four attempts."
         },
         {
           "page": 29,
@@ -323,7 +330,8 @@
           ],
           "summary": "The policy-adherence section evaluates privacy protection and resistance to prompt injection. PrivacyLens measures exposure of scenario-specific information in helpful responses, while CIMemories tracks both inappropriate disclosure and sharing of necessary personal attributes across 2,500 synthetic scenarios. For tool-using agents, Siren AgentDojo tests malicious prompt injections across four environments and reports attack success rate alongside benign-task utility. The excerpt describes evaluation procedures and metrics but provides no model outcome values."
         }
-      ]
+      ],
+      "summary": "The appendix provides a capability scorecard across four reasoning-strength settings and describes benchmark protocols across agentic, reasoning, multimodal, long-context, and safety domains. Scores vary by benchmark and setting; the excerpt also specifies important qualifications, including screened benchmarks, unevaluated entries marked with a dash, mixed sourcing of internal and external results, and pre-release timing for AA-LCR scores."
     },
     {
       "page": 32,
@@ -415,7 +423,8 @@
               "top": 0.38755808080808085,
               "left": 70.866,
               "title": "Machine Translation Performance and Detailed Language Support",
-              "children": []
+              "children": [],
+              "summary": "The authors define translation-support tiers using chrF++ on WMT24++, FLORES+, and BOUQuET: strong support requires a score of at least 50, and usable support a score from 40 to 49. Under this operational rule, Muse Glimmer supports 137 language varieties (88 strong, 49 usable); its translation scores are generally close to Gemma4-31B but decline on BOUQuET’s broader-coverage tasks. The authors caution that chrF++ disadvantages some non-space-delimited scripts, so the rule-based tiers may understate support for Chinese, Japanese, and Korean."
             }
           ],
           "summary": "The evaluation separates linguistic competence from transfer of knowledge, reasoning, and agentic skills, noting that translation quality alone is a poor proxy for agentic readiness. On OmnilingualGAIA2, Muse Glimmer leads Gemma4-31B and Qwen3.6-27B across all 10 tested languages and four reasoning settings, but at high reasoning its non-English mean is 13.3 points below its English score; stronger reasoning beyond medium brings little average gain. On conventional multilingual tasks it is competitive, while translation-based thresholds classify 88 language varieties as strongly supported and 49 as usable, with metric-related caveats for some scripts."
@@ -431,7 +440,8 @@
               "top": 0.09896843434343439,
               "left": 70.866,
               "title": "Chart Understanding",
-              "children": []
+              "children": [],
+              "summary": "The figure interpretation compares student training with and without a tail-pinning regularizer. In the described run, pinning keeps student tail mass near 4.5 × 10⁻⁴ and teacher mass at the student’s top-K rises to about 0.9955; without pinning, tail mass grows to roughly 2.2 × 10⁻³ and overlap ends near 0.9932. These are observations reported in the example response, not evidence of a general result."
             },
             {
               "page": 42,
@@ -451,7 +461,8 @@
           ],
           "summary": "The excerpt presents aggregate translation results and a rule-based language-support list: across WMT24++, FLORES+, and BOUQuET, Muse Glimmer scores 41.3 overall chrF++, below Gemma4-31B’s 42.8 and above Qwen3.6-27B’s 39.9. The listed support inventory contains 88 strong and 49 usable language varieties. It then introduces illustrative examples, including a response interpreting three training plots and a worked solution to a second-order linear ODE; these are demonstrations rather than benchmark findings."
         }
-      ]
+      ],
+      "summary": "This appendix documents implementation and evaluation materials, including example system prompts, the ATEM tool-call schema and invocation format, and the agentic data format used to represent conversations and untrusted tool observations. It also reports multilingual evaluations: Muse Glimmer is described as supporting 137 language varieties under translation-based thresholds, and its mean pass@1 across ten non-English OmnilingualGAIA2 languages ranges from 58.4 to 60.7 across the reported model settings, below its 73.7 English score."
     }
   ]
 }

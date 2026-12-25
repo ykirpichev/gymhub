@@ -71,14 +71,16 @@
           "top": 0.6643724747474747,
           "left": 317.25,
           "title": "Proxy-conditioned video rendering",
-          "children": []
+          "children": [],
+          "summary": "CoSiT renders proxy videos into photorealistic multi-view observations by concatenating proxy and noisy target latents at each denoising step, with external and wrist views generated jointly. To maintain consistency across 33-frame windows, it uses a rolling memory of 1, 2, and 16 latent frames plus a fixed, 2×-upsampled first-frame appearance anchor; training uses flow matching on paired videos."
         },
         {
           "page": 5,
           "top": 0.34124242424242424,
           "left": 317.25,
           "title": "Sim-to-real context transfer",
-          "children": []
+          "children": [],
+          "summary": "A vision-language agent explores varied initial layouts in simulation, recording actions, observations, and whether strategies succeed or fail while resetting simulator state and video history between trials. On the real robot, the same agent receives that record as context and continues recording outcomes from live camera and robot feedback."
         }
       ],
       "summary": "CoSiT has Construct, Simulate, and Transfer stages: a VLM builds a physical scene, a physics engine produces a proxy video from robot actions, and a video diffusion renderer generates observations conditioned on that proxy, a fixed first-frame reference, and visual history. During simulation exploration, the policy tries actions from randomized initial states; on the real robot, the same policy uses its exploration record alongside live observations. The renderer uses fixed-size multilevel temporal memory—one recent, two preceding, and 16 older latent frames—with older context more compressed, while the upsampled first frame anchors appearance across windows."
@@ -102,7 +104,8 @@
           "top": 0.7646641414141414,
           "left": 317.25,
           "title": "Real-to-sim video prediction",
-          "children": []
+          "children": [],
+          "summary": "On 191 test episodes, CoSiT achieves the best reported scores on all four frame-level metrics for single-window prediction and all six metrics for autoregressive prediction; its autoregressive trajectory accuracy is 54.99 versus 40.80 for the strongest baseline. The authors also report that CoSiT reproduces deformable-object changes and selected action outcomes, including grasps, door closure, and a light turning off, where comparison models sometimes reverse the observed outcome."
         },
         {
           "page": 8,
@@ -117,7 +120,8 @@
           "top": 0.30288762626262616,
           "left": 58.5,
           "title": "Ablation of proxy representations",
-          "children": []
+          "children": [],
+          "summary": "In a proxy ablation on 191 test episodes, the robot-only representation ranks last on all six metrics, while the full-scene RGB proxy leads the four frame-level metrics and reduces LPIPS by 10.4% relative to robot-only. A white-material full-scene proxy also lowers LPIPS, from 0.1022 to 0.0945, supporting the authors’ claim that representing object response to contact helps even without object-specific appearance."
         }
       ],
       "summary": "The experiments use paired DROID recordings: 3,753 training episodes from 778 scene groups and 191 test episodes from 41 separate groups, with two external and one wrist view per episode. CoSiT outperforms four video-model baselines on all six reported metrics in autoregressive prediction, and its physical-scene proxies outperform a robot-only proxy across all six metrics. In four real-robot tasks, simulation context reduced action segments and active time relative to no context; these transfer results are based on one deployment per condition per task."
@@ -127,7 +131,8 @@
       "top": 0.5810328282828283,
       "left": 58.5,
       "title": "Conclusion",
-      "children": []
+      "children": [],
+      "summary": "The conclusion presents CoSiT as a pipeline that reconstructs a scene from real observations, simulates object responses, renders them photorealistically, and transfers the policy’s simulation trial record to real execution. The authors report that, across four real-robot tasks, this record reduced action segments by 62.0% and active execution time by 39.7% relative to runs without it; they also report better autoregressive prediction metrics than four baselines."
     },
     {
       "page": 14,
@@ -147,7 +152,8 @@
           "top": 0.7834646464646465,
           "left": 317.25,
           "title": "Real-to-sim evaluation",
-          "children": []
+          "children": [],
+          "summary": "The appendix specifies evaluation sampling and scoring: recordings run at 15 fps, single-window predictions use 33-frame windows starting every 16 frames, and autoregressive evaluation uses generated history. It describes frame metrics on cropped 320 × 180 RGB views, video similarity based on V-JEPA features, and trajectory accuracy from temporally aligned robot tracks, including track exclusions and equal weighting of the three camera views."
         },
         {
           "page": 16,

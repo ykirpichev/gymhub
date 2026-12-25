@@ -23,7 +23,8 @@
           "top": 0.5603914141414141,
           "left": 83.69,
           "title": "Pretraining & Midtraining",
-          "children": []
+          "children": [],
+          "summary": "The authors describe a 2.4-trillion-token medical corpus drawn from sources including web text, textbooks, guidelines, drug references, case reports, and academic literature. They filter and score data for general and medical quality, then use LLM-assisted tagging with expert verification; training progresses from broad medical and general material to professional sources and, in mid-training, diagnostic reasoning paths, cases, and agent trajectories."
         },
         {
           "page": 6,
@@ -99,7 +100,8 @@
           "children": [],
           "summary": "Clinical and administrative workflows are evaluated on both evidence-based decisions and the actions needed to implement them. Clinical tasks reconstruct a decision-time chart from 200,000 de-identified records and guidelines, while authorization tasks use policy dependency graphs to link criteria, evidence, and required review steps; sandbox checks require no-action states to score zero and reference solutions to earn full credit. Verified demonstrations support fine-tuning, and reinforcement learning combines requirement-level credit with full-task completion. From SFT to the healthcare RL teacher, full-case Pass@1 increased from 51.0% to 58.33% on PhysicianBench and from 25.4% to 27.1% on CHI-Bench."
         }
-      ]
+      ],
+      "summary": "This chapter describes agent environments for patient consultations, longitudinal-record queries, and clinical or administrative workflows, emphasizing decisions grounded in evidence available at the time and verification of required actions. In EHR-Complex, supervised fine-tuning increased final-answer success from 66.4% to 74.2% overall; the authors caution that a correct aggregate count does not prove the agent selected the correct patients. Workflow tasks are sandbox-validated for evidence access, required actions, and defensible alternative solutions."
     },
     {
       "page": 17,
@@ -252,7 +254,8 @@
           "top": 0.08782828282828276,
           "left": 83.69,
           "title": "Contributors",
-          "children": []
+          "children": [],
+          "summary": "This section lists report contributors in alphabetical order by name; it provides contributor attribution rather than study methods or findings."
         },
         {
           "page": 36,
@@ -283,7 +286,8 @@
           "top": 0.5604040404040403,
           "left": 83.69,
           "title": "Tool Task Examples and Repository Audits",
-          "children": []
+          "children": [],
+          "summary": "This appendix section gives worked examples of task construction and repository audits. Examples show how eligibility checks can isolate distinct failure conditions, how audience overlap changes the number of distinct users reached, and how repository-task revisions are checked against run logs and independent review."
         },
         {
           "page": 39,

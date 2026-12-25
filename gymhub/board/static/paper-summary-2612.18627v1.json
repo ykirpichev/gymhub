@@ -23,7 +23,8 @@
           "top": 0.5908118686868686,
           "left": 70.866,
           "title": "The Inverted-U Effect and the Minimal-Complete Agent-Robot Interface",
-          "children": []
+          "children": [],
+          "summary": "The authors frame ARI design as a bias-variance trade-off: interfaces that are too limited prevent capable policies from expressing needed actions, while redundant APIs increase the effective policy complexity and make finite-data learning harder. In their zero-shot evaluation, the five-primitive Min ARI reaches 61.3% overall versus 63.5% with unconstrained coding; removing grounded reaching lowers success to 41.2%, and disabling multi-turn feedback lowers it to 18.1%. They describe Min ARI as a practical regime for compact VLMs trained on finite SFT data, not a universally optimal choice."
         },
         {
           "page": 6,
@@ -33,7 +34,8 @@
           "children": [],
           "summary": "With the same Min ARI and feedback context, Base Qwen achieves 3.3% overall success compared with GPT-6 Astra’s 61.3%; the authors use this comparison to identify three model-side bottlenecks. Semantic-spatial grounding selects the correct object part or placement target, 3D relative motion supplies calibrated translations and rotations for contact-rich or coordinated actions, and closed-loop self-correction checks execution receipts and observations before retrying or adjusting. The authors argue that these capabilities support transfer because they rely on Cartesian actions and feedback rather than robot-specific motor commands."
         }
-      ]
+      ],
+      "summary": "The authors argue that an Agent-Robot Interface should balance expressivity against learnability: their five-primitive Min ARI retains nearly the unconstrained GPT-6 Astra ceiling (61.3% versus 63.5%), while removing grounded reaching or multi-turn feedback reduces success to 41.2% or 18.1%. With the same interface, Base Qwen reaches only 3.3%, which the authors attribute to model-side gaps in semantic-spatial grounding, 3D relative motion, and closed-loop verification and self-correction. They present Min ARI as a practical operating point for compact VLM training, not a universally optimal interface."
     },
     {
       "page": 7,
@@ -126,14 +128,16 @@
               "top": 0.8243775252525253,
               "left": 70.866,
               "title": "Observer Co-Execution and Mid-Motion Stops",
-              "children": []
+              "children": [],
+              "summary": "The Observer reuses Lento’s resident 27B VLM weights to compare live camera frames with pre-motion reference frames while the arm is moving; when it detects a disturbance, the runtime stops the motion and returns an interrupted receipt so the policy can replan. In 40 LIBERO-Dynamic tasks with 0.03 m/s object drift, adding the Observer raises overall success from 44.2% to 49.2%. In ten physical Franka episodes with human disturbances, both configurations succeed in 8/10 trials, while the Observer configuration reduces median edge-to-action latency from 2.03 s to 1.74 s and mean episode time from 88.3 s to 78.9 s."
             },
             {
               "page": 18,
               "top": 0.7735871212121213,
               "left": 70.866,
               "title": "Prefix Context Management",
-              "children": []
+              "children": [],
+              "summary": "RUAInfer separates policy and Observer contexts to bound history growth and preserve KV-cache reuse. The policy appends prior Python cells and execution receipts to a cached prefix while replacing old images and state with the latest live observations; the authors report up to a 70% KV-cache hit rate. The Observer instead compares only a pre-motion reference frame with a live frame, keeping each disturbance check independent of episode history and avoiding changes to the policy cache."
             },
             {
               "page": 19,
@@ -154,7 +158,8 @@
           "children": [],
           "summary": "To reduce delays between physical robot actions, RUAInfer streams an early camera preview while the arm is settling, then pre-encodes visual features and warms perception tools in the background. After the arm stops, the edge sends only the final pose, allowing cloud localization and policy planning to proceed without waiting for image encoding. On physical Franka hardware, the reported observation-to-policy wait fell from 1,380 ms with synchronous post-stop upload to 97 ms with overlap, a 14.2× speedup."
         }
-      ]
+      ],
+      "summary": "RUAInfer is a serving and execution system designed to reduce both delays between robot actions and response time to disturbances. It combines cloud-side acceleration of policy generation, observation, and perception with cloud-edge pre-settling overlap; on physical Franka hardware, the latter reduces observation-to-policy wait from 1,380 ms to 97 ms (14.2×). In LIBERO-Dynamic with objects drifting at 0.03 m/s, the authors report 49.2% success with the Observer versus 44.2% without it; this result is specific to their evaluation setup."
     },
     {
       "page": 20,
@@ -194,7 +199,8 @@
           "children": [],
           "summary": "The Offline Compiled Cells baseline starts from 6,500 official LIBERO-130 HDF5 demonstrations and converts state-action logs into the same primitive vocabulary and Python-cell format as the curated data. Geometric segmentation identifies gripper transitions, contact phases, and velocity or curvature breakpoints before fitting primitives. Independent live replay from a single initial simulator restore, with no mid-episode restores or privileged overrides, retained 5,168 episodes that passed native task-success checks without syntax, argument, or runtime errors; 5,139 were exported after enrichment and splitting."
         }
-      ]
+      ],
+      "summary": "The curated closed-loop dataset contains 6,584 episodes and 108,251 supervised Python cells from four seen simulation sources: LIBERO-130, RoboTwin, RoboCasa, and RoboPainter. Candidate episodes were collected with proprietary VLMs, filtered using task-completion and execution audits, stripped of explicit chain-of-thought, and canonicalized to Min ARI cells; the authors state that no unseen-suite or physical-robot trajectories enter training. The excerpt also describes an offline compiled-cells baseline built from LIBERO demonstrations, but its compilation and evaluation details are incomplete here."
     },
     {
       "page": 32,
@@ -348,7 +354,8 @@
           "children": [],
           "summary": "Base Qwen, Lento, and proprietary GPT-6 Astra are compared on the Franka under matched physical initializations and camera placements, with 10 episodes for each of four suites: multi-object target selection, colored-light perturbations, tablecloth changes, and relational instruction following. Additional demonstrations include mid-episode human disturbance recovery, bimanual tasks on ARX X5 and YAM, and Franka tasks such as drawing, equation solving, Sudoku, letter-block spelling, and gesture-conditioned object selection; these are described as evaluations, not quantified results here. Steady-state action latency excludes the first warmup action; model timing excludes image-upload jitter as specified, whereas episode duration includes planning, perception, and robot motion. Failures are categorized as timeout, grounding or depth error, grasp failure, placement or collision error, and premature termination."
         }
-      ]
+      ],
+      "summary": "The appendix documents three physical workstations—a 7-DoF Franka and bimanual ARX X5 and YAM ABC Box—and the FR3’s RGB-D sensing, Cartesian trajectory control, joint-limit safety checks, and motion-completion criteria. Real-world tests use the simulation-trained checkpoint strictly zero-shot, with no physical demonstrations or tuning; the Franka protocol compares three models over ten episodes per task in four suites and records latency and categorized failures. The excerpt describes setup and evaluation procedures, not comparative success results."
     }
   ]
 }

@@ -84,7 +84,8 @@
                   "top": 0.43156818181818185,
                   "left": 57.6,
                   "title": "Era 3: Learning-based Spatial Modeling (2012–2019)",
-                  "children": []
+                  "children": [],
+                  "summary": "From 2012 to 2019, spatial modeling shifted from engineered features and geometry-heavy pipelines toward representations learned by neural networks for specific perception tasks. Milestones included CNN-based vision, point-cloud learning, depth and motion estimation, self-supervised methods, and bird’s-eye-view features; despite gains, representations remained fragmented across tasks and domains rather than forming reusable world models."
                 },
                 {
                   "page": 34,
@@ -99,12 +100,14 @@
                   "top": 0.35175505050505057,
                   "left": 57.6,
                   "title": "Era 5: World-Centered Spatial Intelligence (2023–Present)",
-                  "children": []
+                  "children": [],
+                  "summary": "World-centered spatial intelligence treats representation as a persistent, updateable internal world state that connects perception, memory, prediction, planning, and action over time. The excerpt describes emerging approaches including predictive world models, action-aligned robotics, agent memory, and closed-loop benchmarks, but characterizes the transition as early rather than an established route to human-level intelligence."
                 }
               ],
               "summary": "The chapter organizes spatial intelligence into five representation-centered eras: symbolic and cognitive structure (1950s–1980s), probabilistic geometry (1980s–2012), task-specific learned features (2012–2019), transferable foundation representations (2019–2023), and world-centered representations from 2023 onward. It characterizes the latest direction as requiring executable, persistent states that can be updated and coupled to action. Earlier geometric mapping made pose and environment jointly estimated under uncertainty, with Bayesian estimation and optimization maintaining consistency as evidence arrives; the historical sequence is the authors’ framework for interpreting the field."
             }
-          ]
+          ],
+          "summary": "The chapter presents spatial intelligence as a shift from AI that predicts labels or tokens toward systems that build and update world representations for perception, reasoning, prediction, and action. It traces a progression from symbolic and geometric representations through task-specific learning and foundation models toward persistent, action-conditioned world states, while emphasizing that current systems remain limited in physical grounding and interaction."
         },
         {
           "page": 39,
@@ -142,7 +145,8 @@
                   "children": [],
                   "summary": "The authors frame spatial intelligence as a response to fragmentation among fields such as SLAM, 3D vision, world modeling, and embodied planning. A common direction is emerging around agents that integrate perception, representation, and action, using shared spatial primitives and relations; however, the research community has not agreed on a taxonomy. The handbook therefore adopts a representation-centered organization as its chosen way to compare approaches, and depicts spatial intelligence as a system-environment feedback loop."
                 }
-              ]
+              ],
+              "summary": "Spatial intelligence is presented as an interdisciplinary ecosystem rather than a single method or task: its meanings and representations vary across vision, robotics, GIS, language, psychology, and other fields. The section frames a unified view around a closed loop in which perception updates an internal spatial state, reasoning and prediction elaborate it, and action changes the environment."
             },
             {
               "page": 45,
@@ -191,7 +195,8 @@
               "top": 0.43931186868686867,
               "left": 86.4,
               "title": "The Research Pillars of Spatial Intelligence",
-              "children": []
+              "children": [],
+              "summary": "The handbook organizes spatial intelligence into five research pillars: representation, perception, reasoning, reconstruction and generation, and applications. Together, they cover the pipeline from encoding spatial information and extracting structure to inference, scene or motion generation, and deployment in domains such as robotics, autonomous systems, geospatial AI, and biomedical computing."
             },
             {
               "page": 51,
@@ -262,7 +267,8 @@
                   "top": 0.6027209595959596,
                   "left": 57.6,
                   "title": "Surface Normal Maps",
-                  "children": []
+                  "children": [],
+                  "summary": "A surface normal map assigns each image pixel a unit vector describing local surface orientation in camera or world coordinates. Normals can be derived from depth or 3D geometry, or estimated from RGB images; the excerpt notes that they complement depth and segmentation, capture fine-grained orientation, and are invariant to absolute depth scale."
                 },
                 {
                   "page": 57,
@@ -310,14 +316,16 @@
                   "top": 0.7911666666666667,
                   "left": 86.4,
                   "title": "Voxel Grids",
-                  "children": []
+                  "children": [],
+                  "summary": "A voxel grid represents 3D space as a uniform array of volumetric cells, each of which can store attributes such as occupancy, color, density, or material. Its regular structure makes it straightforward to implement and manipulate, and it can represent complex geometry and internal volume, making it suitable for data such as MRI and CT, though the excerpt gives no quantitative comparison."
                 },
                 {
                   "page": 61,
                   "top": 0.25690782828282827,
                   "left": 57.6,
                   "title": "Point Clouds",
-                  "children": []
+                  "children": [],
+                  "summary": "Point clouds represent 3D data as unordered points with geometric coordinates and optional attributes such as color, intensity, or surface normals. Their lack of imposed connectivity or spatial discretization preserves captured geometry, but sparsity and irregular ordering make feature extraction, segmentation, and reconstruction difficult, motivating methods designed for point sets."
                 },
                 {
                   "page": 61,
@@ -340,7 +348,8 @@
                   "top": 0.7402815656565657,
                   "left": 86.4,
                   "title": "Neural Radiance Fields",
-                  "children": []
+                  "children": [],
+                  "summary": "NeRF represents a static scene with an MLP that maps 3D location and viewing direction to density and color; density depends on location alone, while color can vary with view to capture effects such as specular reflection and translucency. Rendering integrates predictions along camera rays, and training minimizes image reconstruction error against posed input images; the excerpt describes detailed, coherent novel-view synthesis from sparse images while noting that later work targets speed, scalability, and dynamic scenes."
                 },
                 {
                   "page": 63,
@@ -404,7 +413,8 @@
                   "top": 0.7649861111111111,
                   "left": 86.4,
                   "title": "Deformable 3D Gaussian Splatting",
-                  "children": []
+                  "children": [],
+                  "summary": "Deformable 3D Gaussian Splatting models scene motion by making each Gaussian’s position and covariance time-dependent through a deformation field, while typically keeping opacity and color fixed. This supports efficient rendering of dynamic scenes whose primitives change position and shape, but the fixed appearance assumption means temporal appearance changes are not generally represented; cited later work explores varying color and opacity."
                 }
               ],
               "summary": "The section frames 4D representations as extensions of 3D scene models that represent changes in geometry and appearance over time, avoiding the temporal incoherence or expense of reconstructing each frame independently. It covers RGBD video, point clouds, meshes, NeRF, and deformable 3D Gaussian Splatting; analogous time extensions of voxel and implicit-field representations are omitted as less common in the surveyed literature. The figure is explicitly described as a controlled synthetic illustration, not an experimental reconstruction."
@@ -450,7 +460,8 @@
               "children": [],
               "summary": "Domain-specific spatial representations encode the inductive biases of particular sensors and tasks, trading spatial fidelity against semantic compression. The excerpt describes robotics systems using fused geometric maps, keypoints or tracks, occupancy or signed-distance representations, and affordances; VR systems using meshes, materials, depth and collision layers, neural scene representations, and skeletal parameters; and remote sensing using georeferenced raster fields, elevation products, vector networks, and multi-temporal stacks. It also covers clinical imaging with voxel volumes, spatial transforms, functional tensors, segmentations, and surfaces; the excerpt ends before completing that discussion."
             }
-          ]
+          ],
+          "summary": "The chapter examines spatial representation within individual modalities before considering cross-modal correspondence, arguing that multimodal representations depend in part on what each unimodal encoder captures. Vision carries relatively explicit geometric structure, while language and sound encode spatial information more indirectly; other representations may trade generality for fidelity to a particular sensor or task."
         },
         {
           "page": 71,
@@ -494,9 +505,11 @@
               "top": 0.34862499999999996,
               "left": 57.6,
               "title": "Vision-vision",
-              "children": []
+              "children": [],
+              "summary": "Vision-vision methods aim to fuse multiview visual inputs into persistent, view-invariant scene representations before aligning them with language. Approaches lift 2D features into 3D using mapping or learned reconstruction, supervise 3D representations by rendering or distilling 2D features, and use audiovisual correspondence for additional constraints; the authors argue this geometric and temporal consistency can make later language alignment more spatially faithful and data-efficient."
             }
-          ]
+          ],
+          "summary": "This chapter frames cross-modal spatial representation as aligning heterogeneous signals while preserving their spatial structure, and organizes the problem around alignment strategy, spatial modality, language interface, and training regime. The excerpt contrasts the trade-offs of these choices: for example, 3D representations can ground language in metric world coordinates but may depend on partial, noisy geometry, while paired supervision is stronger but costly and potentially biased."
         }
       ],
       "summary": "Part II presents spatial representations as the building blocks for encoding space across modalities and dimensions. The excerpt describes image-aligned 2D maps, volumetric and point-based 3D forms, continuous scene representations such as NeRF and 3D Gaussian Splatting, temporal extensions such as 4D point clouds, and language-based spatial structure. It also notes evidence that a language model trained on Othello move sequences can encode board states internally, while this finding concerns a specific game and probing setup."
@@ -548,7 +561,8 @@
                   "top": 0.3165416666666667,
                   "left": 57.6,
                   "title": "Scene Classification",
-                  "children": []
+                  "children": [],
+                  "summary": "Scene classification assigns one or more semantic labels to an image’s overall environment, using global layout and scene gist rather than identifying individual objects. The excerpt traces methods from hand-crafted descriptors through deep networks and vision-language models, describes standard accuracy and multi-label metrics, and reports CLIP at 63.2% top-1 accuracy on SUN 397 zero-shot; it identifies fine-grained recognition, spatial grounding, and hallucination as continuing challenges."
                 }
               ],
               "summary": "Spatial entity recognition identifies what is present before later stages estimate geometry or relations. The section covers object detection, segmentation, keypoints and landmarks, and holistic scene classification, which operate at instance, pixel or point, sparse-point, and whole-scene granularity, respectively. These tasks provide category or identity information; the excerpt distinguishes them from the subsequent estimation of position and orientation."
@@ -670,7 +684,8 @@
                   "top": 0.801618686868687,
                   "left": 86.4,
                   "title": "Object Tracking",
-                  "children": []
+                  "children": [],
+                  "summary": "Object tracking associates detections across frames to form trajectories with persistent identities; tracked states may be boxes, masks, 3D boxes, or keypoints. Methods range from fast correlation filters, which can drift under appearance change and clutter, to learned and Transformer approaches; the excerpt notes that Transformer trackers remain behind detect-then-associate methods on MOT17 and incur training and data costs."
                 },
                 {
                   "page": 143,
@@ -680,7 +695,8 @@
                   "children": [],
                   "summary": "Temporal localization covers category-conditioned detection of action intervals (TAL) and sentence-conditioned retrieval of matching moments (TSG). TSG methods include cross-modal ranking, proposal-graph or temporal-map reasoning, span prediction, and Transformer set prediction; TAL progresses from sliding windows and proposals to dense detectors and query-based prediction. On Charades-STA, the cited R@1 at tIoU 0.5/0.7 is 23.6/8.9 for CTRL, 39.7/23.3 for 2D-TAN, and 54.2/35.2 for VSLNet, though feature choices differ across reported methods. Thresholded overlap metrics treat uncertain temporal boundaries as exact, so annotation disagreement limits what scores establish."
                 }
-              ]
+              ],
+              "summary": "Spatio-temporal perception extends static scene understanding by estimating motion, preserving entity identity across frames, and locating events in time. The section frames these as scene flow, object tracking, and temporal localization, spanning dense per-point motion through object trajectories to event intervals."
             },
             {
               "page": 147,
@@ -701,9 +717,11 @@
                   "top": 0.4429406565656566,
                   "left": 57.6,
                   "title": "Vision-Language Grounding",
-                  "children": []
+                  "children": [],
+                  "summary": "Vision-language grounding maps a query and a scene to the referred region, with outputs varying by task: a box or mask for one target, multiple or empty sets for generalized grounding, and per-frame masks or 3D regions in other settings. Systems may rank candidate regions using cross-modal similarity or predict a region directly; compositional methods can resolve relational descriptions but inherit errors from parsing."
                 }
-              ]
+              ],
+              "summary": "Multimodal spatial perception uses audio and language as complementary evidence when vision alone cannot locate an event or resolve a referred entity. Audio-visual localization combines directional audio cues with visual context to identify sound sources, while vision-language grounding connects expressions to scene regions; the excerpt emphasizes that distance generally needs additional geometric, near-field, or learned cues."
             },
             {
               "page": 156,
@@ -765,7 +783,8 @@
                   "top": 0.5903901515151515,
                   "left": 57.6,
                   "title": "Rule-based and Programmatic Reasoning",
-                  "children": []
+                  "children": [],
+                  "summary": "Rule-based and programmatic reasoning represents actions, preconditions, effects, and goals explicitly, enabling plans and execution decisions to be audited and checked against stated constraints. Deployed systems often pair a planner with reactive monitors such as behavior trees for runtime recovery; the excerpt identifies perception noise, geometric infeasibility, and the growth of hand-authored contingencies as limits in embodied tasks."
                 },
                 {
                   "page": 171,
@@ -894,7 +913,8 @@
                   "top": 0.6748661616161616,
                   "left": 86.4,
                   "title": "Agentic Spatial Reasoning",
-                  "children": []
+                  "children": [],
+                  "summary": "Agentic spatial reasoning treats orchestration as a closed loop: the system decides what to perceive, infer, and do, then uses feedback to revise its state and plan. Its evaluation therefore requires interaction, tool use, memory, and recovery rather than static question answering alone; static spatial benchmarks are described as component diagnostics, not evidence of closed-loop competence."
                 },
                 {
                   "page": 216,
@@ -1050,7 +1070,8 @@
                   "top": 0.3808535353535354,
                   "left": 57.6,
                   "title": "3D Scene Reconstruction",
-                  "children": []
+                  "children": [],
+                  "summary": "3D scene reconstruction recovers a scene or object from sensor observations, prioritizing faithful explanation of observed views before inferring unseen regions. The section distinguishes per-scene iterative optimization, feed-forward reconstruction with shared learned weights, and generative completion; it also notes that feed-forward results can be limited to small camera changes and that raw depth accuracy still trails traditional multi-view stereo."
                 },
                 {
                   "page": 258,
@@ -1068,7 +1089,8 @@
                   "children": [],
                   "summary": "3D scene editing modifies an existing NeRF, Gaussian-splatting scene, mesh, or other asset while aiming to preserve untouched regions and maintain consistency across novel views. The surveyed approaches lift 2D edits through iterative render-edit-update loops, make guidance views mutually consistent, edit 3D primitives directly, use language models to plan geometry-aware operations, or amortize editing into efficient inference. The excerpt reports edit costs ranging from roughly 30–90 minutes for Instruct-NeRF2NeRF to a few minutes for PrEditor3D; faster feed-forward methods may sacrifice fine-grained control, while 2D-lifted methods retain advantages for open-vocabulary appearance edits."
                 }
-              ]
+              ],
+              "summary": "3D spatial reconstruction and generation turns images, video, sensor data, or prompts into explicit 3D representations intended to support consistent rendering and downstream interaction. One described approach, score distillation, optimizes a single asset’s 3D parameters using gradients from a frozen pretrained 2D generator rather than a 3D training corpus; the excerpt notes that multi-view geometry and texture consistency remain difficult."
             },
             {
               "page": 271,
@@ -1081,7 +1103,8 @@
                   "top": 0.8354040404040404,
                   "left": 57.6,
                   "title": "Text-to-Video Generation",
-                  "children": []
+                  "children": [],
+                  "summary": "Text-to-video generation samples a temporally coherent clip from a natural-language prompt, requiring plausible motion and state changes in addition to realistic frames. The excerpt describes diffusion models as the dominant approach, extending image denoising to spatiotemporal latents; evaluation uses measures such as FVD and text–clip alignment alongside multidimensional assessments, since no single metric captures motion, coherence, and prompt adherence."
                 },
                 {
                   "page": 275,
@@ -1120,7 +1143,8 @@
                   "top": 0.6916300505050504,
                   "left": 57.6,
                   "title": "Summary, Critical Challenges and Future Directions",
-                  "children": []
+                  "children": [],
+                  "summary": "The section treats video-generation control axes as conditions supplied to a shared clip sampler, with recent systems increasingly combining control pathways through shared attention. It identifies unresolved cross-cutting challenges: temporal drift and error accumulation, conflicts among control signals, physical and 3D implausibility, and high compute costs; current metrics also fail to jointly measure fidelity, coherence, and control adherence."
                 }
               ],
               "summary": "Video spatial generation extends image and 3D generative priors over time, producing coherent clips under text and optional spatial, temporal, or other controls. Its control schemes distinguish per-frame scaffolds—such as reference images, pose, depth, sketches, and bounding boxes—from inter-frame signals such as optical flow, object trajectories, camera paths, and behavioral motion; these are commonly injected through adapters, attention, or latent warping. Evaluation pairs general video-quality measures with control-specific adherence, since quality alone can hide ignored conditions. The excerpt identifies flicker, identity drift, and autoregressive error accumulation as persistent temporal-coherence problems."
@@ -1242,7 +1266,8 @@
                   "top": 0.7766957070707071,
                   "left": 86.4,
                   "title": "Generative World Model",
-                  "children": []
+                  "children": [],
+                  "summary": "Generative world models explicitly predict future observations conditioned on past observations and actions, and can be unrolled autoregressively over a horizon. The excerpt distinguishes hand-specified physics simulation, learned world generation, and code-and-simulator systems in which a learned model writes executable rules; it cautions that visually plausible video alone does not establish physical understanding."
                 },
                 {
                   "page": 315,
@@ -1274,14 +1299,16 @@
                   "top": 0.7293838383838385,
                   "left": 57.6,
                   "title": "Task Definition",
-                  "children": []
+                  "children": [],
+                  "summary": "Programmatic spatial generation maps a conditioning intent, such as a natural-language description or layout constraint, to a symbolic program that a deterministic renderer executes into a scene. Unlike a continuous learned decoder, the program is an interpretable artifact whose statements can help localize errors and whose structural constraints can be checked before rendering."
                 },
                 {
                   "page": 320,
                   "top": 0.4363838383838384,
                   "left": 86.4,
                   "title": "Methodology",
-                  "children": []
+                  "children": [],
+                  "summary": "The methodology organizes programmatic spatial generation into rule- and grammar-based procedures, symbolic graphics programs or domain-specific languages, and learned neuro-symbolic or language-to-program synthesis. These approaches differ in how they represent and produce the executable program, while a shared deterministic renderer determines whether the output is a raster image, vector graphic, interface, or 3D shape."
                 },
                 {
                   "page": 321,
@@ -1338,7 +1365,8 @@
                   "top": 0.6831969696969696,
                   "left": 86.4,
                   "title": "Introduction",
-                  "children": []
+                  "children": [],
+                  "summary": "Robotic manipulation is presented as a test of spatial intelligence because reaching, making contact, moving through clutter, and using tools all depend on actionable 3D understanding under uncertainty. The chapter frames the gap between laboratory competence and robust operation in unstructured settings around the need to connect geometric perception with task constraints, contact prediction, and physically valid planning."
                 },
                 {
                   "page": 326,
@@ -1393,7 +1421,8 @@
                   "top": 0.3611565656565657,
                   "left": 86.4,
                   "title": "Challenges",
-                  "children": []
+                  "children": [],
+                  "summary": "The authors identify four coupled barriers to general-purpose manipulation: maintaining persistent, calibrated 3D beliefs; integrating contact physics with force and tactile sensing and active perception; transferring skills across robots while obtaining long-tail training and evaluation data; and meeting deployment reliability requirements. They emphasize uncertainty-aware decisions, sim-to-real contact adaptation, and system-level safety, latency, and recovery rather than success rate alone."
                 }
               ],
               "summary": "Robotic manipulation remains less robust in unstructured settings than in laboratory demonstrations because actions depend on uncertain 3D geometry, contact, and physical constraints. The section organizes methods into four complementary pivots: spatial anchors, functional affordances, generalist models with spatial reasoning, and geometric or logical constraint handling. Evaluation spans simulation and real robots, often using task success and seen–unseen generalization gaps; the excerpt cautions that constraint satisfaction depends on the assumed model, uncertainty, and solver convergence."
@@ -1425,7 +1454,8 @@
                   "top": 0.8900921717171717,
                   "left": 57.6,
                   "title": "Pivotal Task-1: Perception and Detection",
-                  "children": []
+                  "children": [],
+                  "summary": "Driving perception converts camera, LiDAR, and radar data into complementary scene representations: object locations, semantic and 3D occupancy, lane geometry, and pedestrian or vulnerable-road-user tracks. The excerpt highlights weather and operational-domain shifts as key limitations, surveys approaches to improve robustness and real-time deployment, and describes evaluation with task-specific datasets and metrics, increasingly including adverse-weather and out-of-distribution splits."
                 },
                 {
                   "page": 338,
@@ -1546,7 +1576,8 @@
                   "top": 0.3439040404040403,
                   "left": 57.6,
                   "title": "Introduction",
-                  "children": []
+                  "children": [],
+                  "summary": "Aerial systems span satellites, high-altitude platforms, and UAVs, whose differences in altitude, resolution, coverage, endurance, and latency make them complementary sources of spatial data. The excerpt describes satellites as suited to sustained global monitoring, UAVs to flexible, fine-grained local observation, and HAPS to persistent regional coverage; coordinated networks can combine these roles, though privacy, airspace integration, energy, and robustness remain open concerns."
                 },
                 {
                   "page": 354,
@@ -1561,7 +1592,8 @@
                   "top": 0.816330808080808,
                   "left": 86.4,
                   "title": "Pivotal Task-1: Ground-Air Collaborative Perception and Visual Geolocalization",
-                  "children": []
+                  "children": [],
+                  "summary": "Visual geolocalization matches a ground-level query image to aerial or satellite references, overcoming large viewpoint and modality differences to place observations on a map. The excerpt describes shared or multi-branch feature learning, spatial cues, and multi-view datasets such as University-1652; evaluation uses Recall@K for single-match galleries and Average Precision when multiple correct views are available."
                 },
                 {
                   "page": 357,
@@ -1804,14 +1836,16 @@
                   "top": 0.9090909090909091,
                   "left": 57.6,
                   "title": "Established Tools and Systems",
-                  "children": []
+                  "children": [],
+                  "summary": "The section surveys spatial tools used in games, film, and live events, including AR platforms for mapping and persistent anchors, inside-out headset tracking for room-scale VR, and tracked-camera LED volumes for virtual production. It also notes that phone-based neural capture can bring navigable 3D assets into game engines, while creating integration and lighting-control challenges."
                 },
                 {
                   "page": 384,
                   "top": 0.46547348484848483,
                   "left": 86.4,
                   "title": "Challenges",
-                  "children": []
+                  "children": [],
+                  "summary": "Entertainment spatial systems must balance visual fidelity with interactive performance, particularly on thermally constrained mobile and VR hardware where unstable frame rates can cause discomfort. Other open challenges include robustness to changing, poorly covered real-world environments; the cognitive burden of authoring spatial experiences; and privacy, cybersickness, fatigue, and physical safety. The authors call for better creator tools and human-centered data governance."
                 }
               ],
               "summary": "Spatial entertainment—including AR games, VR, location-based attractions, and virtual production—must reconstruct environments, objects, and bodies, then place virtual content consistently in the physical world. Unlike screen-based media, it continuously estimates camera pose, geometry, and user state under strict latency constraints while preserving aesthetics and narrative coherence. The field draws on commodity depth sensing, neural radiance and Gaussian scene representations, parametric body models, and world-scale visual positioning; the chapter develops these threads through its recurring tasks."
@@ -1901,14 +1935,16 @@
                   "top": 0.7717108585858585,
                   "left": 57.6,
                   "title": "Introduction",
-                  "children": []
+                  "children": [],
+                  "summary": "GeoAI applies machine learning to geographic data—including satellite and UAV imagery, LiDAR, GNSS traces, and IoT streams—to model and act on processes across terrain, cities, and Earth systems. The excerpt positions it as a large-scale deployment setting for perception and remote-sensing methods, but ends before describing the section’s further scope."
                 },
                 {
                   "page": 393,
                   "top": 0.9126376262626262,
                   "left": 57.6,
                   "title": "System Overview",
-                  "children": []
+                  "children": [],
+                  "summary": "The overview frames GeoAI as a data-to-decision loop: heterogeneous observations, including satellite, UAV, LiDAR, GNSS, and IoT data, feed models whose outputs inform planning and policy and can prompt further observation. It identifies six application domains and summarizes representative datasets, methods, and reported metrics; the reported numbers come from different papers’ test sets and are explicitly not comparable across rows."
                 },
                 {
                   "page": 394,
@@ -1931,7 +1967,8 @@
                   "top": 0.517104797979798,
                   "left": 57.6,
                   "title": "Pivotal Task-3: Environmental Monitoring",
-                  "children": []
+                  "children": [],
+                  "summary": "Environmental monitoring applies learned models to long-term land and vegetation records, atmospheric composition, and ecological impacts. Examples include land-cover mapping that reports rapid greening on the Qinghai–Tibet Plateau from 1988 to 2018, satellite-based pollutant estimation, and methods linking land-use change to ecological outcomes; the excerpt emphasizes explainability when identifying environmental drivers."
                 },
                 {
                   "page": 397,
@@ -2011,21 +2048,24 @@
                   "top": 0.7776843434343433,
                   "left": 57.6,
                   "title": "Pivotal Task-1: Satellite Pose Estimation",
-                  "children": []
+                  "children": [],
+                  "summary": "Satellite pose estimation recovers a target spacecraft’s relative 6-DoF position and orientation from imagery, supporting rendezvous, docking, and servicing. Deep models commonly combine keypoints, pose regression, and segmentation, while online normalization adaptation or geometry-based refinement addresses synthetic-to-real shift; evaluation uses translation and rotation error and sometimes reprojection error, with synthetic and real results reported separately."
                 },
                 {
                   "page": 405,
                   "top": 0.6882083333333334,
                   "left": 57.6,
                   "title": "Pivotal Task-2: Spacecraft Detection, Segmentation, and Parts Recognition",
-                  "children": []
+                  "children": [],
+                  "summary": "Spacecraft perception progresses from object localization to silhouette segmentation and recognition of functional parts, despite difficult illumination, reflective surfaces, limited texture, and scarce real annotations. The excerpt describes CNN and transformer methods, prompt-guided and few-shot approaches, and datasets with varying label detail and realism; detection is evaluated by mean average precision and segmentation by IoU."
                 },
                 {
                   "page": 406,
                   "top": 0.9090909090909091,
                   "left": 86.4,
                   "title": "Pivotal Task-3: Operator Agents",
-                  "children": []
+                  "children": [],
+                  "summary": "Spacecraft operator agents turn perceived state into monitoring, diagnosis, planning, and control, evolving from symbolic expert systems through multi-agent coordination to language-model-based systems. Recent approaches use telemetry with retrieved knowledge, knowledge graphs, or structured reasoning to support plans; evaluation spans mission and constellation tasks, with LLM agents additionally assessed for safety adherence, robustness, and interpretability."
                 },
                 {
                   "page": 407,
@@ -2098,7 +2138,8 @@
                   "top": 0.7750366161616161,
                   "left": 57.6,
                   "title": "Pivotal Task-2: Anatomical Reconstruction, Modeling, and Surgical Planning",
-                  "children": []
+                  "children": [],
+                  "summary": "Anatomical reconstruction converts segmentations into usable 3D geometry through methods such as Marching Cubes, template deformation, or implicit representations. Patient-specific models can incorporate physiology to simulate outcomes and support surgical or treatment planning; examples include cardiac and hemodynamic twins, epilepsy surgery planning, and radiotherapy dose prediction, with regulatory credibility a stated requirement."
                 },
                 {
                   "page": 414,
@@ -2123,7 +2164,8 @@
                   "children": [],
                   "summary": "Clinical spatial systems face site and scanner shifts, costly expert annotation, privacy constraints, deforming intraoperative anatomy, and demands for prospective validation and regulatory trust. Self-supervised pretraining and federated learning may reduce labeling burdens or enable collaboration without transferring data, but the excerpt identifies both as incomplete solutions. Real-time non-rigid alignment from sparse intraoperative observations remains unsolved, and retrospective benchmark accuracy alone does not establish safety, calibrated uncertainty, or clinical readiness. Guidance must also meet tight latency limits while integrating imaging with records and genomic evidence."
                 }
-              ]
+              ],
+              "summary": "Clinical spatial intelligence forms a patient-centered loop: multimodal imaging supports anatomical perception and patient-specific modeling, plans guide image-based intervention, and new observations update alignment as tissues move or deform. The excerpt distinguishes this individual-procedure focus from molecular-scale natural science and population-scale spatial epidemiology, and notes that clinical errors can directly harm patients."
             },
             {
               "page": 417,
@@ -2152,7 +2194,8 @@
                   "top": 0.5821818181818182,
                   "left": 86.4,
                   "title": "Chemistry",
-                  "children": []
+                  "children": [],
+                  "summary": "The chapter organizes spatial intelligence in chemistry around symmetry-aware representation, simulation, and molecular or materials design. It describes invariant and equivariant interatomic potentials that map atomic geometry to energies and forces, enabling molecular dynamics and property prediction, and generative models that sample structures while respecting constraints such as bonding and lattice periodicity; reported scalability and accuracy claims are attributed to specific models rather than presented as universal guarantees."
                 },
                 {
                   "page": 422,
@@ -2203,7 +2246,8 @@
               "top": 0.9126376262626262,
               "left": 57.6,
               "title": "Pivotal Task-1: Managing the Physical Environment",
-              "children": []
+              "children": [],
+              "summary": "Managing a physical environment requires persistent, queryable home memory that links rooms, objects, identities, relations, and observations over time. Assistants use this shared model both to ground instructions into physical plans and to retrieve evidence for questions such as where an object was last seen, then re-observe the scene after actions to update memory; the excerpt also describes deployment evidence from zero-shot pick-and-drop across ten real homes."
             },
             {
               "page": 430,
@@ -2315,7 +2359,8 @@
               "top": 0.6972146464646464,
               "left": 86.4,
               "title": "Spatial Observability and Identifiability",
-              "children": []
+              "children": [],
+              "summary": "Spatial inference is limited both by model capability and by identifiability: some properties cannot be determined from the available observations, even with perfect reasoning. Additional viewpoints, sensors, motion, or physical interaction resolve different ambiguities, so the authors argue that evaluation should include unanswerable cases and reward systems for identifying what evidence or action would make them answerable."
             },
             {
               "page": 445,
@@ -2346,7 +2391,8 @@
               "top": 0.38179040404040404,
               "left": 57.6,
               "title": "Situated and Interactive Spatial Intelligence",
-              "children": []
+              "children": [],
+              "summary": "Spatial intelligence requires choosing observations and actions according to how uncertainty affects decisions, not merely improving passive perception. The excerpt highlights gaps in active exploration, long-horizon manipulation, and learning from real interaction, and argues that agents must model other people’s viewpoints and beliefs as well as physical state; reliable behavior depends on a continuing loop of perception, action, and model correction."
             }
           ],
           "summary": "The chapter argues that success at reconstruction, visual question answering, or video generation does not by itself show that a system has a usable model of the physical world. Such a model must support task-relevant queries, incorporate new evidence, and remain reliable when its predictions guide action; it need not take the form of an explicit 3D reconstruction or video generator. The excerpt highlights persistent state revision as a gap: retaining observations is not enough if a system fails to recognize revisited places, preserve object identity, or update beliefs after the scene changes."
@@ -2362,7 +2408,8 @@
               "top": 0.5251515151515151,
               "left": 57.6,
               "title": "Research Gaps along the Loop",
-              "children": []
+              "children": [],
+              "summary": "The chapter identifies research gaps that emerge in multi-view, long-horizon, or larger-scale tasks rather than single-step evaluation. These include associating and updating spatial information across views, revising persistent memories, predicting control-relevant physical quantities instead of pixels, completing actions through repeated observation and correction, and transferring spatial representations across scales and settings; the excerpt notes that current benchmarks often fail to distinguish the underlying causes of these problems."
             },
             {
               "page": 452,
@@ -2396,9 +2443,11 @@
           "top": 0.09090909090909091,
           "left": 57.6,
           "title": "Conclusion",
-          "children": []
+          "children": [],
+          "summary": "The conclusion presents spatial intelligence as a coupled system in which a world-centered representation is written by perception, used by reasoning and prediction, read by action, and kept current through updates. It argues that reliable action depends on representations tied to prediction and action, while maintaining their consistency over time remains a central weakness; the handbook’s contribution is a common map of work across several fields."
         }
-      ]
+      ],
+      "summary": "The excerpt documents front matter identifying Part V, followed by scattered bibliography entries from multiple parts of the handbook and an author-contributions section. The contribution list names reviewers and advisory contributors, their affiliations, and—in some cases—the sections or topics on which they provided feedback; it does not provide substantive discussion from Part V."
     }
   ]
 }

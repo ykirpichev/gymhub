@@ -17,7 +17,8 @@
       "top": 0.5561819240043235,
       "left": 70.866,
       "title": "Related Work",
-      "children": []
+      "children": [],
+      "summary": "The related work covers video priors, action-conditioned world models, synthetic robot data, and evaluation, positioning Echo-RoboWorld as an H3-prior adaptation that conditions on projected gripper/tool-tip actions while keeping the camera fixed. The authors distinguish their tests of action sensitivity and generated-observation use for policy training from fidelity, task success, and closed-loop policy evaluation."
     },
     {
       "page": 4,
@@ -96,14 +97,16 @@
           "top": 0.7400681799284943,
           "left": 70.866,
           "title": "Adaptation fidelity",
-          "children": []
+          "children": [],
+          "summary": "On 12 matched AgiBot examples, Echo-RoboWorld improves future-observation fidelity over untuned FL2VA: PSNR rises by 1.36 dB and SSIM by 0.1088, while LPIPS falls by 0.0647. The excerpt says this comparison measures a combined effect but cuts off before specifying its components."
         },
         {
           "page": 9,
           "top": 0.8541899773129507,
           "left": 70.866,
           "title": "Fixed-budget Mixture-H continuation",
-          "children": []
+          "children": [],
+          "summary": "With 32,768 updates and a shared parent-disjoint holdout, increasing distinct Mixture-H training windows from 10,000 to 982,000 lowers held-out action loss from 0.02561 to 0.00781; all four source families improve. This single-seed H-domain action-proxy result does not establish native closed-loop policy success; a separate fixed-proxy-FLOPs sweep found the smallest tested model had the lowest held-out action and video losses."
         },
         {
           "page": 12,
@@ -175,14 +178,16 @@
           "top": 0.6714867738065543,
           "left": 70.866,
           "title": "Held-out action loss",
-          "children": []
+          "children": [],
+          "summary": "The appendix defines held-out action loss by averaging scheduler-weighted squared action-velocity errors over four timestep/noise draws, valid action dimensions, and valid timesteps within each window. It then averages window losses within each source family and combines family means using fixed training-pool proportions; windows lacking valid action or proprioception are excluded, and update counts are not FLOPs."
         },
         {
           "page": 31,
           "top": 0.12194110869591032,
           "left": 70.866,
           "title": "Adaptation and data preparation",
-          "children": []
+          "children": [],
+          "summary": "The appendix documents adaptation recipes, training data preparation, Mixture-H generation and episode-level splitting, and action/video sampling. In the reported Mixture-H split, 982,430 windows are used for training and 4,096 for holdout; windows contain synchronized source proprioception and bimanual end-effector targets, with video sampled at rows 0, 4, through 32 and resized to 256 × 448."
         }
       ],
       "summary": "The appendix describes local benchmark adaptations rather than official evaluations: WorldArena inputs differ between open image-to-video models and Echo-RoboWorld, while EWMBench uses 12 clips and WorldOracle evaluates only selected metrics on 20 clips. ERWBench is a 50-clip local diagnostic with training overlap, and dense-future distributional scores describe selected cases, not population estimates. Training details include action-conditioning configurations and a Mixture-H episode-level split of 982,430 training and 4,096 holdout windows; some dataset counts are unavailable."

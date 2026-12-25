@@ -39,7 +39,8 @@
           "top": 0.40678914141414146,
           "left": 58.5,
           "title": "Structured decoding for video grounding",
-          "children": []
+          "children": [],
+          "summary": "The section surveys decoding approaches for video grounding: timestamp predictors handle temporal intervals, temporal-query and context-refinement methods localize spatio-temporal tubes, and learned or language-initialized queries decode video masks. It also notes complementary promptable segmentation capabilities and presents BiSeek as connecting interval, tube, and mask-set prediction through query-conditioned encoding."
         }
       ],
       "summary": "Prior fine-grained perception methods often use generated language-model states as semantic conditions for visual decoders, object memories, or explicit reasoning to align evidence across frames. Related representation-learning work adapts decoder models with bidirectional attention, while video-grounding systems use task-specific interval, tube, or mask decoders. BiSeek’s distinction, as described here, is to contextualize native video positions with the referring query and connect multiple structured prediction tasks to that shared encoding."
@@ -55,7 +56,8 @@
           "top": 0.7087537878787878,
           "left": 58.5,
           "title": "Perception at native video positions",
-          "children": []
+          "children": [],
+          "summary": "BiSeek jointly encodes a video and referring instruction, then uses task-specific readouts to predict a temporal interval, a single-target box tube, or a mask set. The described setting is offline: the sampled video and complete instruction are available at prediction time; readouts use temporal unit boundaries, spatial patches, or query–boundary conditions, respectively."
         },
         {
           "page": 3,
@@ -78,7 +80,8 @@
           "top": 0.3790517676767677,
           "left": 317.25,
           "title": "Learning for structured perception",
-          "children": []
+          "children": [],
+          "summary": "Training alternates task-homogeneous updates: temporal examples supervise endpoint classification, interval overlap, and ordering, while tube examples add L1 and generalized-IoU box losses; segmentation uses the SAM 3 set objective with visible referred instances as targets. LoRA adapts the language backbone and task-specific outputs, and mask training also updates SAM 3 grounding components, while the base language weights and Qwen and SAM 3 visual backbones remain frozen."
         }
       ],
       "summary": "BiSeek takes an offline video and complete referring instruction, applies bidirectional attention across all valid video and query positions, and retains native timestamps, unit boundaries, and patch states. Temporal endpoints are scored from boundary states and decoded with an end-after-start constraint; box predictions use query-conditioned cross-attention to patches from the nearest temporal unit and its neighbors; mask conditioning combines the shared query state with each unit’s boundary states and feeds SAM 3. Training alternates task-specific updates with shared language adapters; the base language weights and Qwen and SAM 3 visual backbones remain frozen."
@@ -94,7 +97,8 @@
           "top": 0.6831805555555555,
           "left": 317.25,
           "title": "Experimental setup",
-          "children": []
+          "children": [],
+          "summary": "The setup jointly trains model variants initialized from Qwen3-VL-Instruct and SAM 3 for 30,210 updates on eight GPUs, using global batch size 32 and bfloat16 precision. It specifies LoRA and optimizer settings, a 30/10/30/30 update ratio across RVOS, image segmentation, VTG, and STVG, frame-sampling and decoding procedures, and the datasets and metrics used for evaluation."
         },
         {
           "page": 5,
@@ -117,14 +121,16 @@
           "top": 0.14646464646464646,
           "left": 317.25,
           "title": "Spatiotemporal grounding",
-          "children": []
+          "children": [],
+          "summary": "On HC-STVG v1, the authors report BiSeek-4B mean temporal/video IoU of 72.2/53.4, exceeding STVG-o1-7B by 11.9/9.3 points; they also report gains over comparison methods on HC-STVG v2 and VidSTG for temporal and video IoU. These are benchmark comparisons under the excerpt’s evaluation setup, which uses a 2-FPS grid capped at 64 frames for STVG reranking and evaluation."
         },
         {
           "page": 5,
           "top": 0.3896628787878788,
           "left": 317.25,
           "title": "Ablation studies",
-          "children": []
+          "children": [],
+          "summary": "Ablations using BiSeek-2B report that bidirectional interfaces outperform causal interfaces across five listed benchmarks, while separate start/end boundary states outperform shared-end or mean-pooled readouts on temporal IoU. Query-conditioned scoring also improves results over linear scoring in the reported causal comparisons; the excerpt describes additional tests of initialization, losses, and decoding but does not provide all their findings in the prose."
         },
         {
           "page": 8,
@@ -134,7 +140,8 @@
           "children": [],
           "summary": "In qualitative examples, BiSeek predicts the card-holding interval as 30.2–34.2 s, close to the annotated 30–34 s, while UFVideo starts early and VideoLoom includes surrounding activity. For spatio-temporal grounding, BiSeek tracks the dog identified by its relation to another dog as poses and positions change; for video segmentation, it follows the human-corrected panda with more complete masks than the compared systems. Attention visualizations show the bidirectional variant concentrating on the marked cyclist when a similar-looking rider is a confounder; these are illustrative examples, not quantitative evidence."
         }
-      ]
+      ],
+      "summary": "The experiments jointly train 2B and 4B variants on a shared task mixture and evaluate video segmentation, temporal grounding, and spatio-temporal grounding with task-specific benchmarks and metrics. The authors report gains over listed baselines on several segmentation and grounding evaluations, including 65.3 J & F on MeViS for BiSeek-4B; results depend on the stated sampling and evaluation protocols, and the excerpt does not include the full temporal-grounding results."
     },
     {
       "page": 8,

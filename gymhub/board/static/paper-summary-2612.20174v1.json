@@ -9,7 +9,8 @@
       "top": 0.5317424242424242,
       "left": 70,
       "title": "Introduction",
-      "children": []
+      "children": [],
+      "summary": "The introduction presents multi-turn video editing as a setting where requested edits may succeed while visual and audio defects accumulate. The authors introduce MTVEdit-Bench to track per-turn edit success and audio-visual quality, and MTVEdit, which uses on-policy, region-specific supervision; they report better quality preservation than the H3–Pika baseline on specified local-editing tests, with a trade-off between preservation and edit success."
     },
     {
       "page": 2,
@@ -71,14 +72,16 @@
           "top": 0.7871717171717172,
           "left": 70,
           "title": "Where Does Degradation Come From?",
-          "children": []
+          "children": [],
+          "summary": "Three controlled tests examine potential sources of cumulative audio-visual drift: repeated VAE encode–decode without editing, repeated DiT editing under a fixed keep instruction with latents handed directly between turns, and repeated H.264 MP4 transcoding. The excerpt reports fidelity loss in all three; notably, visual and audio quality also decline in the DiT test despite bypassing repeated VAE reconstruction and MP4 transcoding. The reported ten-round PSNR depends on encoding quality and RGB readback conversion."
         },
         {
           "page": 4,
           "top": 0.20489898989898986,
           "left": 70,
           "title": "Exposure Bias and the Supervision Gap",
-          "children": []
+          "children": [],
+          "summary": "The section explains that models trained on clean sources or fixed trajectories must edit their own imperfect outputs at inference, creating exposure bias, while reliable video targets are difficult to obtain and may not match the student’s actual edits. Because a correct edit can reduce similarity to the source, the authors argue that editing success and audio-visual quality should be evaluated separately."
         }
       ],
       "summary": "Multi-turn degradation includes both declining editability and declining perceptual quality; these can diverge, since an edit may succeed while audio becomes less clear, whereas replacing dialogue can fail an unrelated visual edit. Video also requires temporal coherence and soundtrack consistency within each turn, so flicker, motion errors, and audio-visual misalignment can persist and compound. The authors’ controls separately examine repeated VAE reconstruction, DiT editing with direct latent handover, and lossy MP4 transcoding; they report drift even with latent handover. Training on clean or fixed reference trajectories creates an exposure-bias and supervision gap because generated inputs differ from annotated targets, so the paper evaluates edit success separately from quality."
