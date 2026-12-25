@@ -9,14 +9,16 @@
       "top": 0.786682345674613,
       "left": 70.866,
       "title": "Introduction",
-      "children": []
+      "children": [],
+      "summary": "The authors attribute multi-agent hidden-profile failures to echo: repeated shared facts outweigh decisive evidence held by individual agents. Their back-channel exchanges 8-byte fingerprints so agents disclose only what others lack. As Gemma groups grew from 4 to 17 agents by adding members with only shared facts, default accuracy fell from 30.0% to 10.2%, while back-channel accuracy stayed above 91%."
     },
     {
       "page": 3,
       "top": 0.6162075805627814,
       "left": 70.866,
       "title": "Related Work",
-      "children": []
+      "children": [],
+      "summary": "The authors connect redundant communication among LLM agents to source dependence in truth discovery and the tendency of human groups to overweight shared information. Unlike methods that select messages from the sender’s perspective or discount repeated claims after transmission, their protocol makes recipients’ knowledge visible before agents speak."
     },
     {
       "page": 4,
@@ -60,7 +62,8 @@
           "top": 0.4746225753958355,
           "left": 306.142,
           "title": "Experimental Setup",
-          "children": []
+          "children": [],
+          "summary": "The authors compare filtered first-round disclosure with efficiency, prompting, protocol and orchestration baselines on 65 HiddenBench tasks for three or four agents. Each group uses one of four models and votes after five discussion rounds. Sessions vary speaking and option order; metrics include individual voting accuracy, common-knowledge votes, hidden-fact coverage, redundant communication and tokens per decision."
         },
         {
           "page": 7,
@@ -99,16 +102,19 @@
           "top": 0.5675147584601313,
           "left": 70.866,
           "title": "Mechanism Analysis",
-          "children": []
+          "children": [],
+          "summary": "In four-agent Gemma discussions, adding seven scripted agents that repeated shared facts reduced accuracy by 11.8 percentage points. Repeating a hidden fact improved accuracy by more than 26 points, while length-matched filler had no detectable effect. Even when every hidden fact appeared, default accuracy was only 44–51%, supporting the authors’ interpretation that repetition gives evidence disproportionate weight."
         },
         {
           "page": 9,
           "top": 0.41224150423452,
           "left": 306.142,
           "title": "Comparison with Human Groups",
-          "children": []
+          "children": [],
+          "summary": "Gemma agents mentioned 61% of their hidden facts versus 49% of shared facts, yet shared facts dominated discussion because more agents held them. Four-agent groups showed 32% of the shared-information advantage predicted by the sampling model, compared with 55% for human groups. With 17 agents, the ratio rose to 72%."
         }
-      ]
+      ],
+      "summary": "Across 65 HiddenBench tasks, first-round disclosure of only missing facts achieved the highest voting accuracy on all four models tested. Compared with full disclosure, it improved Gemma accuracy by 15.3 percentage points and Ministral accuracy by 8.0 points while using 22–26% fewer tokens. Scripted-agent experiments implicated repeated shared evidence rather than message volume in the loss of accuracy."
     },
     {
       "page": 9,
@@ -129,14 +135,16 @@
           "top": 0.10610887408093693,
           "left": 70.866,
           "title": "Orchestrator–Worker Systems",
-          "children": []
+          "children": [],
+          "summary": "Across 585 orchestrator–worker instances, the back-channel improved accuracy for every text and latent communication protocol on both open models, by up to 36.9 percentage points. As agent count rose from 2 to 17, blind full-KV accuracy fell by 46–60 points. With the back-channel, Ministral’s full-KV traffic rose only from 11.4 to 13.5 MB per decision, versus 22.2 to 206.1 MB without it."
         },
         {
           "page": 13,
           "top": 0.8465975364952666,
           "left": 70.866,
           "title": "Real Documents: BC-HP",
-          "children": []
+          "children": [],
+          "summary": "BC-HP distributes gold evidence documents across agents while giving all agents shared passages supporting a wrong answer. On 65 model-specific hidden-profile questions each, the back-channel achieved 89.0% accuracy on Gemma and 73.5% on Ministral, compared with 79.1% and 66.4% for Reveal-All, while using 37% and 31% fewer tokens per decision, respectively."
         },
         {
           "page": 13,
@@ -166,7 +174,8 @@
           "top": 0.1265877965054817,
           "left": 70.866,
           "title": "Confederates",
-          "children": []
+          "children": [],
+          "summary": "The authors added one, three or seven scripted agents to four-agent discussions. Relative to Default, seven agents repeating shared facts lowered Gemma’s accuracy by 11.8 percentage points, while repeating hidden facts raised it by 26.2–27.4 points across group sizes. Unrelated filler had no significant effect on Gemma but lowered Ministral’s accuracy by 10.0–12.5 points."
         },
         {
           "page": 15,
@@ -327,14 +336,16 @@
           "top": 0.3131216667260569,
           "left": 70.866,
           "title": "Two Consequences",
-          "children": []
+          "children": [],
+          "summary": "Under the authors’ broadcast and independence assumptions, the ratio of expected echo deliveries to expected total deliveries approaches one as group size grows: only the first broadcast of a hidden fact can inform new recipients. Under count-weighted scoring, shared-fact repetitions grow while hidden-fact scores remain bounded, so all deciding agents choose the common-knowledge option with probability approaching one."
         },
         {
           "page": 22,
           "top": 0.8096105191889676,
           "left": 306.142,
           "title": "Proof of Corollary 1",
-          "children": []
+          "children": [],
+          "summary": "Fingerprint filtering suppresses all shared facts and conveys each hidden fact at most once. When information is conveyed, the echo share is (k − 1)/(N − 1) in discussions with N agents and k holders per hidden fact, and zero in orchestrator–worker systems. Collision-free fingerprints guarantee delivery of every missing fact; collisions can suppress needed facts but cannot introduce redundant shared facts."
         },
         {
           "page": 23,

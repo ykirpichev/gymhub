@@ -9,7 +9,8 @@
       "page": 1,
       "left": 71.99999999999999,
       "top": 0.675998052002043,
-      "children": []
+      "children": [],
+      "summary": "Fish Audio Realtime1-Mini uses a causal streaming audio encoder to process speech directly, allowing reinforcement learning to train how the model uses audio evidence, reasons and calls tools under noisy conditions and interruptions. The authors report a Speech-to-Speech index of 84.9, fifth among 23 systems. It led the compared flagship systems on Big Bench Audio and τ-Voice 2.0 but ranked last on Arena tool-call success."
     },
     {
       "title": "2 Model",

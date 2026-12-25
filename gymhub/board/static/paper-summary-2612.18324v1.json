@@ -30,14 +30,16 @@
           "top": 0.8228876262626262,
           "left": 72,
           "title": "Problem Formulation",
-          "children": []
+          "children": [],
+          "summary": "Each training sample contains a spoken user request, its textual representation, and an optional expressive condition. The student samples multiple candidate responses from the speech input alone, each containing text and speech tokens, while the request text and expressive condition support reward computation. The formulation accommodates both parallel and interleaved token generation."
         },
         {
           "page": 4,
           "top": 0.1572184343434344,
           "left": 72,
           "title": "Waveform Bridging and Acoustic Reward",
-          "children": []
+          "children": [],
+          "summary": "WaveRL decodes student speech tokens into a waveform and retokenizes it for a frozen text-to-speech teacher, avoiding shared vocabularies or explicit alignment. The acoustic reward averages conditional log probabilities over retained prediction units across codebooks, given the response text and optional expressive condition. Silence masking affects only reward aggregation, preserving the original speech context during scoring."
         },
         {
           "page": 5,
@@ -75,7 +77,8 @@
           "top": 0.6957083333333333,
           "left": 72,
           "title": "Main Results",
-          "children": []
+          "children": [],
+          "summary": "Relative to their respective base models, WaveRL improved VStyle Overall by 8.4% for Fun-Audio-Chat-8B and 9.1% for StepAudio2-mini, and EchoMind VES by 5.6% and 4.4%, respectively. Both models improved their VoiceBench Overall scores. Seed-TTS-Eval word error rate fell from 2.00% to 1.89% for Fun-Audio-Chat-8B but rose from 1.76% to 1.89% for StepAudio2-mini."
         },
         {
           "page": 8,
@@ -163,7 +166,8 @@
           "top": 0.5263320707070708,
           "left": 72,
           "title": "Scoring Targets",
-          "children": []
+          "children": [],
+          "summary": "Both teachers score only observed speech tokens, treating text, expressive instructions, speaker and language settings, and protocol markers as conditioning information. Log probabilities are normalized in FP32 over each prediction head’s complete vocabulary, including special categories. Teacher termination tokens are excluded from scoring targets, while a separate penalty controls student termination."
         }
       ],
       "summary": "WaveRL uses frozen Qwen3-TTS and CosyVoice3 teachers to score student-generated speech under their native causal prediction distributions without generating reference utterances. Qwen3-TTS scores 16 codebook tokens per frame, whereas CosyVoice3 scores a single sequence of speech tokens. The acoustic reward averages conditional log probabilities over retained prediction units after silence masking, allowing both representations to use the same reward formulation without shared speech vocabularies or explicit token alignment."
@@ -212,7 +216,8 @@
           "top": 0.11216035353535356,
           "left": 72,
           "title": "Semantic Reward",
-          "children": []
+          "children": [],
+          "summary": "WaveRL uses a frozen Qwen3.8-27B judge to assess response text independently of speech acoustics. It evaluates correctness, relevance and completeness for open-ended questions, and faithful reproduction for fixed-content requests. The full configuration maps integer scores of 1–5 to rewards of −0.5 to 0.5, assigning a neutral score of 3 when formatting or truncation prevents score extraction."
         },
         {
           "page": 19,
@@ -258,7 +263,8 @@
           "top": 0.09090909090909091,
           "left": 72,
           "title": "Parameter Update Configurations",
-          "children": []
+          "children": [],
+          "summary": "Full WaveRL trains approximately 8.75 billion parameters in Fun-Audio-Chat-8B across the shared backbone, text output projection and speech decoder. Without semantic supervision, only the speech decoder’s 559.65 million parameters are trained. StepAudio2-mini trains approximately 7.66 billion parameters across its shared backbone and joint output projection in all reinforcement learning configurations. Both models freeze audio input modules during reinforcement learning."
         },
         {
           "page": 24,
@@ -326,7 +332,8 @@
           "children": [],
           "summary": "Paired bootstrap comparisons show that WaveRL improves VStyle Overall and VES over both base models and discrete-reward GRPO across both student architectures, with all corresponding 95% confidence intervals above zero. Gains over SFT (LLM-Text) are positive but mostly inconclusive. On Fun-Audio-Chat-8B, WaveRL improves all four metrics over OPD (CV3). Semantic supervision improves both expressiveness metrics across architectures, particularly on StepAudio2-mini, where VStyle increases by 0.837 (95% CI: 0.724–0.952)."
         }
-      ]
+      ],
+      "summary": "Using 10,000 paired bootstrap iterations, the authors found that WaveRL improved VStyle Overall and VES over the base models, discrete-reward GRPO and variants without semantic supervision on both architectures, with 95% confidence intervals excluding zero. Against text-based supervised fine-tuning, both metrics showed positive point estimates, but most confidence intervals included zero."
     },
     {
       "page": 27,
@@ -339,21 +346,24 @@
           "top": 0.3919393939393939,
           "left": 72,
           "title": "Experimental Setup",
-          "children": []
+          "children": [],
+          "summary": "The authors tested two frozen TTS teachers on 600 human-recorded RAVDESS utterances spanning six emotions and two expressive intensities. Each teacher scored every recording under all six emotional instructions using teacher forcing and silence-aware likelihood aggregation. Waveforms, transcripts and speech tokens remained fixed, and semantic rewards and speech quality penalties were excluded to isolate instruction sensitivity."
         },
         {
           "page": 28,
           "top": 0.09090909090909091,
           "left": 72,
           "title": "Evaluation Metric",
-          "children": []
+          "children": [],
+          "summary": "The pairwise instruction matching rate measures how often the acoustic score for a recording’s annotated emotion strictly exceeds the score for each of five alternative emotional instructions. Ties count as incorrect. Each teacher and intensity is evaluated on 300 recordings, yielding 1,500 comparisons across 15 emotion pairs, with 100 comparisons per pair."
         },
         {
           "page": 28,
           "top": 0.4313876262626263,
           "left": 72,
           "title": "Results and Analysis",
-          "children": []
+          "children": [],
+          "summary": "Pairwise instruction matching rates rose from 83.53% at normal emotional intensity to 86.93% at strong intensity for Qwen3-TTS, and from 82.20% to 86.33% for CosyVoice3. Gains varied by emotion pair: CosyVoice3 improved from 63% to 82% for anger versus disgust but declined from 71% to 61% for sadness versus fear."
         }
       ],
       "summary": "The authors evaluated whether frozen TTS teachers assign higher acoustic likelihood to matching emotional instructions using 600 human-recorded RAVDESS samples covering six emotions at two intensities. With speech and transcripts fixed, Qwen3-TTS achieved pairwise instruction matching rates of 83.53% at normal intensity and 86.93% at strong intensity, versus 82.20% and 86.33% for CosyVoice3. Both teachers showed greater overall sensitivity at strong intensity, although individual emotion pairs varied."

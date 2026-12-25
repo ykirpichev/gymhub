@@ -9,7 +9,8 @@
       "top": 0.6814334414234638,
       "left": 70.866,
       "title": "Introduction",
-      "children": []
+      "children": [],
+      "summary": "HarnessWorld uses a language world model to predict how edits to an agent’s harness affect behavior and task performance without changing the underlying agent’s weights. It evaluates only the first edit of the highest-scoring simulated path and learns from accepted and rejected edits. The authors report higher overall scores than Full Evaluation with over 60% fewer scored task executions on both AppWorld and ScienceWorld."
     },
     {
       "page": 2,
@@ -47,14 +48,16 @@
           "top": 0.39785720224732446,
           "left": 306.142,
           "title": "Overview",
-          "children": []
+          "children": [],
+          "summary": "HarnessWorld represents the current harness using its code, a natural-language summary of held-in execution traces, and performance measurements. A Proposer generates edits and extends hypothetical paths using predicted successor states. Only the best path’s first edit undergoes real evaluation on both task splits, and only the World Model receives online parameter updates."
         },
         {
           "page": 4,
           "top": 0.5367684614379551,
           "left": 70.866,
           "title": "Problem Formulation: Harness Edit Dynamics",
-          "children": []
+          "children": [],
+          "summary": "HarnessWorld formulates each valid, distinct harness edit as a potential state transition. Applying an edit deterministically produces executable code, but its behavioral and performance effects remain unknown until execution. The World Model predicts these effects on held-in tasks from the task-domain description, current state, and proposed edit, enabling selection without executing every candidate."
         },
         {
           "page": 4,
@@ -69,7 +72,8 @@
           "top": 0.31439618002351855,
           "left": 306.142,
           "title": "Online World Model Learning from Real Edit Feedback",
-          "children": []
+          "children": [],
+          "summary": "HarnessWorld accepts an edit only if neither held-in nor held-out performance declines and at least one improves. Rejection retains the current harness without testing another candidate. The World Model trains on accumulated single-step transitions from accepted and rejected edits, using observed held-in behavior and outcomes as prediction targets for subsequent multi-step planning."
         }
       ],
       "summary": "HarnessWorld represents each harness edit as a transition involving executable software, agent behavior, and held-in task performance. A world model predicts behavioral and performance consequences, while a fixed Proposer generates follow-up edits from predicted states. The system ranks paths by weighted average predicted held-in scores, evaluates only the winning path’s first edit, and applies a two-split non-regression check for retention. The world model learns online from accumulated single-step transitions for both accepted and rejected edits, enabling multi-step planning without executing every candidate."
@@ -101,7 +105,8 @@
           "top": 0.40952618513107414,
           "left": 306.142,
           "title": "Selection Quality and Online Adaptation",
-          "children": []
+          "children": [],
+          "summary": "Across 10 shared AppWorld candidate pools, HarnessWorld selects the highest-scoring held-in edit six times versus five for Frozen WM (Multi-Step), with mean regret of 3.78 versus 4.11 Task Goal Completion percentage points. Online adaptation initially slightly increases regret, but subsequent checkpoints outperform the frozen baseline, reaching a reduction of 0.33 percentage points after nine observed transitions."
         },
         {
           "page": 9,
@@ -111,7 +116,8 @@
           "children": [],
           "summary": "On AppWorld, removing successor behavior from the World Model’s prediction targets reduced overall Task Goal Completion from 63.6% to 56.8%, while omitting current behavior from its inputs reduced completion to 54.4%. Removing both produced the lowest score, 49.7%, with declines of 15.6 percentage points on held-in tasks and 11.4 points on held-out tasks. The authors interpret these results as supporting behavior modeling for both state conditioning and subsequent edit proposals."
         }
-      ]
+      ],
+      "summary": "The authors compare HarnessWorld with nine baselines over 10 evolution rounds, using held-out validation scores to inform edit acceptance. Against Full Evaluation, HarnessWorld achieves 63.6% versus 61.9% overall Task Goal Completion on AppWorld and 49.5 versus 48.6 overall Mean Final Score on ScienceWorld, with fewer scored executions and GPU hours. Its held-out scores are lower on both benchmarks."
     },
     {
       "page": 9,

@@ -55,7 +55,8 @@
           "top": 0.32967297979797977,
           "left": 317.955,
           "title": "4.2 Constructing Platform Changes",
-          "children": []
+          "children": [],
+          "summary": "The authors adapt documented API changes into switches in platform conventions that affect data presentation or request behavior without altering underlying facts. Changes are classified by type and automatically assessed for detectability by workload: errors, warnings, silent-obvious deviations with a median above 20%, or silent-plausible deviations that leave incorrect results looking reasonable."
         },
         {
           "page": 5,
@@ -87,7 +88,8 @@
           "top": 0.5527310606060606,
           "left": 317.955,
           "title": "5.1 Setup",
-          "children": []
+          "children": [],
+          "summary": "Eight models use a common agent harness at temperature 0, with limits of 20 platform calls per work ticket and 16 tool calls per improvement phase. The evaluation covers 105 First-order and 60 Recursive tasks, with First-order results recomputed on the 60 shared tasks. Metrics include stable and post-change accuracy, accuracy on loud controls, and the False Done rate."
         },
         {
           "page": 7,
@@ -173,7 +175,8 @@
           "top": 0.6208484848484849,
           "left": 317.955,
           "title": "B.3 Recursive versus First-order",
-          "children": []
+          "children": [],
+          "summary": "Table 10 provides the exact numerical values underlying Figure 5’s comparison of Recursive and First-order self-improvement."
         }
       ],
       "summary": "Under First-order self-improvement, version changes produced the lowest post-change accuracy for five of eight models. All eight improved on the changed branch from round 4 to round 5, but several declined in round 6. Every model remained less accurate on the changed branch than on the stable branch for identical tickets in each of the three post-change rounds."
@@ -191,7 +194,8 @@
       "top": 0.7791161616161616,
       "left": 317.955,
       "title": "D Ethics and Privacy Statement",
-      "children": []
+      "children": [],
+      "summary": "RSI-Drift uses three fictional services with programmatically generated names, interfaces, and business records. Changes draw exclusively on public sources, and sandboxed agents never access real services or accounts. The authors report that no institutional review board review was required because the study recruited no human participants and collected no human annotations."
     }
   ]
 }

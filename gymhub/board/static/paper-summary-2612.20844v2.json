@@ -9,7 +9,8 @@
       "page": 1,
       "left": 55.440000000000005,
       "top": 0.6430631313131313,
-      "children": []
+      "children": [],
+      "summary": "Delta-Softmax Attention uses thresholded cosine similarity to selectively erase outdated key–value pages without weakening persistent facts of the same age. The authors propose physical page removal and survival-based positional encoding to bound inference memory while preserving exact recall beyond recurrent rank limits. Zero-LoRA and reinforcement learning for selective erasure enable adaptation without updating pretrained backbone weights."
     },
     {
       "title": "2. Delta-Softmax Attention",
@@ -106,7 +107,8 @@
           "children": [],
           "summary": "With a 2048 MB pool, full RLSE raises LongBench v2 accuracy from 52.09% to 54.87% relative to GRPO-only adaptation, with gains on medium and long contexts. EvalScope accuracy is slightly lower, at 78.86% versus 79.59%. Adaptive floors maintain positive erasure margins of 0.324–0.474 across all eight attention layers, while learned write gates and the thinking-span boost produce lower gate values on cold prefixes than on active reasoning spans."
         }
-      ]
+      ],
+      "summary": "At eight times the training length, Delta-Softmax achieved 100% recall of persistent and updated keys on the synthetic overwrite task while retaining 0.6–2.1% of pages. Native hybrid models reduced validation perplexity and key–value memory relative to Transformer++. On LongBench v2, adapted frozen Qwen3.5-9B scored 54.87% with a 2048 MB pool versus 53.28% with full memory, but fell to 46.92% at 640 MB."
     },
     {
       "title": "5. Related Work",
@@ -121,7 +123,8 @@
       "page": 8,
       "left": 307.44,
       "top": 0.7121742424242423,
-      "children": []
+      "children": [],
+      "summary": "The authors conclude that thresholded key-selective erasure, physical page removal and survival-based positional encoding can decouple inference memory from sequence length while preserving exact recall. They report that adapting frozen Qwen3.5-9B with 0.38% erasure parameters outperformed full memory under a 2048 MB cap and reduced active state twelvefold at 262K tokens."
     },
     {
       "title": "A. Proofs of Theoretical Results",
@@ -149,14 +152,16 @@
           "page": 13,
           "left": 55.44,
           "top": 0.619260101010101,
-          "children": []
+          "children": [],
+          "summary": "Streaming updates reproduce parallel prefix sums up to floating-point associativity, and nonnegative erasure increments ensure that threshold-erased pages never revive. With matched positional phases, the output error is bounded by twice the removed attention mass times the maximum value-vector norm and scales linearly with the eviction threshold at fixed horizons. Forced capacity eviction forfeits this worst-case guarantee."
         },
         {
           "title": "A.4. Proof of Proposition 3.4: Test-Time Compute Scaling under Bounded Active State",
           "page": 13,
           "left": 55.44,
           "top": 0.8642083333333334,
-          "children": []
+          "children": [],
+          "summary": "Assuming reasoning error decreases as a power of generated length, the proof shows that append-only attention incurs asymptotically quadratic memory traffic, whereas bounded active state incurs linear traffic. This doubles the asymptotic error-scaling exponent relative to memory traffic, provided the fixed pool can retain sufficient state losslessly or with bounded failure probability."
         }
       ],
       "summary": "The proofs bound interference-free erasure capacity by r for nonnegative rank-r bilinear kernels but establish at least exp(dₑκ²/4) channels for thresholded cosine kernels. Delta-Softmax recovers scalar forgetting attention in a boundary limit while permitting selective erasure of similarly aged entries. Streaming updates reproduce parallel accumulation, and threshold eviction incurs O(ε) output error at fixed horizons with matched positional phases; hard capacity eviction lacks this guarantee. Assuming power-law reasoning error and bounded sufficient state, linear rather than quadratic memory traffic doubles the asymptotic error-scaling exponent."
@@ -188,7 +193,8 @@
           "page": 15,
           "left": 55.439999999999884,
           "top": 0.4026717171717172,
-          "children": []
+          "children": [],
+          "summary": "A shared preallocated block pool bounds serving memory across full-attention layers. Threshold-erased pages immediately return their slots to a free stack. Under capacity pressure, the algorithm preferentially reclaims unprotected pages from over-quota layers using survival bias and write gates, expanding the candidate set and relaxing recent-page and attention-sink protections only when necessary."
         },
         {
           "title": "B.4. Pretraining Objectives and Regularizers",
@@ -211,7 +217,8 @@
           "page": 17,
           "left": 55.44,
           "top": 0.5878169191919191,
-          "children": []
+          "children": [],
+          "summary": "Averaging erasure keys and write gates over pages of B tokens reduces pairwise inner-product computation and bias storage by a factor of B. Fused Triton kernels compute forward log-survival prefix sums and reverse gradient scans without storing intermediate threshold activations. Modified FlashAttention-2 applies page biases during tiled softmax computation, avoiding dense token-level masks."
         }
       ],
       "summary": "Delta-Softmax combines nearly row-orthogonal erasure projections, rectified write gates and adaptive per-head cosine thresholds to control page survival. Training uses a differentiable retention budget, while Zero-LoRA retrofits frozen models through distillation followed by reinforcement learning with teacher-attention supervision. A shared preallocated pool bounds serving memory by reclaiming threshold-erased pages and evicting additional pages under capacity pressure. Fused Triton scans compute forward log-survival prefixes and backward gradients."
@@ -254,7 +261,8 @@
           "children": [],
           "summary": "Qwen3.5-9B-DeltaSoftmax freezes the 8.95B-parameter backbone and trains 33.96M erasure parameters across eight full-attention layers using 16-token pages. Stage 1 performs 400 steps of budgeted self-distillation on self-generated rollouts from 2,000 filtered prompts, targeting 12,288 active tokens. Stage 2 calibrates gates over 140 reinforcement-learning steps on 613 long-context prompts, sampling retention ratios from 35% to 55%. The authors state that the resulting 130 MB checkpoint supports different runtime memory budgets without retraining."
         }
-      ]
+      ],
+      "summary": "The appendix documents matched backbone dimensions and parameter counts across four model scales, synthetic overwrite and rollback benchmarks, and standardized pretraining schedules at 125M and 345M parameters. For Qwen3.5-9B, the authors freeze the backbone and train 33.96M erasure parameters across eight full-attention layers using self-distillation followed by write-gate calibration under varying memory constraints."
     },
     {
       "title": "D. Additional Experimental Results and Gate Diagnostics",
@@ -291,7 +299,8 @@
           "page": 25,
           "left": 55.44,
           "top": 0.7475909090909091,
-          "children": []
+          "children": [],
+          "summary": "Across 64 diagnostic trajectories with 4K-token prefixes, the authors report that adaptive margin floors kept effective cosine margins positive (0.324–0.474) across all eight full-attention layers of Qwen3.5-9B-DeltaSoftmax. Write vulnerability was lower for persistent prefixes than for reasoning drafts in layers 4–28, but layer 32 reversed this pattern (0.398 versus 0.218)."
         }
       ],
       "summary": "Delta-Softmax achieved 99.8% cold and 99.9% hot recall at 8× MQAR-Overwrite extrapolation while Hard Evict retained only 1.7% of pages. At 345 M parameters, eviction preserved average commonsense accuracy, although retrieval varied with context diversity and length. On Qwen3.5-9B, uncapped DeltaSoftmax reduced synthetic-stream memory growth by 43.8%, while a 640 MB pool achieved 68.49% RULER accuracy at 128 K versus 27.90% for StreamingLLM. Gate diagnostics showed lower write vulnerability for prefixes than reasoning spans in seven of eight attention layers."

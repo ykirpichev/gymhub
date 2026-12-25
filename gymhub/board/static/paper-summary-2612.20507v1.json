@@ -150,7 +150,8 @@
           "top": 0.5315795454545454,
           "left": 54,
           "title": "Generality, Overhead, and Correctness",
-          "children": []
+          "children": [],
+          "summary": "LoopSpec supported four models and three modes without core C++ changes for existing state classes. The authors report 0.50–0.85% host control overhead at batch size 64 and higher tail latency when commits were split across passes. Greedy batch-1 decoding matched HuggingFace and vLLM exactly across all models and modes; batched accuracy differed from patched vLLM by 0.2–1.6 percentage points."
         }
       ],
       "summary": "Across four LoopLM families and GSM8K and ShareGPT workloads, the authors report that LoopServe achieves 2.0× geometric-mean capacity over loop-sglang and 2.7× over patched vLLM across 16 early-exit and per-request-depth workloads, measured at three times fixed-depth vLLM’s low-load latency. On ShareGPT, adaptive self-speculation improves saturated throughput by 2.8–23.8% over static vLLM self-speculation. Step Layer overhead ranges from 0.50% to 0.85% at 64 active slots."

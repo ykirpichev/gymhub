@@ -31,14 +31,16 @@
           "top": 0.6209659090909091,
           "left": 70.866,
           "title": "Multi-Agent Frameworks.",
-          "children": []
+          "children": [],
+          "summary": "Multi-agent frameworks abstract communication, coordination, and execution through structured dialogue, specialized roles, and explicit control flow. Complementary interoperability protocols standardize interactions across independent systems. The authors highlight executable code as a way to specify and modify agent behavior, while identifying efficient coordination, communication, and resource management for large agent populations as unresolved challenges."
         },
         {
           "page": 7,
           "top": 0.40607449494949494,
           "left": 70.866,
           "title": "Scaling Laws of Agents.",
-          "children": []
+          "children": [],
+          "summary": "The authors propose that agent-system performance depends jointly on model capacity, agent population size, and environment richness. Prior studies report emergent social behaviors as agent populations grow, while increasingly diverse environments extend agent applications beyond mathematics and coding to computer use, deep research, and memory management."
         },
         {
           "page": 7,
@@ -68,7 +70,8 @@
               "top": 0.6399785353535353,
               "left": 70.866,
               "title": "Agent",
-              "children": []
+              "children": [],
+              "summary": "CAMEL defines ChatAgent as its foundational agent unit, customizable through model, memory, and tool components. Preconfigured agents support stateful reasoning through knowledge graphs, hierarchical task planning and prioritization, iterative self-evaluation, and communication with external tools through the Model Context Protocol."
             },
             {
               "page": 8,
@@ -148,7 +151,8 @@
               "top": 0.8751830808080808,
               "left": 70.866,
               "title": "Browser Toolkit",
-              "children": []
+              "children": [],
+              "summary": "CAMEL’s HybridBrowserToolkit combines textual DOM snapshots with visually labeled screenshots, using a Python–TypeScript architecture to perform expensive operations inside the browser. Snapshot comparisons isolate newly appearing content and recover stale element references after DOM changes. Optional viewport filtering and visual occlusion detection reduce irrelevant observations."
             },
             {
               "page": 14,
@@ -172,7 +176,8 @@
               "top": 0.35398863636363637,
               "left": 70.866,
               "title": "Knowledge Graph",
-              "children": []
+              "children": [],
+              "summary": "CAMEL’s knowledge graph pipeline extracts typed entities and directed relationships with optional timestamps, then uses embedding similarity to merge variant entity references. A unified storage interface supports Neo4j and NebulaGraph. Hybrid retrieval combines multi-hop graph paths with semantically retrieved text passages to support reasoning over interconnected information."
             },
             {
               "page": 15,
@@ -187,7 +192,8 @@
               "top": 0.824334595959596,
               "left": 70.866,
               "title": "GUI Automation",
-              "children": []
+              "children": [],
+              "summary": "CAMEL’s Optimized Workforce Learning architecture separates GUI task planning from execution. A TaskAgent decomposes instructions into subgoals, while specialized tools handle browser interactions and cross-platform operations on Ubuntu and Android. Visual element labels and occlusion detection let agents target interface components without relying on raw pixel coordinates, which the authors report reduces grounding errors."
             },
             {
               "page": 16,
@@ -227,7 +233,8 @@
               "top": 0.7969621212121212,
               "left": 70.866,
               "title": "Trigger",
-              "children": []
+              "children": [],
+              "summary": "CAMEL’s TriggerManager routes webhook and scheduled events to ChatAgent or Workforce instances through event handlers. It supports custom callbacks, webhook authentication, and schedules defined through predefined functions or cron expressions. Execution records are stored in memory by default, with configurable adapters for external storage."
             }
           ],
           "summary": "CAMEL controls agent execution through user-defined conditions governing human intervention, runtime isolation, and automated triggers. HumanLayer enforces approval requirements for designated tools, while HumanToolkit collects clarifications and corrective feedback. Runtime wrappers redirect tool calls to isolated environments, and an optional LLM-based guard blocks calls exceeding a configurable risk threshold. TriggerManager routes webhook and scheduled events to agents or workforces and maintains execution records."
@@ -320,7 +327,8 @@
           "top": 0.8984431818181818,
           "left": 70.866,
           "title": "Web Search Benchmarks",
-          "children": []
+          "children": [],
+          "summary": "The authors evaluate Eigent-Search across five benchmarks covering factual retrieval, multi-document reasoning, web navigation, and deep search. With GPT-4.1-mini, Eigent-Search raises WebWalkerQA accuracy from 5.4% without tools and 12.9% with search alone to 32.5%, but achieves only 3.2% on BrowseComp. Failure cases include misinterpreting retrieved evidence, blocked webpage access, and inability to parse PDFs."
         },
         {
           "page": 27,
@@ -343,7 +351,8 @@
           "top": 0.5071123737373737,
           "left": 70.866,
           "title": "2-Bench",
-          "children": []
+          "children": [],
+          "summary": "The authors reproduce τ²-bench in CAMEL using separate assistant and simulated-user agents while retaining the original tools, databases, policies, and orchestrator. Across four trials per task, the reproduction generally matches or exceeds the original retail and airline results. For GPT-5, the probability of succeeding in all four trials rises from 58.8% to 66.67% in retail and remains 48.0% in airline."
         },
         {
           "page": 33,
@@ -385,7 +394,8 @@
           "children": [],
           "summary": "Under VISTA condition C4, CAMEL agents build and repair web applications from text, Figma screenshots, and pruned layout data. The Combined score multiplies interactive-element localization by verified behavior before averaging. GPT-5.6-sol with single-agent CAMEL achieved 0.538 ± 0.016 across three ten-app batches, with median runtime of 7.5 minutes and estimated cost of USD 1.77 per app. GPT-5.6-luna with Workforce scored 0.357 in one batch, but differing models and configurations preclude isolating orchestration effects."
         }
-      ]
+      ],
+      "summary": "CAMEL is evaluated on knowledge-intensive question answering, web search, deep research, tool use, general assistance, and visual web-app coding. On τ²-bench retail tasks with GPT-4.1, the authors report that the probability of succeeding in all four trials rose from 52.3% in the original implementation to 58.8% with CAMEL. VISTA coding comparisons are harness-specific rather than model-controlled."
     },
     {
       "page": 42,
@@ -414,7 +424,8 @@
           "top": 0.8496641414141414,
           "left": 70.866,
           "title": "AIME Data Synthesis",
-          "children": []
+          "children": [],
+          "summary": "CAMEL’s four-stage pipeline generates and diversifies AIME-style problems, explores solutions through Monte Carlo Tree Search, and iteratively refines problems and solutions. GPT-4o rated the 30 generated problems 7.33/10 on average, below AIME 2024 (8.61) and 2025 (8.44), with weaknesses in correctness and answer validity. Human reviewers removed two problematic items; GPT-4o’s involvement in both generation and evaluation introduces potential bias."
         },
         {
           "page": 50,
