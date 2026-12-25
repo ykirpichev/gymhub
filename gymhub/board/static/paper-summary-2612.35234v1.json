@@ -9,7 +9,8 @@
       "page": 1,
       "left": 307.44,
       "top": 0.8180138888888888,
-      "children": []
+      "children": [],
+      "summary": "AsyncRUA estimates the robot’s end-effector pose and gripper state at the next turn by applying the current command to the measured state, then forecasts the next command while the robot executes the current one. This asynchronous approach retains a single-command interface and aims to reduce waiting and allow smoother transitions between motions."
     },
     {
       "title": "2. Related Work",
@@ -65,7 +66,8 @@
           "children": [],
           "summary": "The timing analysis separates waiting for unfinished forecast tokens, Rₜ, from idle time waiting for the updated command, Wₜ; forecast execution and braking count as execution, not idle time. Episode duration is the sum of both waiting terms across turns plus the control period multiplied by the total execution steps. The authors state that faster correction can reduce Wₜ and leave more time to complete the next forecast, potentially reducing Rₜ₊₁, while Motion Blending can reduce execution steps by avoiding unnecessary deceleration and acceleration. The excerpt provides this accounting framework, not measured savings."
         }
-      ]
+      ],
+      "summary": "AsyncRUA forecasts the next end-effector command during current execution, then checks it against a new observation and brakes if a completed command field exceeds its tolerance."
     },
     {
       "title": "4. Experiments",
@@ -94,7 +96,8 @@
           "page": 7,
           "left": 307.44,
           "top": 0.4868358585858586,
-          "children": []
+          "children": [],
+          "summary": "AsyncRUA executes a forecast command while the VLM checks it against a new observation, allowing the robot to move toward the updated target before handoff; Motion Blending helps maintain motion through this transition. On LIBERO, the EEF moved more than 3 mm closer to the updated target without waiting in 73.4% of 42,814 asynchronous transitions, though forecasts could still need correction."
         }
       ],
       "summary": "Experiments compared synchronous control with AsyncRUA using the frozen SPAR model and matched initial states across LIBERO, LIBERO-Plus, and LIBERO-PRO. AsyncRUA achieved comparable overall success rates while reducing mean episode time by 1.28×–1.45× and mean turn time by 1.36×–1.49×. On LIBERO, it also reduced idle time per transition from 170.54 ms to 7.99 ms. The reported results are from simulation under suite-specific step budgets; episode time excludes rendering and communication delays."

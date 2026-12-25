@@ -229,7 +229,8 @@
           "top": 0.8555101010101009,
           "left": 70.866,
           "title": "Structured Execution Receipts, Compact Semantic Map, and Prefix Context Management",
-          "children": []
+          "children": [],
+          "summary": "The system returns structured receipts for primitive calls, reporting outcomes, motion and pose metrics, diagnostics, and a current state snapshot. At motion boundaries it refreshes a compact semantic map from visual and RGB-D data, while preserving prior turns and receipts in an append-only cached prefix; this combines traceable execution feedback with a current, compact representation of the scene."
         },
         {
           "page": 34,
@@ -319,7 +320,8 @@
               "children": [],
               "summary": "RUAInfer serves the VLM policy, a co-hosted Observer, MolmoPoint, and semantic-map perception through shared-memory-backed RPC and HTTP endpoints. On one B300, the reported optimized configuration combines mixed-precision decoding, pooled perception, and CUDA MPS co-location: policy median tool-call latency is 117.3 ms at 1,082 tokens/s, dual-camera segmentation takes 14.9 ms, and MolmoPoint queries take 60.5 ms. MPS reduced the three-model LIBERO-Pro turn median from 701.3 to 451.1 ms. Results vary by hardware and configuration; the excerpt also reports separate A800 and H100 measurements rather than establishing a universal speedup."
             }
-          ]
+          ],
+          "summary": "On 8×H100 LIBERO-10 serving with the Observer enabled, prefix context management reduced mean end-to-end latency from 1.705 seconds with full history to 1.444 seconds."
         },
         {
           "page": 46,

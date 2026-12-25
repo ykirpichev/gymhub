@@ -89,7 +89,8 @@
           "top": 0.06372095959595958,
           "left": 57.6,
           "title": "Training Configuration Studies",
-          "children": []
+          "children": [],
+          "summary": "In pilot experiments, clipping indexer and main-model gradients separately kept language-model loss close to the no-clipping baseline, while shared clipping produced higher loss at both recorded checkpoints."
         },
         {
           "page": 22,

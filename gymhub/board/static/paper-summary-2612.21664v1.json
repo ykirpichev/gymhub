@@ -141,7 +141,8 @@
           "children": [],
           "summary": "For MMAU, MMSU, MMAR, and Audio MultiChallenge, the authors calculate 95% confidence intervals using 10,000 bootstrap resamples of items after averaging each item across runs. They use a Wilson interval for the Arena task success rate (265 of 321 calls). For τ-Voice 1.0, they estimate the interval from per-domain pass counts, treating the three runs as independent samples."
         }
-      ]
+      ],
+      "summary": "The evaluation separates offline audio understanding tests of the standalone Realtime1-Mini Thinker, which produces text replies, from live speech-to-speech benchmarks of the voice agent. This distinction clarifies which scores reflect the Thinker alone and which assess spoken interactions, human preferences, or task completion."
     },
     {
       "title": "B Training Details",

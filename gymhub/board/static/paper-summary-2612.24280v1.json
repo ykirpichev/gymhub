@@ -39,14 +39,16 @@
           "top": 0.7870802598914347,
           "left": 306.142,
           "title": "Why Echo Grows with the Number of Agents",
-          "children": []
+          "children": [],
+          "summary": "In the sampling model, each additional agent can repeat every shared fact, while the number of agents holding each hidden fact stays fixed. With fixed disclosure probabilities, the ratio of expected mentions of a shared fact to those of a hidden fact grows linearly with group size, even when individuals favor hidden facts."
         },
         {
           "page": 5,
           "top": 0.6345128223402108,
           "left": 306.142,
           "title": "The Back-Channel",
-          "children": []
+          "children": [],
+          "summary": "The back-channel filters out redundant evidence before agents speak by checking what recipients already hold and what earlier speakers have relayed."
         }
       ],
       "summary": "The authors formalize hidden-profile decisions as truth-discovery problems in which repeated evidence can outweigh dispersed information. Their sampling model predicts that the relative frequency of shared versus hidden facts grows linearly with agent count when hidden-fact ownership remains fixed. A back-channel exchanges 8-byte SHA-256 fingerprints and filters disclosures to previously unreported facts that at least one recipient lacks. The method supports text and key–value cache relays, with short descriptive lists proposed for reworded information that fingerprints cannot match."
@@ -151,7 +153,8 @@
           "top": 0.7623133663542743,
           "left": 306.142,
           "title": "Holdings or History: Reveal-Unique",
-          "children": []
+          "children": [],
+          "summary": "Reveal-Unique checks earlier first-round messages so agents disclose each fact only once, without needing to know what recipients already hold. Across 65 tasks with Gemma 4 E4B, accuracy rose from 78.5% with Reveal-All to 85.9% with Reveal-Unique and reached 93.8% when a back-channel also prevented disclosure of facts everyone already held."
         },
         {
           "page": 14,
@@ -352,7 +355,8 @@
           "top": 0.23924384420767564,
           "left": 306.142,
           "title": "Remarks on the Assumptions",
-          "children": []
+          "children": [],
+          "summary": "Proposition 1 allows arbitrary correlations among conveyances and extends with adjustments to repeated conveyances and fixed weights for the decider’s holdings. It predicts a score-gap sign change as agents holding only shared units join, but the gap keeps a constant sign if each agent holds a fixed number of hidden units and each hidden unit has equally many holders."
         }
       ],
       "summary": "For N discussion agents and a fixed k holders per hidden fact, the authors derive a shared-to-hidden expected conveyance ratio of Np_s/(kp_h), where p_s and p_h are per-holder disclosure probabilities. Under independent sampling across holders and count-weighted decisions, the probability of choosing the common-knowledge option approaches one as N grows. Fingerprint filtering suppresses shared facts and, absent collisions, conveys each missing hidden fact exactly once. When facts are conveyed, the echo share is (k−1)/(N−1) in discussions and zero in orchestrator–worker systems."

@@ -456,7 +456,8 @@
               "top": 0.8734305555555556,
               "left": 70.866,
               "title": "Riddles",
-              "children": []
+              "children": [],
+              "summary": "The riddles show that a pound of feathers and a pound of bricks weigh the same, while a car must be taken to the wash to be washed."
             }
           ],
           "summary": "The excerpt presents aggregate translation results and a rule-based language-support list: across WMT24++, FLORES+, and BOUQuET, Muse Glimmer scores 41.3 overall chrF++, below Gemma4-31B’s 42.8 and above Qwen3.6-27B’s 39.9. The listed support inventory contains 88 strong and 49 usable language varieties. It then introduces illustrative examples, including a response interpreting three training plots and a worked solution to a second-order linear ODE; these are demonstrations rather than benchmark findings."

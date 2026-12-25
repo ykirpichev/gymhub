@@ -124,7 +124,8 @@
       "top": 0.6822898478423547,
       "left": 70.866,
       "title": "Conclusion",
-      "children": []
+      "children": [],
+      "summary": "HarnessWorld uses a world model to predict the effects of successive edits to an agent’s harness, scoring candidates by predicted performance and learning from both accepted and rejected edits. On AppWorld and ScienceWorld, HarnessWorld achieved higher final overall scores than Full Evaluation with fewer scored task executions and fewer GPU hours."
     },
     {
       "page": 11,

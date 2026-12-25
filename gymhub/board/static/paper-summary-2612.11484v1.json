@@ -517,7 +517,8 @@
               "children": [],
               "summary": "The authors describe end-to-end analog and digital chip-design workflows using commercial EDA tools. M4 converted 200 open-source analog topologies into native Aether schematics and verified them with circuit simulations. For a MiniMax Sparse Attention accelerator, it authored RTL and testbenches, achieved bit-exact agreement with a reference model, and completed physical implementation on the ASAP7 7 nm PDK; FPGA tests reportedly closed timing at 100 MHz and passed 49.2 million vectors, while a 32K-context attention layer ran in 136 μs. A heterogeneous FPGA/GPU demonstration generated a 960 × 544, 5.17-second video with synchronized stereo audio."
             }
-          ]
+          ],
+          "summary": "The section presents MiniMax-M4 completing multi-stage tasks across 3D modeling, games, video, cryptanalysis, finance, and hardware design, often connecting tools and carrying shared data through a workflow. Reported checks include reference-based geometry and simulation, independently recalculated financial outputs, and bit-exact hardware tests, illustrating how end-to-end results can be evaluated rather than judged only by intermediate steps."
         }
       ],
       "summary": "The authors frame M4 post-training as a system for scaling reinforcement learning on a 2.74T-parameter model, organized around task data, algorithms, and infrastructure. Its named components include MSynth for automated RL task synthesis, a two-stage approach combining domain-specialized RL with multi-teacher on-policy distillation, and Forge for training infrastructure. The excerpt also describes mechanisms for efficiency-aware trajectory rewards, expert-model scoring, and rollout/training coordination, but its discontinuous material does not support a complete account of the post-training results."

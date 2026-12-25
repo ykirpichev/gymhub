@@ -42,7 +42,8 @@
           "children": [],
           "summary": "A Gated Delta Network decays its recurrent state by a retention factor γᵢ, then writes a key-conditioned residual using update factor βᵢ; queries read from the resulting state. The state has fixed shape for a fixed head configuration, unlike a token-wise attention cache. Clover retains causal recurrent memory for completed context and adds bidirectional interactions only among tokens in the active block, not across unseen future blocks."
         }
-      ]
+      ],
+      "summary": "The section outlines masked diffusion, where a model reconstructs masked tokens, and block generation, where completed blocks condition denoising of the current block; it also describes self-speculation as block-based drafting followed by autoregressive verification. It explains that Clover uses fixed-shape Gated Delta recurrent memory for completed context while allowing bidirectional interactions within the active denoising block, without exposing future blocks."
     },
     {
       "page": 3,

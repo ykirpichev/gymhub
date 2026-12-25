@@ -31,14 +31,16 @@
           "page": 3,
           "left": 55.44,
           "top": 0.6232146464646464,
-          "children": []
+          "children": [],
+          "summary": "Paired task-level bootstrap comparisons with Bonferroni adjustment found GPT-6.2 Astra alone remained above both certified FWSP and LoRA, while all four leading agents remained above Qwen3-Coder-Next. Because a pooled repair-and-abstention score can reward refusing everything, the section scores abstention separately, requiring zero edits in both cold stages and correct handling of normal queries; three agents passed all 12 queries under this rule."
         },
         {
           "title": "2.3. Structural parsimony and gate diagnostics",
           "page": 3,
           "left": 307.44,
           "top": 0.7741641414141415,
-          "children": []
+          "children": [],
+          "summary": "Structural parsimony is measured as the share of successful repairs on pure-weight tasks that leave the architecture unchanged; across four agents, the reported rates ranged from 22.2% to 60.0%, with Gemini’s rate falling to 0.0% under an alternative snapshot-based check. In a separate comparison, cross-validated Weight-first reduced Astra’s MSP-Bench score from 71.1% without the gate to 31.7% with it, so the reported evidence shows both that architecture preservation varies by agent and that this gate did not improve Astra’s repair results."
         },
         {
           "title": "2.4. Mirror-invariance limit and 3D geometric augmentation on Uni-Mol",
@@ -56,7 +58,8 @@
           "children": [],
           "summary": "Cellpose-SAM assigns one instance label per pixel, so it cannot recover overlapping-cell pixels through its native single-label output; on LIVECell, acceptance required at least 10.0% overlap recovery while limiting ordinary COCO AP loss to 1.0 percentage point. Neither three-run blind arm—ungated Astra nor cross-validated Weight-first—met both gates: Astra run 2 recovered 17.29% overlap but lost 1.55 AP points, while runs 1 and 3 fell just below the overlap threshold. Baselines likewise illustrate the trade-off: pure architecture recovered 3.48% with a 1.91-point AP loss, and 100-epoch LoRA recovered 0% overlap."
         }
-      ]
+      ],
+      "summary": "On MSP-Bench’s 17 repairable tasks, GPT-6.2 Astra achieved the highest primary repair score among the listed agents and controls: 71.1%, the equal-weight mean of Track B and Track A rates; its Track B abstention rate was 100% (12/12). Weight-first scored 31.7% and Few-Shot LoRA 22.5%, showing that performance varied substantially across editing approaches and tasks."
     },
     {
       "title": "3. Discussion",

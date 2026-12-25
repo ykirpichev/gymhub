@@ -189,7 +189,8 @@
       "top": 0.5634482323232323,
       "left": 58.5,
       "title": "Benchmark Evaluation Settings",
-      "children": []
+      "children": [],
+      "summary": "The benchmark evaluation uses a frozen platform configuration: benchmark-specific sizes, task subsets, environments, and decoding parameters are listed in Table 8, while every benchmark receives its question directly without few-shot examples. Shared request settings include zero-shot evaluation, seed 42, a 7,200-second timeout, one retry, and configured context and output limits of 262,144 and 65,536 tokens, respectively."
     },
     {
       "page": 12,

@@ -162,14 +162,16 @@
           "top": 0.41210253120954043,
           "left": 70.866,
           "title": "HiDream-A1 on Physics-IQ Verified",
-          "children": []
+          "children": [],
+          "summary": "On Physics-IQ Verified, which measures physical inconsistencies beyond variation between reference videos, API World Model scored 56.09 ± 0.44, 4.98 points above the highest single-generation score reported in the cited image-to-video leaderboard snapshot. Its semantic rollout guides rendering with physics-engine-computed object trajectories and interaction times, a mechanism the authors say helps predict motion observed in real-world experiments."
         },
         {
           "page": 20,
           "top": 0.7917732720426659,
           "left": 70.866,
           "title": "Qualitative Interventions and Specified Consequences",
-          "children": []
+          "children": [],
+          "summary": "Qualitative comparisons show HiDream-A1 carrying out instructed changes and depicting their consequences: a ball accelerates upward under a specified counterfactual rule, a beam falls after support removal, and ordered block placement is preserved. These examples illustrate how executable interventions can constrain generated observations, though they do not establish general performance beyond the shown cases."
         },
         {
           "page": 23,
@@ -195,7 +197,8 @@
       "top": 0.10574421836581974,
       "left": 70.866,
       "title": "References",
-      "children": []
+      "children": [],
+      "summary": "The references cite work on physical realism and reasoning in generated video, world models, and evaluation benchmarks, alongside generative-model papers and model cards or leaderboard submissions. This bibliography situates the paper among both evaluation methods and the video-generation systems they assess, but does not itself report findings."
     },
     {
       "page": 28,

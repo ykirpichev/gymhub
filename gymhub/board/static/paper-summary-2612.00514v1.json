@@ -146,7 +146,8 @@
           "top": 0.7194924242424242,
           "left": 72,
           "title": "Mixed Reinforcement Learning",
-          "children": []
+          "children": [],
+          "summary": "Mixed reinforcement learning trains on single-turn tasks from 11 domains, using task-specific verifiers and a GRPO-style objective with sampling weights chosen to reflect each source’s learning signal and data quality. It improves almost every benchmark reported and also benefits multi-turn agentic benchmarks, despite using only single-turn training tasks."
         },
         {
           "page": 21,
@@ -479,7 +480,8 @@
           "top": 0.2468813131313131,
           "left": 72,
           "title": "Orchestration",
-          "children": []
+          "children": [],
+          "summary": "The VLO uses the instruction, interaction history, and current camera and proprioceptive observations to choose a tool call or final response, while a skill monitor can cancel a running skill when it judges the action is not going as planned and its stop confidence meets the threshold. The monitor considers the skill’s state record and images from its start, 0.5 seconds earlier, and now; this mechanism matters because it lets the system interrupt execution when progress appears off plan."
         },
         {
           "page": 85,

@@ -17,7 +17,8 @@
       "top": 0.37251515151515147,
       "left": 51.806,
       "title": "1 Introduction",
-      "children": []
+      "children": [],
+      "summary": "360°-JEPA adapts an unchanged pretrained ViT to panoramic images by having it predict an EMA teacher’s representations along corresponding physical rays after a known spherical rotation, using latent rather than pixel targets. The paper reports improved orientation robustness and downstream perception and geometry without specialized spherical operators, external task labels, or added inference cost."
     },
     {
       "page": 3,
@@ -209,7 +210,8 @@
           "top": 0.17021717171717174,
           "left": 317.955,
           "title": "B.1 Feature-Only Restoration",
-          "children": []
+          "children": [],
+          "summary": "Table 9 evaluates feature-only deraining, dehazing, and denoising on 1,000 PanoEnhance-10K test panoramas per track, reporting weighted PSNR and SSIM on frozen latent grids without RGB skip connections."
         },
         {
           "page": 22,

@@ -112,7 +112,8 @@
           "top": 0.6099583333333333,
           "left": 53.798,
           "title": "5.4 Can Recursive Self-Improvement Help?",
-          "children": []
+          "children": [],
+          "summary": "Letting agents rewrite their own improvement procedures markedly raised accuracy after a platform change for three of eight models, but none regained its accuracy on the unchanged platform. GPT-5.6 benefited most by questioning stale assumptions, though it also flagged more tasks as failed or uncertain when nothing had changed."
         }
       ],
       "summary": "The authors evaluated eight models on 165 tasks, comparing First-order and Recursive improvement on 60 shared tasks. After silent platform changes, proprietary models’ accuracy fell from 91–100% to 41–60%, despite achieving about 95% or higher accuracy when changes raised errors. Recovery was partial and stalled by round 6. Recursive improvement substantially helped only three models, never restored unchanged-platform accuracy, and sometimes reduced accuracy on the unchanged platform."
@@ -146,7 +147,8 @@
       "top": 0.638489898989899,
       "left": 317.955,
       "title": "A Benchmark Details",
-      "children": []
+      "children": [],
+      "summary": "The benchmark balances scored tasks across change types and levels of detectability, with two tasks per combination in each environment and five separate controls where changes trigger errors."
     },
     {
       "page": 11,

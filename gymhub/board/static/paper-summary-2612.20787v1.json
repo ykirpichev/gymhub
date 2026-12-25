@@ -72,7 +72,8 @@
           "top": 0.3029015151515152,
           "left": 307.44,
           "title": "Setup",
-          "children": []
+          "children": [],
+          "summary": "The evaluation covers five tracks from three public benchmarks: TSB-AD-U and TSB-AD-M, mTSBench, and two TAB tracks; benchmark prefixes provide the input context, though 43 of 184 TAB-U prefixes contain labelled anomalies. The configuration was chosen on separate tuning data, frozen before evaluation, and assessed using threshold-free VUS-PR alongside per-series comparisons with other methods."
         },
         {
           "page": 6,
@@ -160,7 +161,8 @@
           "top": 0.568520202020202,
           "left": 55.44,
           "title": "Properties behind the Inference Rules",
-          "children": []
+          "children": [],
+          "summary": "The propositions justify several inference rules: taking the minimum across independent references bounds a normal point’s chance of exceeding the threshold by α plus the probability that no reference matches, while an anomalous point’s chance of falling below it is at most Kβ. They also show that root-mean-square aggregation dilutes a high channel score less than a mean, and that calibration and prefix-trusting guarantees rely on stated conditions, including exchangeability for marginal calibration bounds."
         },
         {
           "page": 19,

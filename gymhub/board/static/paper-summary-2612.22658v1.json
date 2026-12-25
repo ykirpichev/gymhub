@@ -39,7 +39,8 @@
           "top": 0.5292272727272728,
           "left": 317.25,
           "title": "Scalable Motion Generation Pretraining",
-          "children": []
+          "children": [],
+          "summary": "A frozen motion encoder converts diverse manipulation videos into object-centric motion targets, and a motion expert learns to generate future motion conditioned on the initial visual observation and language instruction using conditional flow matching. Because these representations do not depend on manipulator morphology or action space, the expert is pretrained across 548,570 trajectories from human, robot, and simulation sources; the authors report a consistent linear scaling trend as model size and computation increase."
         },
         {
           "page": 5,
@@ -263,7 +264,8 @@
           "children": [],
           "summary": "In an additional RoboTwin 2.0 experiment, the authors train on 50 clean and 500 randomized demonstrations per task, totaling 27,500 demonstrations across 50 tasks, for 90,000 updates with a peak learning rate of 5 × 10⁻⁵. They report Clean and Random success rates and their arithmetic mean; compared with π₀.₅, ScaleMore improves average success from 79.75% to 91.10% and Random success from 76.76% to 90.84%. The excerpt provides no per-task results for this full-data comparison."
         }
-      ]
+      ],
+      "summary": "The study post-trains a single policy on RoboTwin 2.0 demonstrations and evaluates it on clean and randomized environments; with motion pretraining, out-of-domain success rises from 55.96% to 61.24%. With 27,500 demonstrations, ScaleMore also raises average success to 91.10%, versus 79.75% for π₀.₅, suggesting its gains persist at larger training scale."
     },
     {
       "page": 16,
@@ -383,7 +385,8 @@
           "top": 0.803590909090909,
           "left": 317.25,
           "title": "Detailed Results",
-          "children": []
+          "children": [],
+          "summary": "ScaleMore has the highest average success rate among the compared methods, with its largest margin over π0.5 on Hammer Pegs. In qualitative examples, it places both flowers in a vase and drives down all three pegs before returning the hammer, while the baselines show task failures."
         }
       ],
       "summary": "The section documents real-robot evaluation with an Astribot S1 on four manipulation tasks, using 400 demonstrations per task and 24 trials per task across 20 task variations. It also reports separate per-task post-training and qualitative comparisons; the excerpt describes the setup, configuration, and selected outcomes rather than providing the full numerical results for the real-world comparison."
@@ -399,7 +402,8 @@
           "top": 0.544419191919192,
           "left": 58.5,
           "title": "Details of Scaling Analysis",
-          "children": []
+          "children": [],
+          "summary": "The analysis varies the motion expert’s hidden width and feed-forward dimension while keeping the tokenizer, conditioning VLM, other architecture settings, training corpus, and motion-token supervision fixed. Training loss declines along a linear trend with increasing model size and compute, with no observed saturation through the largest tested size; at each fixed compute budget, a particular model size yields the lowest loss, suggesting that scaling improves pretraining within the tested range."
         },
         {
           "page": 20,
@@ -414,7 +418,8 @@
           "top": 0.09090909090909091,
           "left": 58.5,
           "title": "Inference Efficiency",
-          "children": []
+          "children": [],
+          "summary": "The section measures mean inference latency per 50-step action chunk on one NVIDIA A800, using batch size 1, three camera images, and 10 denoising steps; latency includes input/output processing, VLM encoding, and action sampling. The 2.8B motion-expert configuration takes 210.8 ms on average, versus 86.7 ms for π₀.₅, showing the measured latency tradeoff as the motion expert is added and scaled."
         }
       ],
       "summary": "In the reported scaling experiments, motion-pretraining loss continues to decrease with model size and compute without observed saturation through the tested 5.8B scale. However, on RoboTwin 2.0 out-of-domain trajectory prediction after 50,000 updates, the 2.8B expert performs best among five tested sizes: ADE 0.0745 m and FDE 0.1153 m; scaling to 5.8B raises both errors. The 2.8B model also reports lower ADE/FDE than the listed comparison methods on EgoDex and RoboTwin 2.0, though EgoDex is in the learned models’ pretraining corpora. On one NVIDIA A800 at batch size 1, its mean latency for a 50-step chunk is 210.8 ms over 100 warmed runs, versus 86.7 ms for π0.5."
