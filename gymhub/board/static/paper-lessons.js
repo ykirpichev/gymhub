@@ -132,14 +132,58 @@ const paperLessons = (() => {
   }
 
   // Shared by the reviewed guides. Do not replace text inside math or controls.
-  function inlineHelp(root,{space,ask,viewer,available,ratings=space.ratings},pattern,identify,describe) {
+  function inlineHelp(root,{space,persist,signal,ask,viewer,available,ratings=space.ratings},pattern,identify,describe) {
     const find=s=>root.querySelector(s);
     const panel=document.createElement("aside");
     panel.className="fa-help";
     panel.tabIndex=-1;
-    let trigger;
+    let trigger,anchor;
+    function place() {
+      if (!anchor) return;
+      const {width,height}=space.explanation || {};
+      panel.style.width=width ? width+"px" : "";
+      panel.style.height=height ? height+"px" : "";
+      panel.style.left=Math.max(8,Math.min(anchor.left,innerWidth-panel.offsetWidth-8))+"px";
+      panel.style.top=Math.max(8,Math.min(anchor.top,innerHeight-panel.offsetHeight-8))+"px";
+    }
+    window.addEventListener("resize",place,{signal});
+    function floating(rect) {
+      anchor={left:rect.left,top:rect.bottom+6};
+      panel.classList.add("fa-floating");
+      const grip=document.createElement("button");
+      grip.className="fa-resize";
+      grip.setAttribute("aria-label","Resize explanation");
+      panel.append(grip);
+      find(".pr-pdf").append(panel);
+      place();
+      // Choose a side only on open. Flipping sides mid-drag loses the
+      // corner under the pointer when the explanation grows taller.
+      if (anchor.top+panel.offsetHeight>innerHeight-8 && rect.top>panel.offsetHeight+14) {
+        anchor.top=rect.top-panel.offsetHeight-6;
+        place();
+      }
+      paperWorkspace.resizeHandle(grip,{
+        start() {
+          const {offsetWidth:w,offsetHeight:h,offsetLeft:left,offsetTop:top}=panel;
+          anchor={left,top};
+          return (dx,dy)=>{
+            space.explanation={
+              width:Math.min(innerWidth-16,Math.max(220,Math.round(w+dx))),
+              height:Math.min(innerHeight-16,Math.max(110,Math.round(h+dy)))
+            };
+            place();
+          };
+        },
+        reset() {
+          delete space.explanation;
+          place();
+        },
+        save:persist
+      });
+    }
     function hide() {
       trigger?.setAttribute("aria-expanded","false");
+      anchor=null;
       panel.remove();
     }
     function explain(el,note,key) {
@@ -174,11 +218,11 @@ const paperLessons = (() => {
             "Explain the selected passage in plain language. Walk through the missing reasoning and connect it to the current question."},0);
       });
       if (note?.page) {
-        const rect=window.getSelection().getRangeAt(0).getBoundingClientRect();
-        find(".pr-pdf").append(panel);
-        panel.classList.add("fa-floating");
-        panel.style.left=Math.max(8,Math.min(rect.left,innerWidth-panel.offsetWidth-8))+"px";
-        panel.style.top=Math.max(8,Math.min(rect.bottom+6,innerHeight-panel.offsetHeight-8))+"px";
+        const content=document.createElement("div");
+        content.className="fa-content";
+        content.append(...panel.childNodes);
+        panel.append(content);
+        floating(window.getSelection().getRangeAt(0).getBoundingClientRect());
       } else {
         panel.classList.remove("fa-floating");
         panel.style.cssText="";

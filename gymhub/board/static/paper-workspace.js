@@ -63,6 +63,36 @@ const paperWorkspace = (() => {
       <button data-guide-help title="Chapter summaries and questions">${studioIcon("chat")}Companion</button>${progress}</nav>`;
   }
 
+  // Measure once at drag start so grabbing either edge of a handle never
+  // jumps the divider. Pointer capture also covers touch and pen drags.
+  function resizeHandle(bar,{start,reset,save}) {
+    bar.title="Drag or use arrow keys to resize. Double-click or press Home to reset.";
+    bar.ondblclick=()=>{reset();save();};
+    bar.onkeydown=e=>{
+      const orientation=bar.getAttribute("aria-orientation");
+      if (e.key==="Home") reset();
+      else if (orientation!=="horizontal" && ["ArrowLeft","ArrowRight"].includes(e.key))
+        start(true)(e.key==="ArrowLeft"?-16:16,0);
+      else if (orientation!=="vertical" && ["ArrowUp","ArrowDown"].includes(e.key))
+        start(true)(0,e.key==="ArrowUp"?-16:16);
+      else return;
+      e.preventDefault();
+      save();
+    };
+    bar.onpointerdown=e=>{
+      if (e.button!==0 || !e.isPrimary) return;
+      const move=start(false);
+      bar.setPointerCapture(e.pointerId);
+      bar.onpointermove=event=>{
+        if (event.pointerId===e.pointerId) move(event.clientX-e.clientX,event.clientY-e.clientY);
+      };
+    };
+    bar.onlostpointercapture=()=>{
+      bar.onpointermove=null;
+      save();
+    };
+  }
+
   function bind(root,paper,viewer,space,save,signal,ask,restore) {
     const find = s=>root.querySelector(s);
     const guide = find(".pr-guide"), panel = find(".ps-dialog"), pdf = find(".pr-pdf");
@@ -231,20 +261,29 @@ const paperWorkspace = (() => {
     }
     window.addEventListener("pagehide",flush,{signal});
 
-    // The guide absorbs unused width. Store preferences for two- and three-pane layouts separately.
+    // Chapter reading hides the guide, so it has its own two-pane split.
     const stacked = matchMedia("(max-width: 799px)");
-    function resize() {
+    function layout(side) {
       const both = pdf.open && root.classList.contains("pw-chat");
+      if (side==="pdf" && both && root.classList.contains("ph-reading")) {
+        // Leave room for the PDF toolbar and for the companion plus its 14px divider.
+        const percent=px=>100*px/root.clientWidth;
+        return {key:"readerSplit",initial:57,min:Math.ceil(percent(460)),max:Math.floor(100-percent(330+14))};
+      }
+      if (side==="pdf" && stacked.matches) return {key:"pdfHeight",initial:42,min:30,max:63};
+      return both ? {key:side+"Three",initial:31,min:26,max:33} :
+        {key:side+"Two",initial:side==="pdf"?55:38,min:30,max:63};
+    }
+    function resize() {
       for (const side of ["pdf","chat"]) {
-        const vertical = side==="pdf" && stacked.matches;
-        const key = vertical ? "pdfHeight" : side+(both?"Three":"Two");
-        const value = Math.min(both?33:63,Math.max(both?26:30,Number(space[key]) || (vertical?42:both?31:side==="pdf"?55:38)));
+        const {key,initial,min,max}=layout(side);
+        const value = Math.min(max,Math.max(min,Number(space[key]) || initial));
         root.style.setProperty("--pw-"+side,value+"%");
         const bar = find(".pw-"+side+"-grip");
-        bar.setAttribute("aria-orientation",vertical?"horizontal":"vertical");
+        bar.setAttribute("aria-orientation",key==="pdfHeight"?"horizontal":"vertical");
         bar.setAttribute("aria-valuenow",value);
-        bar.setAttribute("aria-valuemin",both?26:30);
-        bar.setAttribute("aria-valuemax",both?33:63);
+        bar.setAttribute("aria-valuemin",min);
+        bar.setAttribute("aria-valuemax",max);
       }
       find("[data-open-paper]").setAttribute("aria-pressed",String(pdf.open));
       find("[data-companion]").setAttribute("aria-pressed",String(panel.open && !panel.dataset.reference));
@@ -254,32 +293,32 @@ const paperWorkspace = (() => {
       const bar = document.createElement("button");
       bar.className = "pw-grip pw-"+side+"-grip";
       bar.setAttribute("role","separator");
-      const vertical = ()=>side==="pdf" && stacked.matches;
       bar.setAttribute("aria-label",side==="pdf"?"Resize PDF":"Resize companion");
       root.append(bar);
       const direction = side==="pdf"?1:-1;
+      const current=()=>Number(bar.getAttribute("aria-valuenow"));
       function adjust(value) {
-        const both = pdf.open && root.classList.contains("pw-chat");
-        space[vertical()?"pdfHeight":side+(both?"Three":"Two")] = value;
+        const {key,min,max}=layout(side);
+        space[key]=Math.min(max,Math.max(min,value));
         resize();
       }
-      bar.onpointerdown = e=>bar.setPointerCapture(e.pointerId);
-      bar.onpointermove = e=>{
-        if (!bar.hasPointerCapture(e.pointerId)) return;
-        const rect = root.getBoundingClientRect();
-        const ratio = vertical() ? (e.clientY-rect.top)/rect.height :
-          (direction===1?e.clientX-rect.left:rect.right-e.clientX)/rect.width;
-        adjust(Math.round(100*ratio));
-      };
-      bar.onlostpointercapture = ()=>save();
-      bar.onkeydown = e=>{
-        const [less,more] = vertical() ? ["ArrowUp","ArrowDown"] : ["ArrowLeft","ArrowRight"];
-        if (![less,more,"Home"].includes(e.key)) return;
-        e.preventDefault();
-        adjust(e.key==="Home"?0:Number(bar.getAttribute("aria-valuenow"))+direction*(e.key===more?2:-2));
-        save();
-      };
+      resizeHandle(bar,{
+        start(keyboard) {
+          const initial=current(), vertical=layout(side).key==="pdfHeight";
+          const size=vertical ? root.clientHeight : root.clientWidth;
+          return (dx,dy)=>{
+            const delta=direction*(vertical?dy:dx);
+            const percent=keyboard ? 2*Math.sign(delta) : 100*delta/size;
+            adjust(Math.round((initial+percent)*10)/10);
+          };
+        },
+        reset:()=>adjust(layout(side).initial),
+        save
+      });
     }
+    const bounds=new ResizeObserver(resize);
+    bounds.observe(root);
+    signal.addEventListener("abort",()=>bounds.disconnect());
     stacked.addEventListener("change",resize,{signal});
     const observer = new MutationObserver(resize);
     observer.observe(root,{attributes:true,attributeFilter:["class"]});
@@ -293,5 +332,5 @@ const paperWorkspace = (() => {
     if (reading===saved) guide.scrollTop=reading.scroll || 0;
     return {jump,flush};
   }
-  return {bind,html,method,nav};
+  return {bind,html,method,nav,resizeHandle};
 })();
