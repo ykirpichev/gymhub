@@ -181,7 +181,7 @@ const paperChapters = (() => {
     const bounds=new ResizeObserver(()=>sizeOutline());
     bounds.observe(pdf);
     signal.addEventListener("abort",()=>bounds.disconnect());
-    paperWorkspace.resizeHandle(grip,{
+    paperWorkspace.dragHandle(grip,{
       start() {
         const start=nav.offsetWidth;
         return dx=>{space.outlineWidth=sizeOutline(Math.round(start+dx));};

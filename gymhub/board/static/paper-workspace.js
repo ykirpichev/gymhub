@@ -64,10 +64,10 @@ const paperWorkspace = (() => {
   }
 
   // Measure once at drag start so grabbing either edge of a handle never
-  // jumps the divider. Pointer capture also covers touch and pen drags.
-  function resizeHandle(bar,{start,reset,save}) {
-    bar.title="Drag or use arrow keys to resize. Double-click or press Home to reset.";
-    bar.ondblclick=()=>{reset();save();};
+  // causes a jump. Pointer capture also covers touch and pen drags.
+  function dragHandle(bar,{start,reset,save,action="resize"}) {
+    bar.title=`Drag or use arrow keys to ${action}. Double-click or press Home to reset.`;
+    bar.ondblclick=()=>{reset();save?.();};
     bar.onkeydown=e=>{
       const orientation=bar.getAttribute("aria-orientation");
       if (e.key==="Home") reset();
@@ -77,7 +77,7 @@ const paperWorkspace = (() => {
         start(true)(0,e.key==="ArrowUp"?-16:16);
       else return;
       e.preventDefault();
-      save();
+      save?.();
     };
     bar.onpointerdown=e=>{
       if (e.button!==0 || !e.isPrimary) return;
@@ -89,7 +89,7 @@ const paperWorkspace = (() => {
     };
     bar.onlostpointercapture=()=>{
       bar.onpointermove=null;
-      save();
+      save?.();
     };
   }
 
@@ -302,7 +302,7 @@ const paperWorkspace = (() => {
         space[key]=Math.min(max,Math.max(min,value));
         resize();
       }
-      resizeHandle(bar,{
+      dragHandle(bar,{
         start(keyboard) {
           const initial=current(), vertical=layout(side).key==="pdfHeight";
           const size=vertical ? root.clientHeight : root.clientWidth;
@@ -332,5 +332,5 @@ const paperWorkspace = (() => {
     if (reading===saved) guide.scrollTop=reading.scroll || 0;
     return {jump,flush};
   }
-  return {bind,html,method,nav,resizeHandle};
+  return {bind,html,method,nav,dragHandle};
 })();

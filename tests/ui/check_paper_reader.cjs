@@ -9,7 +9,7 @@ const origin = "http://gymhub.test";
 const loop = require(path.join(dir, "../paper_paths/loopserve.json"));
 
 async function check(browser, width) {
-  const page = await browser.newPage({viewport:{width,height:900}, colorScheme:width < 600 ? "dark" : "light"});
+  const page = await browser.newPage({viewport:{width,height:900}, hasTouch:width<600, colorScheme:width < 600 ? "dark" : "light"});
   page.setDefaultTimeout(8500);
   const errors = [], requests = [];
   page.on("pageerror", e => errors.push(e.message));
@@ -255,11 +255,33 @@ async function check(browser, width) {
   }));
   const corner=explanation.getByRole("button",{name:"Resize explanation"});
   const before=await explanation.boundingBox();
+  const title=explanation.getByRole("button",{name:"Move explanation"});
+  if (width<600) {
+    const touch=await page.context().newCDPSession(page);
+    const {x,y}=await title.boundingBox();
+    const dy=before.y>120 ? -90 : 90;
+    for (const [type,offset] of [["touchStart",0],["touchMove",dy],["touchEnd",dy]])
+      await touch.send("Input.dispatchTouchEvent",{type,touchPoints:type==="touchEnd"?[]:[{x:x+25,y:y+15+offset}]});
+    await touch.detach();
+    assert(Math.abs((await explanation.boundingBox()).y-before.y-dy)<1);
+  } else {
+    await drag(title,140,80);
+    assert.deepEqual(await explanation.boundingBox(),{...before,x:before.x+140,y:before.y+80});
+  }
+  await title.press("Home");
+  assert.deepEqual(await explanation.boundingBox(),before);
+  await drag(title,-width,-900);
+  assert.deepEqual(await explanation.boundingBox(),{...before,x:8,y:8});
+  await title.press("ArrowRight");
+  const movedX=Math.min(24,width-before.width-8);
+  assert.equal((await explanation.boundingBox()).x,movedX);
   const dx=width<600 ? -60 : 90;
   await drag(corner,dx,40);
   await corner.press("ArrowDown");
   const resized=await explanation.boundingBox();
   assert.equal(resized.width,before.width+dx);
+  assert.equal(resized.x,movedX);
+  assert.equal(resized.y,8);
   assert(Math.abs(resized.height-before.height-56)<=1);
   assert(resized.x>=0 && resized.y>=0 && resized.x+resized.width<=width && resized.y+resized.height<=900);
   await explanation.locator(".fa-close").click();
@@ -330,7 +352,12 @@ async function check(browser, width) {
     await quote.evaluate(node=>window.getSelection().selectAllChildren(node));
     await page.getByRole("button",{name:"Explain",exact:true}).click();
     await drag(corner,100,55);
+    await drag(title,width,900);
+    const moved=await explanation.boundingBox();
+    assert(Math.abs(moved.x+moved.width-width+8)<1 && Math.abs(moved.y+moved.height-900+8)<1);
     await shot("explanation");
+    await title.dblclick();
+    assert((await explanation.boundingBox()).x<moved.x);
     await corner.press("Escape");
     await page.reload();
     await page.waitForSelector(".ph-outline [aria-current]");
