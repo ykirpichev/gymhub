@@ -140,49 +140,60 @@ const paperLessons = (() => {
     let trigger,anchor;
     function place() {
       if (!anchor) return;
-      const {width,height}=space.explanation || {};
+      const {width,height}=space.explanationSize || {};
       panel.style.width=width ? width+"px" : "";
       panel.style.height=height ? height+"px" : "";
-      panel.style.left=Math.max(8,Math.min(anchor.left,innerWidth-panel.offsetWidth-8))+"px";
-      panel.style.top=Math.max(8,Math.min(anchor.top,innerHeight-panel.offsetHeight-8))+"px";
+      const left=Math.max(8,Math.min(anchor.left,innerWidth-panel.offsetWidth-8));
+      const top=Math.max(8,Math.min(anchor.top,innerHeight-panel.offsetHeight-8));
+      panel.style.left=left+"px";
+      panel.style.top=top+"px";
+      return {left,top};
     }
     window.addEventListener("resize",place,{signal});
     function floating(rect) {
-      anchor={left:rect.left,top:rect.bottom+6};
       panel.classList.add("fa-floating");
       const grip=document.createElement("button");
       grip.className="fa-resize";
       grip.setAttribute("aria-label","Resize explanation");
       panel.append(grip);
       find(".pr-pdf").append(panel);
-      place();
-      // Choose a side only on open. Flipping sides mid-drag loses the
-      // corner under the pointer when the explanation grows taller.
-      if (anchor.top+panel.offsetHeight>innerHeight-8 && rect.top>panel.offsetHeight+14) {
-        anchor.top=rect.top-panel.offsetHeight-6;
+      function nearPassage() {
+        anchor={left:rect.left,top:rect.bottom+6};
         place();
+        if (anchor.top+panel.offsetHeight>innerHeight-8 && rect.top>panel.offsetHeight+14) {
+          anchor.top=rect.top-panel.offsetHeight-6;
+          place();
+        }
       }
-      const original=anchor;
+      // A taller explanation or smaller window may need a temporary adjustment.
+      // Only deliberate moves change the preferred position.
+      const saved=space.explanationPosition;
+      if (Number.isFinite(saved?.left) && Number.isFinite(saved?.top)) {
+        anchor=saved;
+        place();
+      } else nearPassage();
       paperWorkspace.dragHandle(panel.querySelector(".fa-move"),{
         action:"move",
         start() {
           const {left,top}=panel.getBoundingClientRect();
           return (dx,dy)=>{
             anchor={left:left+dx,top:top+dy};
-            place();
+            space.explanationPosition=place();
+            anchor=space.explanationPosition;
           };
         },
         reset() {
-          anchor=original;
-          place();
-        }
+          delete space.explanationPosition;
+          nearPassage();
+        },
+        save:persist
       });
       paperWorkspace.dragHandle(grip,{
         start() {
-          const {offsetWidth:w,offsetHeight:h,offsetLeft:left,offsetTop:top}=panel;
+          const {width:w,height:h,left,top}=panel.getBoundingClientRect();
           anchor={left,top};
           return (dx,dy)=>{
-            space.explanation={
+            space.explanationSize={
               width:Math.min(innerWidth-16,Math.max(220,Math.round(w+dx))),
               height:Math.min(innerHeight-16,Math.max(110,Math.round(h+dy)))
             };
@@ -190,7 +201,7 @@ const paperLessons = (() => {
           };
         },
         reset() {
-          delete space.explanation;
+          delete space.explanationSize;
           place();
         },
         save:persist

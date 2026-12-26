@@ -223,6 +223,11 @@ const paperStudy = (() => {
     const owner = key(id);
     if (doc.workspace?.version!==paper.guide.version) doc.workspace = {version:paper.guide.version};
     const space = doc.workspace;
+    // Older popup sizes shared a key with text saved in the notebook.
+    if (Number.isFinite(space.explanation?.width) && Number.isFinite(space.explanation?.height)) {
+      space.explanationSize ??= space.explanation;
+      delete space.explanation;
+    }
     const find = selector => root.querySelector(selector);
     const tools = find(".ps-tools");
     const status = tools.querySelector("[role=status]");
