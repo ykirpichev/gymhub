@@ -162,7 +162,22 @@ const paperLessons = (() => {
         anchor.top=rect.top-panel.offsetHeight-6;
         place();
       }
-      paperWorkspace.resizeHandle(grip,{
+      const original=anchor;
+      paperWorkspace.dragHandle(panel.querySelector(".fa-move"),{
+        action:"move",
+        start() {
+          const {left,top}=panel.getBoundingClientRect();
+          return (dx,dy)=>{
+            anchor={left:left+dx,top:top+dy};
+            place();
+          };
+        },
+        reset() {
+          anchor=original;
+          place();
+        }
+      });
+      paperWorkspace.dragHandle(grip,{
         start() {
           const {offsetWidth:w,offsetHeight:h,offsetLeft:left,offsetTop:top}=panel;
           anchor={left,top};
@@ -203,10 +218,14 @@ const paperLessons = (() => {
         ["Terms in this passage",null,related.map(t=>{const [name,,text]=describe(t,id);return name+" — "+text;}).join("\n\n")] :
         ["Selected passage",null,available ? "Ask the tutor to unpack the wording or work through a specific step." :
           "This excerpt isn’t covered by the guide. Open Discuss for the paper’s worked example and evidence."]);
-      panel.innerHTML=`<button class="fa-close" aria-label="Close explanation">×</button>
-        <b>${esc(label)}</b><p>${esc(meaning)}</p>
+      const closeButton='<button class="fa-close" aria-label="Close explanation">×</button>';
+      const body=`<p>${esc(meaning)}</p>
         ${!page?"":`<button data-original>See p. ${page}</button>`}
         ${available?'<button data-followup>Ask about this passage</button>':""}`;
+      panel.innerHTML=note?.page ?
+        `<div class="fa-heading"><button class="fa-move" aria-label="Move explanation" aria-describedby="fa-explanation-title"><b id="fa-explanation-title">${esc(label)}</b></button>${closeButton}</div>
+         <div class="fa-content">${body}</div>` :
+        `${closeButton}<b>${esc(label)}</b>${body}`;
       const close=()=>{hide();trigger?.focus({preventScroll:true});};
       panel.querySelector(".fa-close").onclick=close;
       panel.onkeydown=e=>{if(e.key==="Escape") close();};
@@ -218,10 +237,6 @@ const paperLessons = (() => {
             "Explain the selected passage in plain language. Walk through the missing reasoning and connect it to the current question."},0);
       });
       if (note?.page) {
-        const content=document.createElement("div");
-        content.className="fa-content";
-        content.append(...panel.childNodes);
-        panel.append(content);
         floating(window.getSelection().getRangeAt(0).getBoundingClientRect());
       } else {
         panel.classList.remove("fa-floating");
