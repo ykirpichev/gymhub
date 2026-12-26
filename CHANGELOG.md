@@ -6,6 +6,7 @@ All notable changes to Human Gym are recorded here. The format follows [Keep a C
 
 ### Added
 
+- Drag the dividers in the paper reader to resize the outline and Reading companion. Drag the bottom-right corner of a passage explanation to resize it. The browser remembers your sizes for each paper. Double-click a handle to reset it.
 - **Up next** recommends papers on Home, in the library and when you finish reading. Choose **Remind me tomorrow** to bring a paper back to the top of the list in this browser, with an optional calendar alert.
 - The [Rattle course](https://gymhub.dev/gyms/rattle/merge_design) proves more of its project chapters. Counting distinct IDs with two threads, polling an async function and recording a countdown now come with a proof, and a new exercise proves how long a retry queue waits. 74 of the 115 exercises are proved.
 - Study plans take submissions. **Submit** on a Python coding step runs the course's tests, and a pass, a correct answer or solving the exercise in its course completes the step. Steps in other languages open the course editor. "Ask about this step" shows formulas and formatting. Members without a worker see *Cloud grading* where Python or GPU runs are graded for them.
