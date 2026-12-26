@@ -12,6 +12,7 @@ const guestTransfer = (() => {
       const [name, ...rest] = key.split(":");
       return ["gymhub", name, "v1", uid, ...rest].join(":");
     }
+    if (key === "paper-goal") return "gymhub:paper-goal:v1:" + encodeURIComponent(uid);
     if (key === "paper-reminders") return "gymhub:paper-reminders:v1:" + encodeURIComponent(uid);
     if (key === "prep") return "gymhub:prep:" + uid;
     if (/^transformer:[\w-]+$/.test(key)) return "gymhub:transformer:" + uid + ":" + key.slice(12);
@@ -83,12 +84,17 @@ const guestTransfer = (() => {
     if (member === null || member === guest) return guest;
     if (key === "last" || key === "resume" || key === "plans:focus" || key.startsWith("lang:")) return guest;
     if (["skills","skills:pending","mistakes"].includes(key)) return mergeHistory(key, member, guest);
+    if (key === "paper-goal") return member;
     if (key === "paper-reminders") return JSON.stringify({...JSON.parse(guest), ...JSON.parse(member)});
     if (key.startsWith("papers:")) {
       const a = JSON.parse(member), b = JSON.parse(guest);
       const done = union(a.done, b.done);
+      const previousFinishes = union(a.previousFinishes,b.previousFinishes);
+      if (a.finishedAt && b.finishedAt && a.finishedAt !== b.finishedAt)
+        previousFinishes.push(Math.min(a.finishedAt,b.finishedAt));
       // A member's first prediction and first recall outcome stay frozen.
-      return JSON.stringify({...b,...a,done,skipped:union(a.skipped,b.skipped).filter(id=>!done.includes(id)),
+      return JSON.stringify({...b,...a,done,previousFinishes,finishedAt:Math.max(a.finishedAt || 0,b.finishedAt || 0) || undefined,
+        skipped:union(a.skipped,b.skipped).filter(id=>!done.includes(id)),
         predictions:{...b.predictions,...a.predictions}, recall:a.recall ?? b.recall});
     }
     if (key.startsWith("paper-study:")) {

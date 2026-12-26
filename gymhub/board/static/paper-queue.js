@@ -137,14 +137,20 @@ const paperQueue = (() => {
     const scope = key();
     entries ??= await paperPaths.entries();
     if (!root.isConnected || scope !== key()) return;
+    root.innerHTML = `<section class="paper-queue" aria-label="Up next">
+      <div class="pq-week"></div><div class="pq-content"></div>
+    </section>`;
+    const content = root.querySelector(".pq-content");
+    const updateGoal = paperGoal.mount(root.querySelector(".pq-week"), entries);
     function draw() {
       if (!root.isConnected || scope !== key()) return;
       const rows = rank(entries, current, reminders());
       const picks = rows.slice(0, current ? 1 : 3);
       const pending = current ? [] : rows.filter(row => row.date && row !== picks[0]);
       const first = picks[0];
+      updateGoal(first?.card);
       if (!first) {
-        root.innerHTML = current ? '<p class="small">You’re caught up. <a href="#/papers">Browse papers →</a></p>' : "";
+        content.innerHTML = current ? '<p class="small">You’re caught up. <a href="#/papers">Browse papers →</a></p>' : "";
         return;
       }
       const {card, reason, minutes, resume, due} = first;
@@ -155,8 +161,7 @@ const paperQueue = (() => {
           <a download="gymhub-${card.id}.ics" href="${esc(calendar(row))}">Add to calendar · 9 AM</a>`) +
           `<button type="button" data-cancel="${card.id}">${due ? "Dismiss" : "Cancel reminder"}</button>`;
       }
-      root.innerHTML = `<section class="paper-queue" aria-label="Up next">
-        <div class="pq-main">
+      content.innerHTML = `<div class="pq-main">
           <h2>${studioIcon(due ? "calendar" : "book")} Up next</h2>
           <div class="pq-meta">${esc(reason)}${minutes ? " · "+esc(minutes)+" min" : ""}</div>
           <h3>${esc(card.title)}</h3>
@@ -174,18 +179,17 @@ const paperQueue = (() => {
         ${pending.length ? `<div class="pq-pending"><b>Reading reminders</b>
           ${pending.map(row => `<div class="pq-actions"><a href="${href(row.card.id)}">${esc(row.card.title)}</a>
             ${row.due ? "Due now" : ""}${action(row)}</div>`).join("")}</div>` : ""}
-        <div class="pq-status" role="status"></div>
-      </section>`;
+        <div class="pq-status" role="status"></div>`;
     }
     root.onclick = event => {
       const button = event.target.closest("[data-remind],[data-cancel]");
       if (!button || key() !== scope) return;
       const {remind, cancel} = button.dataset;
       if (!schedule(remind || cancel, remind ? day(tomorrow()) : null)) {
-        root.querySelector("[role=status]").textContent = "Couldn’t save the change. Check your browser storage.";
+        content.querySelector("[role=status]").textContent = "Couldn’t save the change. Check your browser storage.";
         return;
       }
-      const status = root.querySelector("[role=status]");
+      const status = content.querySelector("[role=status]");
       status.textContent = remind ? "Reminder set for tomorrow." : "Reminder removed.";
       root.querySelector(remind ? "[data-cancel]" : ".button")?.focus({preventScroll:true});
     };
