@@ -206,7 +206,7 @@ async function check(browser, width) {
   await page.evaluate(width=>{
     const key="gymhub:paper-study:v1:"+JSON.stringify(["ana","flash-attention"]);
     const explanation=width<600 ? "My saved explanation" : {width:360,height:205};
-    localStorage.setItem(key,JSON.stringify({mode:"quick",notes:[],workspace:{version:"2205.14135v2",explanation}}));
+    localStorage.setItem(key,JSON.stringify({mode:"quick",notes:[],workspace:{version:"2205.14135v2",explanation,pdfThree:26,chatThree:33}}));
   },width);
   await page.goto(origin + "/#/papers/flash-attention/guide");
   await page.locator(".pr-chart").filter({hasText:"40.3 GB"}).waitFor();
@@ -244,13 +244,28 @@ async function check(browser, width) {
   await page.selectOption(".pw-nav select","problem");
   await source(6);
   if (width>=1000) {
+    const guide=page.locator(".pr-guide"), pdf=page.locator(".pr-pdf");
+    const before=await pdf.boundingBox();
     await page.click("[data-companion]");
-    await page.waitForSelector(".pw-chat-grip");
-    const bounds = await page.locator(".pr-guide, .pr-pdf, .ps-dialog").evaluateAll(els=>
+    await page.waitForSelector(".ps-dialog[open]");
+    assert(await guide.isHidden());
+    assert.equal(await page.locator(".pr-reader > .pw-grip").count(),1);
+    assert.deepEqual(await pdf.boundingBox(),before);
+    await shot("discussion");
+    const bounds = await page.locator(".pr-reader > :is(.pr-guide,.pr-pdf,.ps-dialog):visible").evaluateAll(els=>
       els.map(el=>[el.getBoundingClientRect().bottom,el.scrollWidth-el.clientWidth]));
-    assert.equal(bounds.length,3);
+    assert.equal(bounds.length,2);
     assert(bounds.every(([bottom,overflow])=>bottom<=900 && overflow<=1));
+    await grip.press("ArrowRight");
+    assert((await pdf.boundingBox()).width>before.width);
+    await grip.press("Home");
+    await page.getByRole("tab",{name:"Code"}).click();
+    assert(await guide.isHidden());
+    await page.getByRole("tab",{name:"Reading companion"}).click();
+    assert(await guide.isHidden());
     await page.click("[data-close-study]");
+    await guide.waitFor();
+    assert.deepEqual(await pdf.boundingBox(),before);
   }
   const passage = page.locator(".ps-text[data-page='6'] span").filter({hasText:/[a-z]{3}/i}).first();
   await passage.scrollIntoViewIfNeeded();
@@ -303,6 +318,7 @@ async function check(browser, width) {
   assert.equal((await explanation.boundingBox()).width,before.width);
   await explanation.locator("[data-followup]").click();
   const context=await page.locator(".pt-context pre").textContent();
+  if (width>=1000) assert(await page.locator(".pr-guide").isHidden());
   assert.match(context,/Selected text on p. 6/);
   assert.match(context,/GymHub guide, Why is attention expensive/);
   await page.click("[data-close-study]");
@@ -425,6 +441,12 @@ async function check(browser, width) {
     assert(await page.locator(".pr-guide").isHidden());
     assert.deepEqual(await sizes(),resized);
     await page.click('#ph-help [data-ask="3"]');
+    await page.setViewportSize({width:980,height:900});
+    await page.waitForSelector(".ps-dialog:modal #ph-help");
+    await page.setViewportSize({width,height:900});
+    await page.waitForSelector(".ps-dialog:not(:modal) #ph-help");
+    assert(await page.locator(".pr-guide").isHidden());
+    assert.deepEqual(await sizes(),resized);
     await outline.press("ArrowLeft");
     assert.equal((await sizes())[2],nav+54);
     await grip.press("Home");

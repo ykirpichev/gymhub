@@ -77,7 +77,7 @@ On desktop the guide opens alongside the original PDF. The PDF scrolls continuou
 
 The bar above the PDF walks through the passages of the open step, in citation order. The right arrow highlights the following passage and marks its citation in the guide. Below 600 pixels the PDF stays closed until the reader taps a citation or **PDF**.
 
-Each pane scrolls separately. Drag the divider or use the arrow keys to resize it. Home restores the default split. Below 800 pixels the PDF sits above the guide and the divider moves vertically. At 1,000 pixels and up, **Ask about this step** opens a third pane. On smaller screens the discussion opens over the reader.
+Each pane scrolls separately. Drag the divider or use the arrow keys to resize it. Home restores the default split. Below 800 pixels the PDF sits above the guide and the divider moves vertically. At 1,000 pixels and up, **Ask about this step** replaces the guide beside the PDF. Closing the discussion returns to the same guide step. The PDF keeps its width. On smaller screens the discussion opens over the reader.
 
 The PDF loads directly from arXiv using the pinned PDF.js build. `paper-scroll.js` renders visible pages and adjacent pages, keeping original page margins on reviewed papers to stabilize jumps. Saved positions use a page and a fractional offset so resizing and zooming keep the same passage in view. The guide remains usable if the PDF cannot load.
 

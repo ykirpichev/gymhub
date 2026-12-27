@@ -301,7 +301,7 @@ const paperThreads = (() => {
         }
       };
     }
-    return {start,active};
+    return {start};
   }
   return {bind};
 })();

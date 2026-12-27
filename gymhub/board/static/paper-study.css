@@ -121,9 +121,8 @@
 #ph-help details [data-chapter] { font-size:15px; }
 #ph-help details p { font-size:14px; }
 @media (min-width:1000px) {
-  .ph-reading.pw-chat .pr-guide,.ph-reading.pw-chat .pw-chat-grip,.ph-reading .pr-tour,
+  .ph-reading .pr-tour,
   .ph-reading .pr-tools :is(strong,[data-pin],[data-close]) { display:none; }
-  .ph-reading.pw-chat .ps-dialog[open] { flex:1; }
   .ph-reading.pr-reader.pr-split .pr-pdf[open] {
     display:grid; grid-template-rows:auto minmax(0,1fr); grid-template-columns:auto minmax(0,1fr);
     border-color:#303134; background:#28292c;

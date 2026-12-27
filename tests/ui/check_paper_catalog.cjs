@@ -76,6 +76,15 @@ async function check(browser,width) {
       await page.click('[data-node="1"]');
       await page.click("[data-branch]");
       assert.equal(await page.innerText(".ps-dialog blockquote"),await page.innerText(".pw-detail"));
+      if (width>=1000) {
+        assert(await page.locator(".pr-guide").isHidden());
+        await page.reload();
+        await summary.waitFor();
+        assert(await page.locator(".ps-dialog").isHidden(),"an old discussion covered the guide");
+        await page.click("[data-companion]");
+        await page.waitForSelector(".ps-dialog blockquote");
+        assert(await page.locator(".pr-guide").isHidden());
+      }
       await page.click("[data-close-study]");
       assert.equal(await summary.locator(".pr-flow li").count(),3);
       assert((await summary.innerText()).includes(steps[2].claims[0][0]));
