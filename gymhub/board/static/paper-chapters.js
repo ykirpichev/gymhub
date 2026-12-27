@@ -204,6 +204,8 @@ const paperChapters = (() => {
     pdf.querySelector(".pr-tools").prepend(toggle);
     const version=paper.guide.version;
     let tree,items,active,tab,loading,request=0,opened,params;
+    // On phones, choosing a chapter temporarily closes the companion to show the PDF.
+    let mobileChapter=false,pendingPassage;
     const sources=new Map();
     function evidence(item) {
       if (!sources.has(item)) {
@@ -278,6 +280,7 @@ const paperChapters = (() => {
     }
     function choose(item) {
       if (!wide.matches) {
+        mobileChapter=true;
         highlight(item);
         close();
         return viewer.chapter(item);
@@ -379,6 +382,11 @@ const paperChapters = (() => {
         if (signal.aborted) return;
         render();
         if (enabled()) {
+          if (pendingPassage) {
+            const passage=pendingPassage;
+            pendingPassage=null;
+            return askPassage(passage);
+          }
           const entry=items[space.chapter?.index] || tree[0];
           highlight(entry);
           requestAnimationFrame(()=>{if(tab==="help") highlight(active);});
@@ -410,7 +418,7 @@ const paperChapters = (() => {
       const current=settings();
       const matches=new Map();
       for (const t of space.threads) {
-        if (!t.parent && t.pick?.chapter && JSON.stringify(t.params)===current)
+        if (!t.parent && t.pick?.chapter && !t.pick.raw && JSON.stringify(t.params)===current)
           matches.set(t.pick.page+" "+t.pick.label,t.channels[0]);
       }
       for (const button of panel.querySelectorAll("[data-ask]")) {
@@ -435,10 +443,12 @@ const paperChapters = (() => {
     function show(next) {
       tab=next;
       if (!tab || tab==="chat") {
+        pendingPassage=null;
         detach();
         root.classList.remove("ph-reading");
       }
       if (tab!=="help") return;
+      mobileChapter=false;
       const opening=!enabled();
       root.classList.add("ph-reading");
       if (!items && !loading) load();
@@ -464,8 +474,18 @@ const paperChapters = (() => {
       input.focus();
       input.setSelectionRange(input.value.length,input.value.length);
     }
-    async function ask(item,quote="") {
-      const toggle=opened===item;
+    function chapterAt(page,top) {
+      return items.findLast(item=>item.page<page || (item.page===page && item.top<=top+.005)) || tree[0];
+    }
+    function askPassage(passage) {
+      if (!enabled() && !mobileChapter) return false;
+      if (tab!=="help") openReference("help");
+      if (!items) pendingPassage=passage;
+      else ask(chapterAt(passage.page,passage.pageTop),"",passage);
+      return true;
+    }
+    async function ask(item,quote="",passage) {
+      const toggle=opened===item && !passage;
       if (toggle && quote && host.closest(".ph-thread")) return insertQuote(quote);
       detach();
       if (toggle && !quote) return;
@@ -478,15 +498,18 @@ const paperChapters = (() => {
       highlight(item,false);
       button.setAttribute("aria-expanded","true");
       counts();
-      const pick={page:item.page,label:item.title,quote:item.summary||item.title,chapter:{pages:[]}};
+      let chapter={pages:[]};
       if (available) {
         button.setAttribute("aria-busy","true");
         button.querySelector("span").textContent="Loading…";
-        try { pick.chapter={...await evidence(item)}; }
+        try { chapter={...await evidence(item)}; }
         catch { /* A cached summary still works when the PDF is offline. */ }
       }
       if (signal.aborted || token!==request || !modal.open) return;
-      if (tip && !tip.hidden) pick.chapter.example=tip.querySelector("p").textContent;
+      if (tip && !tip.hidden) chapter.example=tip.querySelector("p").textContent;
+      const pick=passage ?
+        {...passage,label:item.title,chapter:{...chapter,startPage:item.page,summary:item.summary}} :
+        {page:item.page,label:item.title,quote:item.summary||item.title,chapter};
       button.removeAttribute("aria-busy");
       slot.append(host);
       host.hidden=false;
@@ -500,10 +523,10 @@ const paperChapters = (() => {
     }
     root.addEventListener("paperposition",({detail:{page,top}})=>{
       if (!items || tab!=="help" || !wide.matches) return;
-      const item=items.findLast(item=>item.page<page || (item.page===page && item.top<=top+.005)) || tree[0];
+      const item=chapterAt(page,top);
       if (item!==active) highlight(item);
     },{signal});
-    return {show,inline:()=>!!opened,active:enabled};
+    return {show,askPassage,inline:()=>!!opened,active:enabled};
   }
   return {bind,outline,extract};
 })();

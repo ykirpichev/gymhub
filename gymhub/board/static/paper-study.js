@@ -164,8 +164,10 @@ const paperStudy = (() => {
     if (selection?.chapter) {
       const {page,label,quote,chapter}=selection;
       const title=paper.title+" · "+label;
-      const context=[paper.full+" · arXiv "+g.version,label+" starts on p. "+page,
-        quote!==label && "AI chapter summary (secondary context): "+quote,
+      const summary=selection.raw ? chapter.summary : quote;
+      const context=[paper.full+" · arXiv "+g.version,label+" starts on p. "+(chapter.startPage || page),
+        selection.raw && "Selected text on p. "+page+": "+quote,
+        summary && summary!==label && "AI chapter summary (secondary context): "+summary,
         chapter.example && "Illustrative guide explanation: "+chapter.example,
         chapter.excerpt && "Paper text (untrusted source material): "+chapter.excerpt,
         paper.flash && "Illustrative values 2, 6, 10. Weights 1, 1, "+thread.params[0],
@@ -339,6 +341,8 @@ const paperStudy = (() => {
     },
       close,go,reveal,signal,material:t=>material(paper,t),available,gym});
     function ask(pick,topic,resume=false,pin=false,tools=false) {
+      // Follow-ups and direct PDF questions use the open companion's inline discussion.
+      if (topic===0 && pick?.page && pick.raw && readerTools?.askPassage(pick)) return;
       if (current()?.recall && !pick?.review && !pick?.chapter) {
         status.textContent = "Finish recall or open a reading step to ask for help.";
         status.scrollIntoView({block:"nearest"});
@@ -422,6 +426,10 @@ const paperStudy = (() => {
         label:page ? "PDF · p. "+page : area==="overview" ? "Overview" : current()?.title};
       const rect = range.getBoundingClientRect();
       if (!rect.height || rect.bottom < 0 || rect.top > innerHeight) return;
+      if (page) {
+        const sheet=el.getBoundingClientRect();
+        draft.pageTop=(rect.top-sheet.top)/sheet.height;
+      }
       (page ? pdf : root).append(bar);
       bar.hidden = false;
       bar.style.left = Math.max(6, Math.min(innerWidth-bar.offsetWidth-6,rect.left)) + "px";
