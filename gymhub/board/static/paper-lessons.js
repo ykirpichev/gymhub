@@ -245,6 +245,7 @@ const paperLessons = (() => {
         hide();
         ask({area:id,quote,label,...note,source:page || undefined,local:page ? meaning : undefined,topic:0,
           prompt:term ? "What does “"+quote+"” mean in this step? Show how it is used in a small example." :
+            note?.page ? "Explain the selected passage in plain language. How does it relate to this section?" :
             "Explain the selected passage in plain language. Walk through the missing reasoning and connect it to the current question."},0);
       });
       if (note?.page) {

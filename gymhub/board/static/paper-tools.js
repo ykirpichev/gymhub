@@ -205,7 +205,7 @@ print(full, tiled, abs(full - tiled))`
     }
     root.addEventListener("change",e=>{if (controls.includes(e.target)) update();},{signal});
     root.querySelector(".ps-lab [data-reset]")?.addEventListener("click",update,{signal});
-    return {show,open:()=>openReference("help")};
+    return {show,open:()=>openReference("help"),askPassage:chapters.askPassage};
   }
   return {bind};
 })();
