@@ -81,6 +81,10 @@ const paperWorkspace = (() => {
     };
     bar.onpointerdown=e=>{
       if (e.button!==0 || !e.isPrimary) return;
+      // A moving handle can uncover a link under the initial pointer position.
+      // Prevent the browser's native link drag from cancelling pointer capture.
+      e.preventDefault();
+      bar.focus({preventScroll:true});
       const move=start(false);
       bar.setPointerCapture(e.pointerId);
       bar.onpointermove=event=>{

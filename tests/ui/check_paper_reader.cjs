@@ -198,6 +198,12 @@ async function check(browser, width) {
     await page.click("#step-recall summary");
     await source(10);
   } else await page.click("[data-close]");
+  // Older versions used the notebook explanation field for popup dimensions.
+  await page.evaluate(width=>{
+    const key="gymhub:paper-study:v1:"+JSON.stringify(["ana","flash-attention"]);
+    const explanation=width<600 ? "My saved explanation" : {width:360,height:205};
+    localStorage.setItem(key,JSON.stringify({mode:"quick",notes:[],workspace:{version:"2205.14135v2",explanation}}));
+  },width);
   await page.goto(origin + "/#/papers/flash-attention/guide");
   await page.locator(".pr-chart").filter({hasText:"40.3 GB"}).waitFor();
   if (width<600) await page.click("[data-open-paper]");
@@ -255,6 +261,7 @@ async function check(browser, width) {
   }));
   const corner=explanation.getByRole("button",{name:"Resize explanation"});
   const before=await explanation.boundingBox();
+  if (width>=1000) assert.equal(before.height,205);
   const title=explanation.getByRole("button",{name:"Move explanation"});
   if (width<600) {
     const touch=await page.context().newCDPSession(page);
@@ -287,7 +294,7 @@ async function check(browser, width) {
   await explanation.locator(".fa-close").click();
   await passage.evaluate(node=>window.getSelection().selectAllChildren(node));
   await page.getByRole("button",{name:"Explain",exact:true}).click();
-  assert.equal((await explanation.boundingBox()).width,resized.width);
+  assert.deepEqual(await explanation.boundingBox(),resized);
   await corner.dblclick();
   assert.equal((await explanation.boundingBox()).width,before.width);
   await explanation.locator("[data-followup]").click();
@@ -301,6 +308,8 @@ async function check(browser, width) {
   for (const reload of [false,true]) {
     if (reload) await page.reload();
     await page.click("[data-notebook]");
+    assert.equal(await page.getByText("My saved explanation",{exact:true}).count(),width<600?1:0);
+    assert.equal(await page.getByText("[object Object]",{exact:true}).count(),0);
     await page.getByText("Go to passage",{exact:true}).click();
     await page.waitForSelector(".pr-pdf[open] .ps-text[data-page='6']");
     await page.waitForFunction(()=>CSS.highlights.get("paper-notes")?.size===1);
@@ -348,20 +357,42 @@ async function check(browser, width) {
     await page.click(".ph-toggle");
     await shot("resized");
     const quote=page.locator(".ps-text[data-page='4'] span").filter({hasText:/Attention/i}).first();
-    await quote.scrollIntoViewIfNeeded();
-    await quote.evaluate(node=>window.getSelection().selectAllChildren(node));
-    await page.getByRole("button",{name:"Explain",exact:true}).click();
+    async function explainQuote() {
+      await quote.scrollIntoViewIfNeeded();
+      await quote.evaluate(node=>window.getSelection().selectAllChildren(node));
+      await page.getByRole("button",{name:"Explain",exact:true}).click();
+      return explanation.boundingBox();
+    }
+    // The page 6 position survives a size reset and a different passage on page 4.
+    const next=await explainQuote();
+    assert.equal(next.x,movedX);
+    assert.equal(next.y,8);
     await drag(corner,100,55);
     await drag(title,width,900);
     const moved=await explanation.boundingBox();
     assert(Math.abs(moved.x+moved.width-width+8)<1 && Math.abs(moved.y+moved.height-900+8)<1);
     await shot("explanation");
-    await title.dblclick();
-    assert((await explanation.boundingBox()).x<moved.x);
-    await corner.press("Escape");
     await page.reload();
     await page.waitForSelector(".ph-outline [aria-current]");
     assert.deepEqual(await sizes(),resized);
+    await page.click('.ph-outline [data-chapter="4"]');
+    assert.deepEqual(await explainQuote(),moved);
+    await page.setViewportSize({width:1100,height:600});
+    await page.waitForFunction(()=>{
+      const box=document.querySelector(".fa-floating").getBoundingClientRect();
+      return box.right<=innerWidth && box.bottom<=innerHeight;
+    });
+    await page.setViewportSize({width,height:900});
+    await page.waitForFunction(x=>document.querySelector(".fa-floating").getBoundingClientRect().x===x,moved.x);
+    assert.deepEqual(await explanation.boundingBox(),moved);
+    await title.dblclick();
+    const reset=await explanation.boundingBox();
+    assert(reset.x<moved.x && reset.width===moved.width);
+    await corner.press("Escape");
+    const reopened=await explainQuote();
+    assert.equal(reopened.x,reset.x);
+    assert.equal(reopened.width,reset.width);
+    await title.press("Escape");
     await outline.press("ArrowLeft");
     assert.equal((await sizes())[2],nav+54);
     await grip.press("Home");
