@@ -33,6 +33,19 @@ async function check(browser, width) {
   const fits = async () => assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
   const queue = page.locator(".paper-queue:visible");
   const pick = queue.locator("h3");
+  const goal = queue.getByLabel("Weekly reading goal");
+  const progress = queue.locator(".pq-week-track b");
+  const goalMessage = queue.locator(".pq-week [role=status]");
+  const history = queue.locator(".pq-week details");
+  const preview = async name => {
+    if (!process.env.GYMHUB_LESSON_PREVIEW) return;
+    await queue.evaluate(el=>el.scrollIntoView({block:"center"}));
+    await queue.screenshot({path:path.join(process.env.GYMHUB_LESSON_PREVIEW,name+"-"+width+".png")});
+  };
+  await page.goto(origin + "/#/");
+  assert.equal(await progress.innerText(),"0 of 3 papers");
+  await goal.selectOption("2");
+  assert.equal(await page.locator("#week-goal").inputValue(),"");
   const reminder = queue.locator("[data-remind]");
   const cancel = queue.locator("[data-cancel]");
   await page.goto(origin + "/#/papers/flash-attention/guide");
@@ -43,6 +56,11 @@ async function check(browser, width) {
   await page.click("[data-finish]");
   assert.equal(await pick.innerText(),"StrideKV");
   assert.match(await queue.innerText(),/Related to FlashAttention/);
+  assert.equal(await progress.innerText(),"1 of 2 papers");
+  assert.match(await goalMessage.innerText(),/Finish StrideKV/);
+  assert.equal(await goal.inputValue(),"2");
+  assert.equal(await history.locator("ol").isVisible(),false);
+  await preview("finish");
   await fits();
   await reminder.click();
   const calendar = decodeURIComponent(await queue.locator("[download]").getAttribute("href"));
@@ -52,6 +70,7 @@ async function check(browser, width) {
   await reminder.click();
   await page.goto(origin + "/#/");
   assert.equal(await pick.innerText(),"StrideKV");
+  assert.equal(await progress.innerText(),"1 of 2 papers");
   assert.equal(await queue.locator(".pq-more a").count(),2);
   assert.equal(await queue.locator('a[href*="flash-attention"]').count(),0);
   await fits();
@@ -61,11 +80,12 @@ async function check(browser, width) {
   await queue.getByText(/Reading reminder/).waitFor();
   await page.reload();
   assert.match(await queue.innerText(),/Reading reminder/);
-  if (process.env.GYMHUB_LESSON_PREVIEW) await queue.screenshot({
-    path:path.join(process.env.GYMHUB_LESSON_PREVIEW,"up-next-"+width+".png")});
+  await preview("up-next");
+  assert.equal(await progress.innerText(),"1 of 2 papers");
   uid = "max";
   await page.reload();
   await pick.waitFor();
+  assert.equal(await progress.innerText(),"0 of 3 papers");
   assert.doesNotMatch(await queue.innerText(),/Reading reminder/);
   await page.evaluate(() => {
     const entry = {at:Date.now(), due:Date.now()+86400000, stage:0, ok:false, arxiv:"2612.21771"};
@@ -76,6 +96,11 @@ async function check(browser, width) {
   assert.match(await queue.innerText(),/Practice a concept from RSI-Drift/);
   await page.goto(origin+"/guest#/papers");
   assert.doesNotMatch(await queue.innerText(),/Reading reminder/);
+  assert.equal(await progress.innerText(),"0 of 3 papers");
+  await goal.selectOption("0");
+  assert.equal(await queue.getByRole("progressbar").count(),0);
+  await page.reload();
+  assert.equal(await goal.inputValue(),"0");
   await reminder.click();
   assert((await queue.locator("[download]").getAttribute("href")).includes(encodeURIComponent("/guest#/papers/")));
   await cancel.click();
@@ -87,9 +112,20 @@ async function check(browser, width) {
   assert.equal(await page.locator("#nav-papers[data-reminder]").count(),0);
   await page.click("[data-chapter-finish] > button");
   assert.equal(await pick.innerText(),"LoopServe");
+  assert.equal(await progress.innerText(),"2 of 2 papers");
+  assert.match(await goalMessage.innerText(),/Goal met/);
   await fits();
   await page.goto(origin+"/#/papers");
   assert.equal(await pick.innerText(),"LoopServe");
+  await history.locator("summary").click();
+  assert.match(await history.innerText(),/FlashAttention/);
+  assert.match(await history.innerText(),/StrideKV/);
+  await preview("history");
+  await fits();
+  await goal.selectOption("1");
+  assert.match(await goalMessage.innerText(),/1 paper beyond/);
+  assert.equal(await queue.getByRole("progressbar").getAttribute("aria-valuenow"),"1");
+  await goal.selectOption("2");
   assert.equal(await page.evaluate(()=>localStorage.getItem("gymhub:paper-reminders:v1:ana")),null);
   assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem("gymhub:papers:v2:ana:stridekv")).done),[]);
   await reminder.click();
@@ -102,10 +138,50 @@ async function check(browser, width) {
   assert.match(await queue.innerText(),/Saved for later/);
   assert.match(await queue.locator(".pq-pending").innerText(), /LoopServe/);
   await cancel.click();
+  // Restarting a guide keeps its credit, including when the same paper is finished twice.
+  await page.goto(origin+"/#/papers/flash-attention/guide");
+  await page.locator(".paper-reset").click();
+  await page.waitForSelector("#step-problem:not(.done)");
+  await page.goto(origin+"/#/papers");
+  assert.equal(await progress.innerText(),"2 of 2 papers");
+  await page.goto(origin+"/#/papers/flash-attention/guide");
+  for (const id of ["problem","new","equation","backward"]) await page.click("#step-"+id+" .paper-next");
+  await page.click("[data-finish]");
+  assert.equal(await progress.innerText(),"2 of 2 papers");
+  // Sunday is 23 hours long. Monday midnight must still start a fresh week.
+  await page.goto(origin+"/#/");
+  assert.equal(await progress.innerText(),"2 of 2 papers");
+  await page.clock.fastForward(23*60*60*1000);
+  assert.equal(await progress.innerText(),"0 of 2 papers");
+  await history.locator("summary").click();
+  assert.match(await history.locator("li").nth(1).innerText(),/2 papers/);
   await page.evaluate(()=>{ Storage.prototype.setItem = () => {throw Error("disabled");}; });
+  await goal.selectOption("4");
+  assert.equal(await goal.inputValue(),"2");
+  assert.match(await queue.locator("[role=alert]").innerText(),/Couldn’t save/);
   await reminder.click();
   assert.match(await queue.innerText(),/Couldn’t save/);
   assert.equal(await cancel.count(),0);
+  // A full browser store still shows the finish for this session.
+  await page.goto(origin+"/#/papers/rsi-drift");
+  await page.click("[data-chapter-finish] > button");
+  assert.equal(await progress.innerText(),"1 of 2 papers");
+  assert.match(await queue.locator("[role=alert]").innerText(),/until reload/);
+
+  await page.reload();
+  // Existing dated completions count even with an exhausted queue. Alternate
+  // IDs for the same source and undated legacy progress must not inflate it.
+  await page.evaluate(items => {
+    for (const card of items)
+      localStorage.setItem("gymhub:papers:v2:ana:"+card.id, JSON.stringify({done:[], finishedAt:Date.now()}));
+    localStorage.setItem("gymhub:papers:v2:ana:other-path", JSON.stringify({done:[],finishedAt:Date.now(),
+      reading:{arxiv:items[0].arxiv+"v2",title:"Alternate copy"}}));
+    localStorage.setItem("gymhub:papers:v2:ana:old", JSON.stringify({done:["recall"]}));
+  },cards);
+  await page.goto(origin+"/#/papers");
+  await page.reload();
+  assert.equal(await progress.innerText(),"4 of 2 papers");
+  assert.equal(await pick.count(),0);
   await page.close();
 }
 (async () => {

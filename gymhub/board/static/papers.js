@@ -35,15 +35,53 @@ const paperPaths = (() => {
     const uid = !guestMode() && state.me?.user?.uid;
     return uid ? `gymhub:papers:v2:${encodeURIComponent(uid)}:${id}` : "gymhub:guest:v1:papers:" + id;
   }
+  const unsaved = new Map();
   function load(id) {
+    const key = storeKey(id);
     try {
-      const data = JSON.parse(localStorage.getItem(storeKey(id)));
+      const data = JSON.parse(unsaved.get(key) || localStorage.getItem(key));
       if (Array.isArray(data?.done)) return data;
     } catch {}
     return {done: []};
   }
   function save(id, data) {
-    try { localStorage.setItem(storeKey(id), JSON.stringify(data)); } catch {}
+    const key = storeKey(id), value = JSON.stringify(data);
+    try {
+      localStorage.setItem(key, value);
+      unsaved.delete(key);
+    } catch { unsaved.set(key, value); }
+  }
+  // Preserve completed reading weeks when a learner restarts a guide.
+  function finishReading(paper, data) {
+    data.finishedAt ??= Date.now();
+    data.reading = {title:paper.title, arxiv:paper.arxiv};
+    save(paper.id, data);
+    window.dispatchEvent(new Event("paperprogress"));
+  }
+
+  function readingHistory(entries) {
+    const prefix = storeKey("");
+    const cards = new Map(entries.map(({card}) => [card.id,card]));
+    const history = [];
+    // Include on-demand papers and papers no longer listed in the public catalog.
+    const names = new Set(unsaved.keys());
+    let temporary = false;
+    try { for (const name of Object.keys(localStorage)) names.add(name); }
+    catch { temporary = true; }
+    for (const name of names) {
+      if (!name.startsWith(prefix)) continue;
+      if (unsaved.has(name)) temporary = true;
+      const id = name.slice(prefix.length);
+      const data = load(id);
+      const card = data.reading || cards.get(id);
+      const arxiv = typeof card?.arxiv === "string" && card.arxiv.replace(/v\d+$/, "");
+      const previous = Array.isArray(data.previousFinishes) ? data.previousFinishes : [];
+      for (const at of [...previous,data.finishedAt]) {
+        if (Number.isFinite(at) && at > 0 && at <= Date.now())
+          history.push({at, id:arxiv || id, title:card?.title || id});
+      }
+    }
+    return {history:history.sort((a,b) => b.at-a.at), temporary};
   }
   const guestMode = () => document.body.classList.contains("guest-mode");
   const base = () => guestMode() ? "/guest" : "";
@@ -702,7 +740,10 @@ const paperPaths = (() => {
     });
     view.querySelector(".paper-reset")?.addEventListener("click", () => {
       view.querySelector(".pr-reader")?.dispatchEvent(new Event("paperreset"));
-      save(id,{done:[]});
+      const {reading, previousFinishes = [], finishedAt} = load(id);
+      const dates = Array.isArray(previousFinishes) ? previousFinishes.slice() : [];
+      if (finishedAt) dates.push(finishedAt);
+      save(id,{done:[], reading:reading || {title:paper.title, arxiv:paper.arxiv}, previousFinishes:dates});
       render(parts);
     });
     for (const section of view.querySelectorAll(".paper-step")) bindStep(paper, section, parts);
@@ -734,10 +775,11 @@ const paperPaths = (() => {
       const data = load(paper.id);
       if (!data.done.includes(step.id)) data.done.push(step.id);
       const finished = paper.singlePath ? step === paper.steps.at(-1) : paper.steps.every(s => data.done.includes(s.id));
-      if (finished) data.finishedAt ??= Date.now();
       if (data.skipped) data.skipped = data.skipped.filter(id => id !== step.id);
-      save(paper.id, data);
-      if (finished) paperQueue.mount(view.querySelector(".paper-path [data-up-next]"), paper);
+      if (finished) {
+        finishReading(paper, data);
+        paperQueue.mount(view.querySelector(".paper-path [data-up-next]"), paper);
+      } else save(paper.id, data);
       el.classList.add("done");
       el.querySelector("[data-skip]")?.remove();
       el.querySelector(".paper-num").textContent = "✓";
@@ -861,11 +903,12 @@ const paperPaths = (() => {
     if (load(paper.id).finishedAt) return show();
     root.innerHTML = '<button type="button" class="button primary">Finish reading</button>';
     root.firstElementChild.onclick = () => {
-      save(paper.id, {...load(paper.id), finishedAt: Date.now()});
+      finishReading(paper, load(paper.id));
       show();
     };
   }
 
-  return {papers, render, feature, list, quickMinutes, topicLabel, chapterFinish,
+  return {papers, render, feature, list, quickMinutes, topicLabel, chapterFinish, readingHistory,
+    progressPrefix: () => storeKey(""),
     entries: async () => catalog(await library.cards())};
 })();

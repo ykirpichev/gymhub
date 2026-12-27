@@ -20,6 +20,14 @@ Choose **Finish reading** at the bottom of the companion or the end of the guide
 
 For an alert while GymHub is closed, choose **Add to calendar** and import the event. It starts at 9 AM local time and links to the paper. Manage the imported event separately in your calendar.
 
+## Weekly reading goal
+
+On Home, in Papers or after finishing a paper, choose a weekly target of one to seven papers. The default is three. Choose **No goal** to keep your reading history without a target. Your practice-days goal is separate.
+
+The progress bar counts different papers finished since Monday in your local time zone. Complete the guide or select **Finish reading** in the companion. Opening a paper, saving it or making a prediction alone earns no credit. Restarting a guide keeps the previous finish in your history. Reading the same paper twice in one week counts once.
+
+Expand **Reading history** to see titles and dates for this week and the previous three weeks. The target carries over on Monday. Only completions with a recorded date count. Your browser keeps separate progress for guests and members. Choosing to keep guest work combines the histories and keeps any goal you already chose on your account.
+
 ## Reading by chapter
 
 Choose **Companion** or open `#/papers/flash-attention/chapters` to read the original PDF beside its outline and AI summaries. Choose a heading to go to its position in the paper. On a phone, choose a chapter from the list and tap its heading to open the PDF. Choose **Guide** to return to the guided questions.
