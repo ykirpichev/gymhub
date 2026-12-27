@@ -223,6 +223,11 @@ const paperStudy = (() => {
     const owner = key(id);
     if (doc.workspace?.version!==paper.guide.version) doc.workspace = {version:paper.guide.version};
     const space = doc.workspace;
+    // Older popup sizes shared a key with text saved in the notebook.
+    if (Number.isFinite(space.explanation?.width) && Number.isFinite(space.explanation?.height)) {
+      space.explanationSize ??= space.explanation;
+      delete space.explanation;
+    }
     const find = selector => root.querySelector(selector);
     const tools = find(".ps-tools");
     const status = tools.querySelector("[role=status]");
@@ -344,7 +349,7 @@ const paperStudy = (() => {
       threads.start(step,pick,params,topic,resume,pin,tools);
     }
     const workspace = paperWorkspace.bind(root,paper,viewer,space,persist,signal,ask,!parts[3] || parts[3]===space.reading?.step);
-    const context={read,space,persist,ask,viewer,available,jump:workspace.jump};
+    const context={read,space,persist,signal,ask,viewer,available,jump:workspace.jump};
     if (paper.flash) help=flashReader.bind(root,context);
     else if (paper.story) help=paperLessons.bind(root,paper,context);
     readerTools=paperTools.bind(root,paper,{

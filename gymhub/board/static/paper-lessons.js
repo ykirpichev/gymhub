@@ -132,14 +132,84 @@ const paperLessons = (() => {
   }
 
   // Shared by the reviewed guides. Do not replace text inside math or controls.
-  function inlineHelp(root,{space,ask,viewer,available,ratings=space.ratings},pattern,identify,describe) {
+  function inlineHelp(root,{space,persist,signal,ask,viewer,available,ratings=space.ratings},pattern,identify,describe) {
     const find=s=>root.querySelector(s);
     const panel=document.createElement("aside");
     panel.className="fa-help";
     panel.tabIndex=-1;
-    let trigger;
+    let trigger,anchor;
+    function place() {
+      if (!anchor) return;
+      const {width,height}=space.explanationSize || {};
+      panel.style.width=width ? width+"px" : "";
+      panel.style.height=height ? height+"px" : "";
+      const left=Math.max(8,Math.min(anchor.left,innerWidth-panel.offsetWidth-8));
+      const top=Math.max(8,Math.min(anchor.top,innerHeight-panel.offsetHeight-8));
+      panel.style.left=left+"px";
+      panel.style.top=top+"px";
+      return {left,top};
+    }
+    window.addEventListener("resize",place,{signal});
+    function floating(rect) {
+      panel.classList.add("fa-floating");
+      const grip=document.createElement("button");
+      grip.className="fa-resize";
+      grip.setAttribute("aria-label","Resize explanation");
+      panel.append(grip);
+      find(".pr-pdf").append(panel);
+      function nearPassage() {
+        anchor={left:rect.left,top:rect.bottom+6};
+        place();
+        if (anchor.top+panel.offsetHeight>innerHeight-8 && rect.top>panel.offsetHeight+14) {
+          anchor.top=rect.top-panel.offsetHeight-6;
+          place();
+        }
+      }
+      // A taller explanation or smaller window may need a temporary adjustment.
+      // Only deliberate moves change the preferred position.
+      const saved=space.explanationPosition;
+      if (Number.isFinite(saved?.left) && Number.isFinite(saved?.top)) {
+        anchor=saved;
+        place();
+      } else nearPassage();
+      paperWorkspace.dragHandle(panel.querySelector(".fa-move"),{
+        action:"move",
+        start() {
+          const {left,top}=panel.getBoundingClientRect();
+          return (dx,dy)=>{
+            anchor={left:left+dx,top:top+dy};
+            space.explanationPosition=place();
+            anchor=space.explanationPosition;
+          };
+        },
+        reset() {
+          delete space.explanationPosition;
+          nearPassage();
+        },
+        save:persist
+      });
+      paperWorkspace.dragHandle(grip,{
+        start() {
+          const {width:w,height:h,left,top}=panel.getBoundingClientRect();
+          anchor={left,top};
+          return (dx,dy)=>{
+            space.explanationSize={
+              width:Math.min(innerWidth-16,Math.max(220,Math.round(w+dx))),
+              height:Math.min(innerHeight-16,Math.max(110,Math.round(h+dy)))
+            };
+            place();
+          };
+        },
+        reset() {
+          delete space.explanationSize;
+          place();
+        },
+        save:persist
+      });
+    }
     function hide() {
       trigger?.setAttribute("aria-expanded","false");
+      anchor=null;
       panel.remove();
     }
     function explain(el,note,key) {
@@ -159,10 +229,14 @@ const paperLessons = (() => {
         ["Terms in this passage",null,related.map(t=>{const [name,,text]=describe(t,id);return name+" — "+text;}).join("\n\n")] :
         ["Selected passage",null,available ? "Ask the tutor to unpack the wording or work through a specific step." :
           "This excerpt isn’t covered by the guide. Open Discuss for the paper’s worked example and evidence."]);
-      panel.innerHTML=`<button class="fa-close" aria-label="Close explanation">×</button>
-        <b>${esc(label)}</b><p>${esc(meaning)}</p>
+      const closeButton='<button class="fa-close" aria-label="Close explanation">×</button>';
+      const body=`<p>${esc(meaning)}</p>
         ${!page?"":`<button data-original>See p. ${page}</button>`}
         ${available?'<button data-followup>Ask about this passage</button>':""}`;
+      panel.innerHTML=note?.page ?
+        `<div class="fa-heading"><button class="fa-move" aria-label="Move explanation" aria-describedby="fa-explanation-title"><b id="fa-explanation-title">${esc(label)}</b></button>${closeButton}</div>
+         <div class="fa-content">${body}</div>` :
+        `${closeButton}<b>${esc(label)}</b>${body}`;
       const close=()=>{hide();trigger?.focus({preventScroll:true});};
       panel.querySelector(".fa-close").onclick=close;
       panel.onkeydown=e=>{if(e.key==="Escape") close();};
@@ -174,11 +248,7 @@ const paperLessons = (() => {
             "Explain the selected passage in plain language. Walk through the missing reasoning and connect it to the current question."},0);
       });
       if (note?.page) {
-        const rect=window.getSelection().getRangeAt(0).getBoundingClientRect();
-        find(".pr-pdf").append(panel);
-        panel.classList.add("fa-floating");
-        panel.style.left=Math.max(8,Math.min(rect.left,innerWidth-panel.offsetWidth-8))+"px";
-        panel.style.top=Math.max(8,Math.min(rect.bottom+6,innerHeight-panel.offsetHeight-8))+"px";
+        floating(window.getSelection().getRangeAt(0).getBoundingClientRect());
       } else {
         panel.classList.remove("fa-floating");
         panel.style.cssText="";

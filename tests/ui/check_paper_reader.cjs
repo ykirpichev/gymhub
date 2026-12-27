@@ -9,7 +9,7 @@ const origin = "http://gymhub.test";
 const loop = require(path.join(dir, "../paper_paths/loopserve.json"));
 
 async function check(browser, width) {
-  const page = await browser.newPage({viewport:{width,height:900}, colorScheme:width < 600 ? "dark" : "light"});
+  const page = await browser.newPage({viewport:{width,height:900}, hasTouch:width<600, colorScheme:width < 600 ? "dark" : "light"});
   page.setDefaultTimeout(8500);
   const errors = [], requests = [];
   page.on("pageerror", e => errors.push(e.message));
@@ -50,6 +50,14 @@ async function check(browser, width) {
     return route.fulfill({body:""});
   });
   const fits = async () => assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth+1));
+  async function drag(handle,dx,dy=0) {
+    const box=await handle.boundingBox();
+    const x=box.x+box.width/2, y=box.y+box.height/2;
+    await page.mouse.move(x,y);
+    await page.mouse.down();
+    await page.mouse.move(x+dx,y+dy,{steps:6});
+    await page.mouse.up();
+  }
   const shot = async label => {
     await fits();
     if (fixtures) await page.screenshot({path:path.join(fixtures,label+width+".png")});
@@ -190,6 +198,12 @@ async function check(browser, width) {
     await page.click("#step-recall summary");
     await source(10);
   } else await page.click("[data-close]");
+  // Older versions used the notebook explanation field for popup dimensions.
+  await page.evaluate(width=>{
+    const key="gymhub:paper-study:v1:"+JSON.stringify(["ana","flash-attention"]);
+    const explanation=width<600 ? "My saved explanation" : {width:360,height:205};
+    localStorage.setItem(key,JSON.stringify({mode:"quick",notes:[],workspace:{version:"2205.14135v2",explanation}}));
+  },width);
   await page.goto(origin + "/#/papers/flash-attention/guide");
   await page.locator(".pr-chart").filter({hasText:"40.3 GB"}).waitFor();
   if (width<600) await page.click("[data-open-paper]");
@@ -245,6 +259,44 @@ async function check(browser, width) {
     return r.left>=0 && r.right<=innerWidth && r.top>=0 && r.bottom<=innerHeight &&
       el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
   }));
+  const corner=explanation.getByRole("button",{name:"Resize explanation"});
+  const before=await explanation.boundingBox();
+  if (width>=1000) assert.equal(before.height,205);
+  const title=explanation.getByRole("button",{name:"Move explanation"});
+  if (width<600) {
+    const touch=await page.context().newCDPSession(page);
+    const {x,y}=await title.boundingBox();
+    const dy=before.y>120 ? -90 : 90;
+    for (const [type,offset] of [["touchStart",0],["touchMove",dy],["touchEnd",dy]])
+      await touch.send("Input.dispatchTouchEvent",{type,touchPoints:type==="touchEnd"?[]:[{x:x+25,y:y+15+offset}]});
+    await touch.detach();
+    assert(Math.abs((await explanation.boundingBox()).y-before.y-dy)<1);
+  } else {
+    await drag(title,140,80);
+    assert.deepEqual(await explanation.boundingBox(),{...before,x:before.x+140,y:before.y+80});
+  }
+  await title.press("Home");
+  assert.deepEqual(await explanation.boundingBox(),before);
+  await drag(title,-width,-900);
+  assert.deepEqual(await explanation.boundingBox(),{...before,x:8,y:8});
+  await title.press("ArrowRight");
+  const movedX=Math.min(24,width-before.width-8);
+  assert.equal((await explanation.boundingBox()).x,movedX);
+  const dx=width<600 ? -60 : 90;
+  await drag(corner,dx,40);
+  await corner.press("ArrowDown");
+  const resized=await explanation.boundingBox();
+  assert.equal(resized.width,before.width+dx);
+  assert.equal(resized.x,movedX);
+  assert.equal(resized.y,8);
+  assert(Math.abs(resized.height-before.height-56)<=1);
+  assert(resized.x>=0 && resized.y>=0 && resized.x+resized.width<=width && resized.y+resized.height<=900);
+  await explanation.locator(".fa-close").click();
+  await passage.evaluate(node=>window.getSelection().selectAllChildren(node));
+  await page.getByRole("button",{name:"Explain",exact:true}).click();
+  assert.deepEqual(await explanation.boundingBox(),resized);
+  await corner.dblclick();
+  assert.equal((await explanation.boundingBox()).width,before.width);
   await explanation.locator("[data-followup]").click();
   const context=await page.locator(".pt-context pre").textContent();
   assert.match(context,/Selected text on p. 6/);
@@ -256,6 +308,8 @@ async function check(browser, width) {
   for (const reload of [false,true]) {
     if (reload) await page.reload();
     await page.click("[data-notebook]");
+    assert.equal(await page.getByText("My saved explanation",{exact:true}).count(),width<600?1:0);
+    assert.equal(await page.getByText("[object Object]",{exact:true}).count(),0);
     await page.getByText("Go to passage",{exact:true}).click();
     await page.waitForSelector(".pr-pdf[open] .ps-text[data-page='6']");
     await page.waitForFunction(()=>CSS.highlights.get("paper-notes")?.size===1);
@@ -282,6 +336,74 @@ async function check(browser, width) {
   await page.goto(origin + "/#/papers/flash-attention/guide");
   await page.locator(".paper-head > small").filter({hasText:"15 min"}).waitFor();
   assert.equal(await page.locator(".pr-modes").count(),0);
+  if (width>=1000) {
+    await page.goto(origin+"/#/papers/flash-attention");
+    const outline=page.getByRole("separator",{name:"Resize outline"});
+    const sizes=()=>page.evaluate(()=>[".pr-pdf",".ps-dialog",".ph-outline",".pr-pages"]
+      .map(selector=>document.querySelector(selector).offsetWidth));
+    await page.click('.ph-outline [data-chapter="4"]');
+    await page.waitForSelector('.ps-text[data-page="4"]');
+    const [pdf,companion]=await sizes();
+    await drag(grip,96);
+    const [wider,narrower,nav,pages]=await sizes();
+    assert(wider>pdf+85 && narrower<companion-85);
+    await drag(outline,70);
+    const resized=await sizes();
+    assert.deepEqual(resized,[wider,narrower,nav+70,pages-70]);
+    assert.equal(await page.inputValue("[data-page-form] input"),"4");
+    await page.click(".ph-toggle");
+    assert(await outline.isHidden());
+    assert((await sizes())[3]>pages);
+    await page.click(".ph-toggle");
+    await shot("resized");
+    const quote=page.locator(".ps-text[data-page='4'] span").filter({hasText:/Attention/i}).first();
+    async function explainQuote() {
+      await quote.scrollIntoViewIfNeeded();
+      await quote.evaluate(node=>window.getSelection().selectAllChildren(node));
+      await page.getByRole("button",{name:"Explain",exact:true}).click();
+      return explanation.boundingBox();
+    }
+    // The page 6 position survives a size reset and a different passage on page 4.
+    const next=await explainQuote();
+    assert.equal(next.x,movedX);
+    assert.equal(next.y,8);
+    await drag(corner,100,55);
+    await drag(title,width,900);
+    const moved=await explanation.boundingBox();
+    assert(Math.abs(moved.x+moved.width-width+8)<1 && Math.abs(moved.y+moved.height-900+8)<1);
+    await shot("explanation");
+    await page.reload();
+    await page.waitForSelector(".ph-outline [aria-current]");
+    assert.deepEqual(await sizes(),resized);
+    await page.click('.ph-outline [data-chapter="4"]');
+    assert.deepEqual(await explainQuote(),moved);
+    await page.setViewportSize({width:1100,height:600});
+    await page.waitForFunction(()=>{
+      const box=document.querySelector(".fa-floating").getBoundingClientRect();
+      return box.right<=innerWidth && box.bottom<=innerHeight;
+    });
+    await page.setViewportSize({width,height:900});
+    await page.waitForFunction(x=>document.querySelector(".fa-floating").getBoundingClientRect().x===x,moved.x);
+    assert.deepEqual(await explanation.boundingBox(),moved);
+    await title.dblclick();
+    const reset=await explanation.boundingBox();
+    assert(reset.x<moved.x && reset.width===moved.width);
+    await corner.press("Escape");
+    const reopened=await explainQuote();
+    assert.equal(reopened.x,reset.x);
+    assert.equal(reopened.width,reset.width);
+    await title.press("Escape");
+    await outline.press("ArrowLeft");
+    assert.equal((await sizes())[2],nav+54);
+    await grip.press("Home");
+    await outline.dblclick();
+    assert.equal((await sizes())[0],pdf);
+    await drag(grip,-500);
+    assert((await sizes())[3]>=280);
+    await drag(grip,850);
+    assert((await sizes())[1]>=330);
+    await fits();
+  }
   assert.deepEqual(errors,[]);
   await page.close();
 }
