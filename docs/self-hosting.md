@@ -96,6 +96,28 @@ One-time console steps before switching to `app`. Both are under **Google Auth P
 
 Then set `AUTH_MODE=app` and run `deploy/gcp.sh deploy`. The session-signing key is created in Secret Manager on the first deploy; rotating it signs everyone out. To roll back, set `AUTH_MODE=iap` and deploy again. Logs: `journalctl --user -u gymhub-runner -f`. To redeploy after changing `gymhub/board`, run `deploy/gcp.sh deploy` again.
 
+## Weekly reading emails
+
+Delivery is optional. Leave the settings unset to keep it off. In `GYMHUB_AUTH=app` mode, set `GYMHUB_READING_EMAIL_URL` to the board’s public HTTPS origin (for example `https://gymhub.example.org`) to offer opt-in to members with verified Google accounts. The only destination is the account email address. Review the privacy page for your mail provider before enabling.
+
+Run the following command on a schedule with the board’s environment for `GYMHUB_STORE`, any `GYMHUB_STORE_PREFIX`, and `GYMHUB_READING_EMAIL_URL`. Without `--send` it reports aggregate counts without changing subscriptions or contacting SMTP.
+
+```sh
+python -m gymhub.board.reading_email
+```
+
+For delivery, add `--send` and supply **only the job** with `GYMHUB_READING_FROM` (a bare sender address), `GYMHUB_READING_SMTP_HOST` (host name), `GYMHUB_READING_SMTP_USER` and `GYMHUB_READING_SMTP_PASSWORD`. Use a provider supporting authenticated SMTP over TLS on port 465. Disable link tracking to preserve the unsubscribe link’s private URL fragment.
+
+Schedule every 15 minutes. Each run checks up to 50 due subscriptions in order. Increase frequency if batches fill. A reminder is due at 9 AM on the chosen local day. The job skips missed days and reminders at least 12 hours late. It reserves a weekly attempt before contacting SMTP, so a timeout or failed delivery is never retried that week. Monitor for nonzero exits and failed counts.
+
+### Google Cloud setup
+
+1. Set `PRODUCTION_READING_EMAIL_URL` in `deploy/gcp.env` and update the deploy workflow’s `GCP_ENV` if used. Run `deploy/gcp.sh indexes` and verify the `reading_emails` index on `state` and `due` (both ascending) is ready. Deploy the board. Staging stays off.
+2. Export `READING_EMAIL_SA` with a dedicated job service account email. Give it Firestore read/write access and access to the two Secret Manager secrets `reading-smtp-user` and `reading-smtp-password`. Keep their values out of the board and deploy settings.
+3. Run `deploy/gcp.sh reading-email-job` to configure a dry run from the serving production image. Execute `gymhub-reading-email` from Cloud Run Jobs and inspect its counts. This also checks the index.
+4. Export the host and sender variables above. Run `deploy/gcp.sh reading-email-job --send` to configure delivery. Repeat this step after updates to the worker, bundled catalog or board origin. The command updates the job without running it.
+5. In Cloud Scheduler, create a trigger for this job with schedule `*/15 * * * *` in UTC. Use a separate scheduler identity with permission to invoke the job. Pause the trigger before disabling the board setting. To switch back to dry runs, redeploy the job without `--send`.
+
 ## Your own domain
 
 The board works at its `run.app` URL. To serve production at a domain of your own, for example `gymhub.dev`:

@@ -558,3 +558,29 @@ def test_production_release_updates_the_task_host_to_the_same_commit():
     assert set(host[True]["workflow_call"]["inputs"]) == set(call["with"])  # YAML reads the key `on` as true
     checkout = next(s for s in host["jobs"]["deploy"]["steps"] if str(s.get("uses")).startswith("actions/checkout"))
     assert checkout["with"]["ref"] == "${{ inputs.ref || github.sha }}"
+
+
+def test_reading_emails_are_optional_and_only_the_job_uses_smtp(gcp):
+    env = _app_env(DEPLOY_IMAGE="test-image", PRODUCTION_READING_EMAIL_URL="https://board.test",
+                   READING_EMAIL_SA="mail@test-project.example", GYMHUB_READING_SMTP_HOST="smtp.test",
+                   GYMHUB_READING_FROM="hello@board.test")
+    result, calls = gcp("deploy", **env)
+    assert result.returncode == 0, result.stderr
+    deploy = next(c for c in calls if c.startswith("run deploy"))
+    assert "GYMHUB_READING_EMAIL_URL=https://board.test" in deploy and "SMTP" not in deploy
+    result, calls = gcp("deploy", "staging", **env)
+    assert result.returncode == 0, result.stderr
+    assert not any("GYMHUB_READING_" in c for c in calls)
+    result, calls = gcp("indexes", **env)
+    assert any("collection-group=reading_emails" in c and "field-path=due" in c for c in calls)
+
+    digest = "example/image@sha256:" + "a" * 64
+    settings = [{"name": "GYMHUB_READING_EMAIL_URL", "value": "https://board.test"}]
+    gcp.service_env.write_text(json.dumps({"spec": {"containers": [{"env": settings}]}, "status": {"imageDigest": digest}}))
+    for args in [(), ("--send",)]:
+        result, calls = gcp("reading-email-job", *args, **env)
+        assert result.returncode == 0, result.stderr
+        job = next(c for c in calls if c.startswith("run jobs deploy gymhub-reading-email"))
+        assert digest in job and "GYMHUB_READING_EMAIL_URL=https://board.test" in job
+        assert ("--send" in job) == ("reading-smtp-password:latest" in job) == bool(args)
+        assert "--execute-now" not in job

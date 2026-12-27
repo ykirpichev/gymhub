@@ -2919,6 +2919,7 @@ async function renderAccount() {
       <section class="panel member-alerts">
         <div class="member-heading"><span class="studio-mark green">${studioIcon("bell")}</span><h2>Notifications</h2></div>
         ${notificationsPanel(true)}
+        <div data-reading-email></div>
       </section>
       ${auth === "local" ? `<section class="panel">
         <div class="member-heading"><span class="studio-mark blue">${studioIcon("lock")}</span><h2>Password</h2></div>
@@ -2948,6 +2949,7 @@ async function renderAccount() {
     </details>` : hasAccount ? '<p class="panel" role="status">Account deletion details are unavailable. Reload to retry.</p>' : ""}
   </div>`;
   setupNotificationsPanel();
+  readingEmail.mount(view.querySelector("[data-reading-email]"), true);
   document.getElementById("password-form")?.addEventListener("submit", async (event) => {
     event.preventDefault();
     const saved = document.getElementById("password-saved");
