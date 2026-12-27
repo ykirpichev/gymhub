@@ -43,7 +43,8 @@ const paperThreads = (() => {
           (!last.pick?.chapter && last.step===step?.id && JSON.stringify(last.params)===JSON.stringify(params)))) return show(last);
       const match = threads.find(t=>!t.parent && t.step===step?.id &&
         t.pick?.prompt===pick?.prompt && t.pick?.page===pick?.page && t.pick?.unit===pick?.unit &&
-        (pick?.chapter ? t.pick?.chapter && t.pick.label===pick.label : !t.pick?.chapter && t.pick?.quote===pick?.quote) &&
+        (pick?.chapter ? t.pick?.chapter && t.pick.label===pick.label && t.pick.raw===pick.raw :
+          !t.pick?.chapter && t.pick?.quote===pick?.quote) &&
         JSON.stringify(t.params)===JSON.stringify(params));
       if (!match) return create(step,pick,params,topic,null,null,pin);
       if (pick?.chapter) match.pick=pick;
@@ -163,7 +164,7 @@ const paperThreads = (() => {
         if (t.pick?.chapter) {
           find(".ps-example").remove();
           find(".paper-tag").remove();
-          find(".pt-quote").remove();
+          if (!t.pick.raw) find(".pt-quote").remove();
         }
         if (input) input.value=c.draft ?? "";
         if (!c.turns.length) {

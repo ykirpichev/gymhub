@@ -11,12 +11,16 @@ const loop = require(path.join(dir, "../paper_paths/loopserve.json"));
 async function check(browser, width) {
   const page = await browser.newPage({viewport:{width,height:900}, hasTouch:width<600, colorScheme:width < 600 ? "dark" : "light"});
   page.setDefaultTimeout(8500);
-  const errors = [], requests = [];
+  const errors = [], requests = [], messages = [];
   page.on("pageerror", e => errors.push(e.message));
   let fail = false;
   await page.route("**/*", route => {
     const url = new URL(route.request().url()), key = url.pathname;
     if (url.origin === origin) {
+      if (key==="/api/plans/chat") {
+        messages.push(route.request().postDataJSON());
+        return route.fulfill({json:{text:"The score matrix is stored on p. 4."}});
+      }
       if (key === "/" || key.startsWith("/static/"))
         return route.fulfill({path:path.join(dir,key === "/" ? "index.html" : path.basename(key))});
       return route.fulfill({json:({
@@ -39,9 +43,9 @@ async function check(browser, width) {
         export const GlobalWorkerOptions = {};
         export function getDocument({url}) {
           return {destroy: async () => {}, promise: fetch(url).then(() => ({
-            numPages: 34, getPage: async () => ({
+            numPages: 34, getPage: async n => ({
               getViewport: () => ({width:612,height:792,scale:1,convertToViewportPoint:(x,y)=>[x,792-y]}),
-              getTextContent: async () => ({items:[{str:"Attention",width:58,height:12,transform:[1,0,0,1,73,685]}]}),
+              getTextContent: async () => ({items:[{str:"Attention",width:58,height:12,transform:[1,0,0,1,73,n===4?600:685]}]}),
               render: () => ({promise:Promise.resolve()})
             })
           }))};
@@ -392,7 +396,35 @@ async function check(browser, width) {
     const reopened=await explainQuote();
     assert.equal(reopened.x,reset.x);
     assert.equal(reopened.width,reset.width);
-    await title.press("Escape");
+    // A PDF follow-up belongs under its summary, even when several sections share p. 4.
+    const pdfTop=await pane.evaluate(el=>el.scrollTop);
+    await explanation.locator("[data-followup]").click();
+    assert(await page.locator("#ph-help").isVisible(),"PDF follow-up hid the chapter summaries");
+    const chat=page.locator("#ph-help .ph-thread #ph-chat");
+    await chat.locator("textarea").waitFor();
+    assert(await page.locator(".pr-guide").isHidden());
+    assert(await outline.isVisible());
+    assert.deepEqual(await sizes(),resized);
+    assert.equal(await pane.evaluate(el=>el.scrollTop),pdfTop);
+    assert.equal(await chat.evaluate(el=>el.closest(".ph-entry").firstChild.dataset.chapter),"3");
+    assert.match(await chat.locator(".pt-context pre").textContent(),/Selected text on p. 4.*Attention/i);
+    assert.match(await chat.locator(".pt-context pre").textContent(),/AI chapter summary/);
+    assert.match(await chat.locator("textarea").inputValue(),/plain language|What does/);
+    assert.equal(messages.length,0);
+    await shot("followup");
+    await chat.locator("form button.primary").click();
+    await chat.getByText(/The score matrix is stored/).waitFor();
+    assert.equal(messages.length,1);
+    assert.match(messages[0].context,/2.2 Standard Attention Implementation/);
+    assert.doesNotMatch(messages[0].context,/GymHub guide, Why is attention expensive/);
+    assert.deepEqual(await sizes(),resized);
+    await page.click('#ph-help [data-ask="3"]');
+    await quote.evaluate(node=>window.getSelection().selectAllChildren(node));
+    await page.locator(".ps-select").getByRole("button",{name:"Ask",exact:true}).click();
+    await chat.locator("textarea").waitFor();
+    assert(await page.locator(".pr-guide").isHidden());
+    assert.deepEqual(await sizes(),resized);
+    await page.click('#ph-help [data-ask="3"]');
     await outline.press("ArrowLeft");
     assert.equal((await sizes())[2],nav+54);
     await grip.press("Home");
@@ -402,6 +434,19 @@ async function check(browser, width) {
     assert((await sizes())[3]>=280);
     await drag(grip,850);
     assert((await sizes())[1]>=330);
+    await fits();
+  } else {
+    await page.goto(origin+"/#/papers/flash-attention");
+    await page.selectOption("#ph-help select","3");
+    await page.click('#ph-help [data-chapter="3"]');
+    const quote=page.locator(".ps-text[data-page='4'] span").filter({hasText:/Attention/i}).first();
+    await quote.scrollIntoViewIfNeeded();
+    await quote.evaluate(node=>window.getSelection().selectAllChildren(node));
+    await page.getByRole("button",{name:"Explain",exact:true}).click();
+    await explanation.locator("[data-followup]").click();
+    await page.waitForSelector('#ph-help .ph-thread #ph-chat textarea');
+    assert(await page.locator('#ph-help [data-chapter="3"] + .ph-summary').isVisible());
+    assert.equal(messages.length,0);
     await fits();
   }
   assert.deepEqual(errors,[]);

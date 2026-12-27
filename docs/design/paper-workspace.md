@@ -8,7 +8,7 @@ The opening describes a concrete problem. The next question works through one ex
 
 The remaining questions connect the example to the method, show the authors’ measurements and explain the limits of the comparison. The chart always shows the published results. **Read the full explanation** opens the longer section when available.
 
-Select a dotted term or highlight text and choose **Explain** for local help. **Ask about this step** opens a conversation with worked examples for the current question. Select a suggestion to draft a question, then edit it before sending. A question about a PDF selection includes the open guide step. Page buttons under a reply link to pages the tutor cites from the supplied context. The notebook holds saved discussions, assistant roles and comparison controls. Conversations retain the inputs used when they started. Opening a discussion does not send a question.
+Select a dotted term or highlight text and choose **Explain** for local help. **Ask about this step** opens a conversation with worked examples for the current question. Select a suggestion to draft a question, then edit it before sending. In the guide, a question about a PDF selection includes the open guide step. Page buttons under a reply link to pages the tutor cites from the supplied context. The notebook holds saved discussions, assistant roles and comparison controls. Conversations retain the inputs used when they started. Opening a discussion does not send a question.
 
 ## Choosing the next paper
 
@@ -36,7 +36,7 @@ The heading identifies the models used for this PDF revision. Luna writes and ch
 
 Before the [offline publisher](../../papers/import/README.md#shared-chapter-summaries) runs, FlashAttention v2 and LoopServe v1 retain their earlier bundled summaries. Other chapters show their headings until a summary passes review. When bookmarks are missing, the reader matches named PDF destinations to printed headings before falling back to page numbers.
 
-**Reading companion** keeps answers under the summary that prompted them. Open the suggested question under a main FlashAttention or LoopServe heading for an instant worked explanation. In FlashAttention chapter 3, the two bars show why scaling the weights leaves each token’s share unchanged. **Try in Code** uses the same weights.
+**Reading companion** keeps answers under the summary that prompted them. Select PDF text and choose **Ask**, or choose **Explain** and then **Ask about this passage**. The question opens under the section containing the selection, with the selected text and the section summary as context. You can edit the question before sending it. Open the suggested question under a main FlashAttention or LoopServe heading for an instant worked explanation. In FlashAttention chapter 3, the two bars show why scaling the weights leaves each token’s share unchanged. **Try in Code** uses the same weights.
 
 With tutor access, choose **Ask** under a chapter, or highlight a phrase in its summary and choose **Ask about selection** to quote it in the draft. **What gets shared** shows the source excerpts, summary and example inputs. Send the question when ready. Close the conversation to leave a draft or reply count beside the summary. Each set of example inputs keeps its own discussion.
 
