@@ -418,6 +418,7 @@ function studioIcon(name) {
     external: '<path d="M13 4h7v7m0-7L10 14m0-9H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5"/>',
     close: '<path d="m6 6 12 12M18 6 6 18"/>',
     pin: '<path d="M9 4h10m-9 0v7l-3 3v2h14v-2l-3-3V4m-4 12v6" transform="rotate(35 14 12) translate(-2)"/>',
+    panelRight: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/><path d="m7 9 3 3-3 3"/>',
     list: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.5M3 12h.5M3 18h.5"/>',
     book: '<path d="M12 6Q8 3 2 4v15q6-1 10 2 4-3 10-2V4Q16 3 12 6v15"/>',
   };

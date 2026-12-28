@@ -92,6 +92,17 @@ async function check(browser, width) {
   await source(4);
   await shot("skim");
   const grip=page.locator(".pw-pdf-grip");
+  const hide=page.getByRole("button",{name:"Hide companion",exact:true});
+  const show=page.getByRole("button",{name:"Show companion",exact:true});
+  async function collapse() {
+    await hide.click();
+    assert.equal(await show.getAttribute("aria-expanded"),"false");
+    assert(await page.locator(".ps-dialog").isHidden());
+    assert(await page.locator(".pr-guide").isHidden());
+    assert(await grip.isHidden());
+    assert(await page.locator(".pr-pdf").evaluate(el=>el.offsetWidth===el.parentElement.clientWidth));
+    await fits();
+  }
   assert.equal(await grip.getAttribute("aria-orientation"),width<800?"horizontal":"vertical");
   const [left,right]=await page.locator(".pr-pdf,.pr-guide").evaluateAll(els=>els.map(el=>el.getBoundingClientRect()));
   assert(width<800 ? left.bottom<=right.top && left.x===right.x : left.right<=right.x && left.top===right.top);
@@ -260,6 +271,15 @@ async function check(browser, width) {
     assert((await pdf.boundingBox()).width>before.width);
     await grip.press("Home");
     await page.getByRole("tab",{name:"Code"}).click();
+    await collapse();
+    await show.press("Enter");
+    assert(await page.locator("#ph-code").isVisible());
+    await page.waitForFunction(()=>{
+      const mark=document.querySelector(".pr-sheet mark"), pane=document.querySelector(".pr-pages");
+      return mark && mark.getBoundingClientRect().top<pane.getBoundingClientRect().bottom &&
+        mark.getBoundingClientRect().bottom>pane.getBoundingClientRect().top;
+    });
+    await source(6);
     assert(await guide.isHidden());
     await page.getByRole("tab",{name:"Reading companion"}).click();
     assert(await guide.isHidden());
@@ -376,6 +396,17 @@ async function check(browser, width) {
     assert((await sizes())[3]>pages);
     await page.click(".ph-toggle");
     await shot("resized");
+    await collapse();
+    assert(await outline.isVisible());
+    await page.click(".ph-toggle");
+    assert(await outline.isHidden());
+    await shot("full-width");
+    await page.click(".ph-toggle");
+    await show.click();
+    assert.equal(await hide.getAttribute("aria-expanded"),"true");
+    assert.deepEqual(await sizes(),resized);
+    assert(await grip.isVisible());
+    assert.equal(await page.inputValue("[data-page-form] input"),"4");
     const quote=page.locator(".ps-text[data-page='4'] span").filter({hasText:/Attention/i}).first();
     async function explainQuote() {
       await quote.scrollIntoViewIfNeeded();
@@ -427,6 +458,12 @@ async function check(browser, width) {
     assert.match(await chat.locator(".pt-context pre").textContent(),/AI chapter summary/);
     assert.match(await chat.locator("textarea").inputValue(),/plain language|What does/);
     assert.equal(messages.length,0);
+    const draft=await chat.locator("textarea").inputValue();
+    await collapse();
+    await show.click();
+    assert.deepEqual(await sizes(),resized);
+    assert.equal(await chat.locator("textarea").inputValue(),draft);
+    await page.waitForFunction(top=>Math.abs(document.querySelector(".pr-pages").scrollTop-top)<=2,pdfTop);
     await shot("followup");
     await chat.locator("form button.primary").click();
     await chat.getByText(/The score matrix is stored/).waitFor();
@@ -435,12 +472,15 @@ async function check(browser, width) {
     assert.doesNotMatch(messages[0].context,/GymHub guide, Why is attention expensive/);
     assert.deepEqual(await sizes(),resized);
     await page.click('#ph-help [data-ask="3"]');
+    await collapse();
+    await quote.scrollIntoViewIfNeeded();
     await quote.evaluate(node=>window.getSelection().selectAllChildren(node));
     await page.locator(".ps-select").getByRole("button",{name:"Ask",exact:true}).click();
     await chat.locator("textarea").waitFor();
     assert(await page.locator(".pr-guide").isHidden());
     assert.deepEqual(await sizes(),resized);
     await page.click('#ph-help [data-ask="3"]');
+    await collapse();
     await page.setViewportSize({width:980,height:900});
     await page.waitForSelector(".ps-dialog:modal #ph-help");
     await page.setViewportSize({width,height:900});
@@ -454,11 +494,24 @@ async function check(browser, width) {
     assert.equal((await sizes())[0],pdf);
     await drag(grip,-500);
     assert((await sizes())[3]>=280);
+    assert(await hide.isVisible());
+    assert(await page.locator(".pr-tools").evaluate(el=>el.scrollWidth<=el.clientWidth && el.clientHeight<65));
+    await collapse();
+    await page.click('.ph-outline [data-chapter="0"]');
+    await page.waitForSelector('.ps-text[data-page="1"]');
+    assert(await show.isVisible());
+    await show.click();
+    await page.waitForSelector('#ph-help [data-chapter="0"][aria-current]');
+    assert(await page.locator("#ph-help [data-chapter='0']").evaluate(el=>{
+      const box=el.getBoundingClientRect(),pane=el.closest("dialog").getBoundingClientRect();
+      return box.top>=pane.top && box.bottom<=pane.bottom;
+    }));
     await drag(grip,850);
     assert((await sizes())[1]>=330);
     await fits();
   } else {
     await page.goto(origin+"/#/papers/flash-attention");
+    assert(await hide.isHidden());
     await page.selectOption("#ph-help select","3");
     await page.click('#ph-help [data-chapter="3"]');
     const quote=page.locator(".ps-text[data-page='4'] span").filter({hasText:/Attention/i}).first();

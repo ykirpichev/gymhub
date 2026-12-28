@@ -179,8 +179,11 @@ const paperScroll = (() => {
       return lo+1;
     }
     const inset = () => Math.min(64,Math.round(pages.clientHeight*.15));
+    let restoredWidth;
     function capture() {
-      if (!ready || !live()) return;
+      // A scroll from the previous split can arrive before ResizeObserver
+      // restores the same passage at the new width. Ignore those old pixels.
+      if (!ready || !live() || roll.offsetWidth!==restoredWidth) return;
       const n = pageAt(pages.scrollTop+inset());
       if (position.page!==n) {
         position.page=n;
@@ -193,11 +196,13 @@ const paperScroll = (() => {
       if (root.classList.contains("ph-reading")) {
         root.dispatchEvent(new CustomEvent("paperposition",{detail:{page:n,top:position.top}}));
       }
-      position.center = (pages.scrollLeft+pages.clientWidth/2)/roll.offsetWidth;
+      position.center = (pages.scrollLeft+pages.clientWidth/2)/restoredWidth;
+      return true;
     }
     function restore() {
       const el = sheet(position.page);
-      pages.scrollTo({left:position.center*roll.offsetWidth-pages.clientWidth/2,
+      restoredWidth=roll.offsetWidth;
+      pages.scrollTo({left:position.center*restoredWidth-pages.clientWidth/2,
         top:Math.max(start(el)+1,el.offsetTop+position.top*el.offsetHeight)-inset(),behavior:"instant"});
     }
     function unmount(n) {
@@ -253,8 +258,7 @@ const paperScroll = (() => {
     // Only rasterize the viewport and its immediate neighbors, even on a
     // direct jump into a long appendix. Keep the empty slots for scrolling.
     function refresh() {
-      if (!ready || !live()) return;
-      capture();
+      if (!capture()) return;
       const first = Math.max(1,pageAt(pages.scrollTop)-1);
       const last = Math.min(sheets.length,pageAt(pages.scrollTop+pages.clientHeight)+1);
       for (const n of mounted.keys()) if (n<first || n>last) unmount(n);

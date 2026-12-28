@@ -71,7 +71,7 @@ const paperStudy = (() => {
       <button data-bookmark>Save for later</button>
       <span role="status" class="small muted"></span>
     </div>
-    <dialog class="ps-dialog" aria-labelledby="ps-title">
+    <dialog class="ps-dialog" id="ps-companion" aria-labelledby="ps-title">
       <header><h2 id="ps-title"></h2><button aria-label="Close" data-close-study>×</button></header>
       <section></section>
     </dialog>`;
