@@ -361,10 +361,11 @@ const paperStudy = (() => {
       openReference:tab=>open("Study tools",true,false,tab),
       discuss:pick=>ask(pick,null,!pick)
     });
+    // Saved discussions are still available on request. Never let an old
+    // open discussion cover the guide step or chapter a link points to.
+    space.discuss=false;
     if (readingLink(parts)) readerTools.open();
     root.addEventListener("paperjump",e=>workspace.jump(e.detail),{signal});
-    if (!paper.singlePath && space.discuss && wide.matches && threads.active() && !current()?.recall && !parts[4]) ask(null,null,true);
-    else space.discuss=false;
     if (lab && !paper.singlePath) paperLabs.bind(lab,experiment);
     if (experiment && !paper.singlePath) find("[data-explain-lab]").onclick = () => ask(undefined,1);
 

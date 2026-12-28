@@ -102,7 +102,10 @@ async function check(browser,width) {
   // A source never discards the discussion, including on mobile where the PDF is modal.
   await modal.locator(".ps-log article button").first().click();
   await p.waitForSelector(".pr-pdf[open]");
-  if(width>=1000) assert(await modal.isVisible());
+  if(width>=1000) {
+    assert(await modal.isVisible());
+    assert(await p.locator(".pr-guide").isHidden(),"a citation opened a third pane");
+  }
   await p.click(".pr-pdf [data-close]");
   if(width<1000) await p.click("[data-companion]");
   assert.equal(await modal.locator(".ps-log article").count(),2);

@@ -4,7 +4,7 @@ body:has(#view > .pr-reader) > .app-footer { display:none; }
 #view:has(> .pr-reader) { display:flex; flex:1; min-height:0; width:100%; max-width:none; padding:8px 12px; }
 .pr-reader.studio { display:flex; align-items:stretch; width:100%; margin:0 auto; min-height:0; }
 .pr-reader.pr-split { max-width:1800px; }
-.pr-reader.pw-chat { max-width:none; }
+.pr-reader.ph-reading.pw-chat { max-width:none; }
 .pr-guide { flex:1 1 0; min-width:0; overflow:auto; overscroll-behavior:contain; overflow-anchor:none; padding:0 5px 30px; order:3; container-type:inline-size; scroll-padding-top:61px; }
 .pw-nav,.pw-links,.pt-row { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
 .pw-nav { position:sticky; top:0; z-index:3; flex-wrap:nowrap; margin-bottom:12px; }
@@ -109,15 +109,16 @@ body:has(#view > .pr-reader) > .app-footer { display:none; }
 .pr-reader.pr-split .pr-pdf[open],.pw-chat .ps-dialog[open] {
   position:static; inset:auto; margin:0; height:100%; max-height:100%; min-width:0; min-height:0; box-shadow:none; order:1; flex:0 0 var(--pw-pdf);
 }
-.pw-chat .ps-dialog[open] { order:5; flex-basis:var(--pw-chat); overflow:auto; }
+/* Only one view can occupy the space next to the PDF. */
+.pw-chat > .pr-guide { display:none; }
+.pw-chat > .ps-dialog[open] { order:3; flex:1 1 0; overflow:auto; }
 .pw-chat .ps-dialog section { padding:14px; }
 .pw-chat .ps-dialog section button { padding-inline:8px; }
 .pw-chat .ps-dialog h2 { font-size:17px; }
-.pr-split .pw-pdf-grip,.pw-chat .pw-chat-grip {
+.pr-split .pw-pdf-grip {
   order:2; display:grid; place-items:center; padding:0; border:0; background:transparent;
   flex:0 0 14px; touch-action:none; cursor:col-resize;
 }
-.pw-chat .pw-chat-grip { order:4; }
 .pw-grip::after { content:""; border-radius:3px; width:4px; height:50px; background:color-mix(in srgb,var(--muted) 50%,transparent); }
 .pw-grip:is(:hover,:focus-visible)::after { background:var(--good); }
 @container (max-width:510px) {

@@ -120,7 +120,7 @@ const paperWorkspace = (() => {
     },{signal});
     function cursor() {
       reading.step = current();
-      reading.scroll = guide.scrollTop;
+      if (guide.clientHeight) reading.scroll = guide.scrollTop;
       reading.summary = find(".pr-summary")?.open;
       const i = paper.steps.findIndex(s=>s.id===reading.step);
       nav.querySelector("option").textContent = i<0 ? "Jump to…" : paper.singlePath ? `Question ${i+1} of ${paper.steps.length}` : `${i+1} of ${paper.steps.length} · ${paper.steps[i].title}`;
@@ -203,7 +203,7 @@ const paperWorkspace = (() => {
     nav.querySelector("select").onchange = e=>{ if (e.target.value) jump(e.target.value); e.target.value=""; };
     find("[data-back]").onclick = ()=>travel(reading.back,reading.forward);
     find("[data-forward]").onclick = ()=>travel(reading.forward,reading.back);
-    find("[data-companion]").onclick = ()=>panel.open && !panel.dataset.reference ? panel.close() : ask(null,null,true);
+    find("[data-companion]").onclick = ()=>ask(null,null,true);
     root.querySelectorAll("[data-node]").forEach((b,i)=>b.onclick=()=>{
       if (i!==space.node) remember();
       selectNode(i,true);
@@ -265,68 +265,56 @@ const paperWorkspace = (() => {
     }
     window.addEventListener("pagehide",flush,{signal});
 
-    // Chapter reading hides the guide, so it has its own two-pane split.
+    // The PDF shares one divider with whichever study view is visible.
     const stacked = matchMedia("(max-width: 799px)");
-    function layout(side) {
-      const both = pdf.open && root.classList.contains("pw-chat");
-      if (side==="pdf" && both && root.classList.contains("ph-reading")) {
+    const bar = document.createElement("button");
+    bar.className = "pw-grip pw-pdf-grip";
+    bar.setAttribute("role","separator");
+    bar.setAttribute("aria-label","Resize PDF");
+    root.append(bar);
+    function layout() {
+      if (stacked.matches) return {key:"pdfHeight",initial:42,min:30,max:63};
+      if (root.classList.contains("ph-reading") && root.classList.contains("pw-chat")) {
         // Leave room for the PDF toolbar and for the companion plus its 14px divider.
         const percent=px=>100*px/root.clientWidth;
         return {key:"readerSplit",initial:57,min:Math.ceil(percent(460)),max:Math.floor(100-percent(330+14))};
       }
-      if (side==="pdf" && stacked.matches) return {key:"pdfHeight",initial:42,min:30,max:63};
-      return both ? {key:side+"Three",initial:31,min:26,max:33} :
-        {key:side+"Two",initial:side==="pdf"?55:38,min:30,max:63};
+      return {key:"pdfTwo",initial:55,min:30,max:63};
     }
     function resize() {
-      for (const side of ["pdf","chat"]) {
-        const {key,initial,min,max}=layout(side);
-        const value = Math.min(max,Math.max(min,Number(space[key]) || initial));
-        root.style.setProperty("--pw-"+side,value+"%");
-        const bar = find(".pw-"+side+"-grip");
-        bar.setAttribute("aria-orientation",key==="pdfHeight"?"horizontal":"vertical");
-        bar.setAttribute("aria-valuenow",value);
-        bar.setAttribute("aria-valuemin",min);
-        bar.setAttribute("aria-valuemax",max);
-      }
+      const {key,initial,min,max}=layout();
+      const value = Math.min(max,Math.max(min,Number(space[key]) || initial));
+      root.style.setProperty("--pw-pdf",value+"%");
+      bar.setAttribute("aria-orientation",key==="pdfHeight"?"horizontal":"vertical");
+      bar.setAttribute("aria-valuenow",value);
+      bar.setAttribute("aria-valuemin",min);
+      bar.setAttribute("aria-valuemax",max);
       find("[data-open-paper]").setAttribute("aria-pressed",String(pdf.open));
-      find("[data-companion]").setAttribute("aria-pressed",String(panel.open && !panel.dataset.reference));
-      find("[data-guide-help]")?.setAttribute("aria-pressed",String(panel.open && panel.dataset.reference==="help"));
     }
-    for (const side of ["pdf","chat"]) {
-      const bar = document.createElement("button");
-      bar.className = "pw-grip pw-"+side+"-grip";
-      bar.setAttribute("role","separator");
-      bar.setAttribute("aria-label",side==="pdf"?"Resize PDF":"Resize companion");
-      root.append(bar);
-      const direction = side==="pdf"?1:-1;
-      const current=()=>Number(bar.getAttribute("aria-valuenow"));
-      function adjust(value) {
-        const {key,min,max}=layout(side);
-        space[key]=Math.min(max,Math.max(min,value));
-        resize();
-      }
-      dragHandle(bar,{
-        start(keyboard) {
-          const initial=current(), vertical=layout(side).key==="pdfHeight";
-          const size=vertical ? root.clientHeight : root.clientWidth;
-          return (dx,dy)=>{
-            const delta=direction*(vertical?dy:dx);
-            const percent=keyboard ? 2*Math.sign(delta) : 100*delta/size;
-            adjust(Math.round((initial+percent)*10)/10);
-          };
-        },
-        reset:()=>adjust(layout(side).initial),
-        save
-      });
+    function adjust(value) {
+      const {key,min,max}=layout();
+      space[key]=Math.min(max,Math.max(min,value));
+      resize();
     }
+    dragHandle(bar,{
+      start(keyboard) {
+        const initial=Number(bar.getAttribute("aria-valuenow")), vertical=stacked.matches;
+        const size=vertical ? root.clientHeight : root.clientWidth;
+        return (dx,dy)=>{
+          const delta=vertical?dy:dx;
+          const percent=keyboard ? 2*Math.sign(delta) : 100*delta/size;
+          adjust(Math.round((initial+percent)*10)/10);
+        };
+      },
+      reset:()=>adjust(layout().initial),
+      save
+    });
     const bounds=new ResizeObserver(resize);
     bounds.observe(root);
     signal.addEventListener("abort",()=>bounds.disconnect());
     stacked.addEventListener("change",resize,{signal});
     const observer = new MutationObserver(resize);
     observer.observe(root,{attributes:true,attributeFilter:["class"]});
-    observer.observe(panel,{attributes:true,attributeFilter:["open","data-reference"]});
     observer.observe(pdf,{attributes:true,attributeFilter:["open"]});
     signal.addEventListener("abort",()=>observer.disconnect());
     resize();

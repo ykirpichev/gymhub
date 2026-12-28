@@ -122,7 +122,7 @@ print(full, tiled, abs(full - tiled))`
   }
 
   function bind(root,paper,options) {
-    const {modal,host,signal,close,openReference,discuss}=options;
+    const {modal,host,signal,openReference,discuss}=options;
     const lab=paper.flash ? attention : paper.guide.experiment;
     const controls=[...root.querySelectorAll(paper.flash ? "[data-weight]" : ".ps-lab [data-param]")];
     const hasCode=lab?.python && !lab.planning && controls.length===lab.inputs.length;
@@ -172,7 +172,6 @@ print(full, tiled, abs(full - tiled))`
       selected=tab;
       tabs.hidden=!tab;
       heading.hidden=!!tab;
-      modal.dataset.reference=tab && tab!=="chat" ? tab : "";
       all.hidden=tab!=="chat";
       chapters.show(tab);
       const back=modal.querySelector("[data-close-study]");
@@ -192,7 +191,7 @@ print(full, tiled, abs(full - tiled))`
       else if (code) code.leave();
     }
     show("");
-    root.querySelector("[data-guide-help]").onclick=()=>modal.open && selected==="help" ? close() : openReference("help");
+    root.querySelector("[data-guide-help]").onclick=()=>openReference("help");
     for (const step of root.querySelectorAll(".paper-step")) step.addEventListener("toggle",()=>{
       if (!modal.open || !step.open) return;
       if (chapters.active()) return;

@@ -1,4 +1,4 @@
-/* Each example lives inside the resizable guide, including in three-pane mode. */
+/* Each example lives inside the resizable guide. */
 .pl-scene { margin:14px 0; padding:14px; border-radius:12px; background:var(--wash); color:var(--text); font-size:14px; }
 .pl-scene .paper-tag { display:block; margin-bottom:9px; color:var(--good); }
 .pl-options { display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin:8px 0; }
