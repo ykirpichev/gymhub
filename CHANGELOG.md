@@ -6,7 +6,7 @@ All notable changes to Human Gym are recorded here. The format follows [Keep a C
 
 ### Added
 
-- Use **Hide companion** in the PDF toolbar to give the paper more space. **Show companion** restores your panel widths and any question you were drafting.
+- Use **Hide companion** in the PDF toolbar to give the paper more space. **Show companion** restores your panel widths and any question you were drafting. Your browser saves the visibility of each panel separately for every paper.
 - Questions about selected PDF text now open under the matching Reading companion summary. The outline, PDF position and pane sizes stay in place.
 - Drag the dividers in the paper reader to resize the outline and Reading companion. Drag a passage explanation by its title to move it out of the way, or drag its bottom-right corner to resize it. The browser remembers your sizes and popup position for each paper. Double-click the title to return explanations to the selected passage.
 - **Weekly email reminders** are optional on configured boards. Choose a day in Up next to receive your next paper and see how close you are to your goal. Turn reminders off in Settings or from an email.
