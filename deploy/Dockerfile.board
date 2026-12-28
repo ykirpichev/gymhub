@@ -1,3 +1,8 @@
+FROM node:22-bookworm-slim AS chapter-reader
+WORKDIR /chapters
+COPY papers/import/package*.json ./
+RUN npm ci --ignore-scripts --no-fund --no-audit
+
 FROM python:3.12-slim
 ENV PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1
 WORKDIR /app
@@ -11,6 +16,11 @@ COPY worker-bundle.tar.gz /app/worker-bundle.tar.gz
 COPY courses /app/courses
 ENV GYMHUB_COURSES_DIR=/app/courses
 COPY gymhub/board gymhub/board
+COPY gymhub/paper_summaries.py gymhub/paperbatch.py gymhub/
+COPY --from=chapter-reader /usr/local/bin/node /usr/local/bin/node
+COPY --from=chapter-reader /chapters/node_modules /app/papers/import/node_modules
+COPY papers/import/chapters.cjs /app/papers/import/
+RUN node -e "import('./papers/import/node_modules/pdfjs-dist/legacy/build/pdf.mjs').then(m=>{if(m.version!=='5.4.624')process.exit(1)})"
 # Environment tasks (RFC 001): packages.py validates them; the board never runs Docker.
 COPY gymhub/envtasks gymhub/envtasks
 # The Compute page reads the pool server (gymhub/board/poolmachines.py): its client, standard library only.

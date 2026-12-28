@@ -38,6 +38,11 @@ router = APIRouter()
 
 COLLECTION = "paper_paths"
 META = "paper_paths_meta"
+CHAPTERS = "paper_chapters"
+BUNDLED_CHAPTERS = frozenset(
+    p.name.split("-")[-1].split("v")[0]
+    for p in Path(__file__).with_name("static").glob("paper-summary-*.json")
+)
 DAILY_DRAFTS = int(os.environ.get("GYMHUB_PAPER_DRAFTS_PER_DAY", "40"))
 MEMBER_DAILY = int(os.environ.get("GYMHUB_PAPER_MEMBER_DRAFTS_PER_DAY", "3"))
 CACHE_SECONDS = 300
@@ -167,12 +172,26 @@ def published_practice():
     return {"papers": deck, "exercises": [PRACTICE[k] for k in hit[1].get("keys", []) if k in PRACTICE]}
 
 
+def with_chapters(store, path):
+    """Attach only the publisher's copy after checking access to this path."""
+    result = dict(path)
+    result.pop("chapterData", None)
+    pid = result.get("arxiv")
+    if isinstance(pid, str) and pid not in BUNDLED_CHAPTERS and re.fullmatch(r"\d{4}\.\d{4,5}", pid):
+        doc = store.get(CHAPTERS, pid)
+        if doc and doc.get("data"):
+            data = json.loads(doc["data"])
+            if re.fullmatch(re.escape(pid) + r"v[1-9]\d*", data["version"]):
+                result["chapterData"] = data
+    return result
+
+
 @router.get("/api/guest/papers/{paper_id}")
 def published_paper(paper_id: str):
     path = _published(_store()).get(paper_id)
     if not path:
         raise HTTPException(404, "No such paper")
-    return path
+    return with_chapters(_store(), path)
 
 
 # ---- admins ------------------------------------------------------------------------------------------------
@@ -437,4 +456,4 @@ def member_paper(paper_id: str, user: User = Depends(current_user)):
     allowed = {"published", "fresh"} | ({"draft", "hidden"} if user.is_admin else set())
     if not doc or doc.get("status") not in allowed:
         raise HTTPException(404, "No such paper")
-    return {**_path(doc), "status": doc.get("status")}
+    return {**with_chapters(_store(), _path(doc)), "status": doc.get("status")}

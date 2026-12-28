@@ -47,6 +47,11 @@ async function check(browser,width) {
       };`});
     if (!preview && key==="/static/paper-summary-index.js")
       return route.fulfill({contentType:"text/javascript",body:'const verifiedPaperSummaries={"2612.20721v1":"abc","2612.00001v2":"xyz"};'});
+    if (!preview && key==="/api/guest/papers/scheduled")
+      return route.fulfill({json:{...require(path.join(dir,"../paper_paths/biseek.json")),id:"scheduled",arxiv:"2612.00003",
+        chapterData:{version:"2612.00003v3",writer:"gpt-6-luna",reviewer:"gpt-6-luna",
+          tree:[{title:"Results",page:1,top:.1,summary:"Stored after review.",children:[
+            {title:"Limits",page:2,top:.2,summary:"Nested result.",children:[]}]}]}}});
     if (!preview && key==="/api/guest/papers/imported")
       return route.fulfill({json:{...require(path.join(dir,"../paper_paths/biseek.json")),id:"imported",arxiv:"2612.00001"}});
     if (!preview && key==="/static/paper-summary-2612.00001v2.json")
@@ -265,6 +270,10 @@ async function check(browser,width) {
   if (!preview) {
     await p.click("[data-guide-help]");
     await p.locator("#ph-help .ph-summary").filter({hasText:"Verified opening"}).waitFor();
+    await p.goto(origin+"/#/papers/scheduled");
+    await p.locator("#ph-help .ph-summary").filter({hasText:"Stored after review."}).waitFor();
+    assert.match(await p.textContent("#ph-help"),/Nested result/);
+    assert.equal(messages.length,1);
     // Opening an imported paper skips the guide prediction without answering it.
     await p.goto(origin+"/#/papers/imported");
     await p.locator("#ph-help .paper-tag").filter({hasText:/Second pass by Luna/i}).waitFor();
