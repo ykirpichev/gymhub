@@ -204,6 +204,26 @@ const paperChapters = (() => {
     pdf.querySelector(".pr-tools").prepend(toggle);
     const version=paper.guide.version;
     let tree,items,active,tab,loading,request=0,opened,params;
+    // Keep the dialog mounted so the current tab, draft and scroll position survive.
+    const companion=document.createElement("button");
+    companion.className="ph-companion";
+    companion.setAttribute("aria-controls",modal.id);
+    companion.innerHTML=studioIcon("panelRight")+"<span></span>";
+    pdf.querySelector(".pr-actions").append(companion);
+    let collapsedAt;
+    function collapse(hidden) {
+      modal.hidden=hidden;
+      companion.setAttribute("aria-expanded",String(!hidden));
+      const label=hidden ? "Show companion" : "Hide companion";
+      companion.querySelector("span").textContent=label;
+      companion.title=label;
+      companion.setAttribute("aria-label",label);
+    }
+    companion.onclick=()=>{
+      if (!modal.hidden) collapsedAt=active;
+      collapse(!modal.hidden);
+      if (!modal.hidden && active && active!==collapsedAt && tab==="help") highlight(active);
+    };
     // On phones, choosing a chapter temporarily closes the companion to show the PDF.
     let mobileChapter=false,pendingPassage;
     const sources=new Map();
@@ -286,7 +306,7 @@ const paperChapters = (() => {
         if (container===nav) {
           if (link.offsetTop<nav.scrollTop || link.offsetTop+link.offsetHeight>nav.scrollTop+nav.clientHeight)
             nav.scrollTop=link.offsetTop-20;
-        } else if (scroll && tab==="help") {
+        } else if (scroll && tab==="help" && !modal.hidden) {
           const header=modal.querySelector("header");
           modal.scrollTop=index===0 ? 0 : modal.scrollTop+link.getBoundingClientRect().top-header.getBoundingClientRect().bottom-24;
         }
@@ -300,7 +320,7 @@ const paperChapters = (() => {
         close();
         return viewer.chapter(item);
       }
-      if (tab!=="help") openReference("help");
+      if (tab!=="help" && !modal.hidden) openReference("help");
       highlight(item);
       viewer.chapter(item);
     }
@@ -456,6 +476,7 @@ const paperChapters = (() => {
       counts();
     }
     function show(next) {
+      collapse(false);
       tab=next;
       if (!tab || tab==="chat") {
         pendingPassage=null;
@@ -494,6 +515,7 @@ const paperChapters = (() => {
     }
     function askPassage(passage) {
       if (!enabled() && !mobileChapter) return false;
+      if (modal.hidden) collapse(false);
       if (tab!=="help") openReference("help");
       if (!items) pendingPassage=passage;
       else ask(chapterAt(passage.page,passage.pageTop),"",passage);

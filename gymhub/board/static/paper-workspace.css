@@ -112,6 +112,19 @@ body:has(#view > .pr-reader) > .app-footer { display:none; }
 /* Only one view can occupy the space next to the PDF. */
 .pw-chat > .pr-guide { display:none; }
 .pw-chat > .ps-dialog[open] { order:3; flex:1 1 0; overflow:auto; }
+/* Hiding the companion leaves the guide hidden and the saved split untouched. */
+.pr-tools .pr-actions .ph-companion { display:none; }
+.pw-chat .pr-actions .ph-companion { display:inline-flex; white-space:nowrap; }
+.ph-companion[aria-expanded=false] path:last-child { transform-box:fill-box; transform-origin:center; transform:scaleX(-1); }
+.pw-chat:has(> .ps-dialog[hidden]) { max-width:none; }
+.pw-chat:has(> .ps-dialog[hidden]) > .pr-pdf[open] { flex:1; }
+.pw-chat:has(> .ps-dialog[hidden]) :is(.pw-pdf-grip,[data-close]) { display:none; }
+@container (max-width:660px) {
+  .pw-chat:not(.ph-reading) .ph-companion span { display:none; }
+}
+@container (max-width:550px) {
+  .pr-tools .ph-companion span { display:none; }
+}
 .pw-chat .ps-dialog section { padding:14px; }
 .pw-chat .ps-dialog section button { padding-inline:8px; }
 .pw-chat .ps-dialog h2 { font-size:17px; }
