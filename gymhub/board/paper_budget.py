@@ -1,6 +1,7 @@
 """Shared model allowance for the private publisher and repairs of its machine drafts."""
 import math
 import sys
+import time
 
 from gymhub import llm
 from gymhub.board import background_budget, papers
@@ -44,16 +45,30 @@ def completion(store):
     return ask
 
 
+def publish(store, *, chapters_only=False):
+    from gymhub.board import paper_chapters, paper_release
+    from gymhub.store import now
+
+    # Leave time for in-flight calls to settle before Cloud Run's 900s task limit.
+    deadline = time.monotonic() + 660
+    failed = False
+    if not chapters_only:
+        failed = paper_release.main(store, int(now() // 21600))
+    paper_chapters.reconcile(store, deadline)
+    return failed
+
+
 if __name__ == "__main__":
     # Pin the job to this module so an older image without budgeting cannot run it.
-    from gymhub.board import paper_release, paper_repair
-    from gymhub.store import now, open_store
+    from gymhub.board import paper_chapters, paper_release, paper_repair
+    from gymhub.store import open_store
 
     background_budget.check()
     if (MONTHLY_MICRO_USD != 5_000_000 or paper_release.paper_budget is not paper_repair.paper_budget
+            or paper_chapters.paper_budget is not paper_release.paper_budget
             or paper_release.paper_budget.MONTHLY_MICRO_USD != MONTHLY_MICRO_USD):
         raise RuntimeError("Publisher and repairs require the shared $5 monthly limit")
     if sys.argv[1:] == ["--check"]:
         print("Background budget verified ($15/month including $5 for papers)")
     else:
-        raise SystemExit(int(paper_release.main(open_store(), int(now() // 21600))))
+        raise SystemExit(int(publish(open_store(), chapters_only=sys.argv[1:] == ["--chapters-only"])))

@@ -223,13 +223,28 @@ const paperChapters = (() => {
     let attribution;
     async function sharedTree() {
       const hash=verifiedPaperSummaries[version];
-      if (hash) {
+      if (hash || paper.chapterData) {
         try {
-          const res=await fetch("/static/paper-summary-"+version+".json?v="+hash,{credentials:"omit",signal});
-          const data=res.ok && await res.json();
+          let data=paper.chapterData;
+          if (hash) {
+            const res=await fetch("/static/paper-summary-"+version+".json?v="+hash,{credentials:"omit",signal});
+            data=res.ok && await res.json();
+          }
           const label=labels.get(data.writer+"/"+data.reviewer);
           if (data.version===version && label && data.tree?.length) {
             attribution=label;
+            if (!hash) {
+              let verified=0, total=0;
+              function count(nodes) {
+                for (const node of nodes) {
+                  total++;
+                  if (node.summary) verified++;
+                  count(node.children);
+                }
+              }
+              count(data.tree);
+              if (verified<total) attribution=verified ? label+" · "+verified+"/"+total+" verified" : "Paper outline";
+            }
             // Keep earlier summaries only at the same revision, heading and page.
             // Never attribute those to the batch reviewer.
             function retain(nodes,prior) {

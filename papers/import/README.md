@@ -60,9 +60,35 @@ and commit the regenerated index with the paths.
 
 ## Shared chapter summaries
 
-Use this offline job for a new paper or a catalog backfill. The board serves one static JSON file per
-exact arXiv revision to all readers. Reader visits never trigger inference. The publisher uses two
-OpenAI Batch jobs per model pair and leaves guide generation, study chat and scheduled spending limits unchanged.
+### Automatic publication
+
+The [six-hour publisher](../../learning/README.md#six-hour-publishing) checks published papers,
+including bundled imports, and member imports marked `fresh`. Hidden paths and unpublished
+admin drafts stay outside the queue. Reader visits never trigger inference.
+
+The job pins the guide revision or resolves the current arXiv revision. It extracts the same
+nested PDF.js outline as the reader, falling back to pages when no headings are available.
+Each readable section gets a standard OpenAI API draft and a separate verification call.
+New papers use Luna for both calls. The pinned priority list uses Astra and Sol.
+A reviewer must approve the exact draft and identify supporting passages in that section.
+If the longer version fails, the job can use an independently approved short version.
+
+Only approved summaries, the outline, model names and source fingerprint go into the shared
+`paper_chapters` document keyed by arXiv ID. The reader checks access to the paper first.
+The private job saves progress after groups of four and retries gaps twice per run.
+The next eligible cycle resumes from the matching PDF and outline. Repeated stalls
+back off to at most four days. Unreadable sections remain in the outline. The job logs
+counts and errors without excerpts. A changed PDF hash or outline blocks reuse.
+Existing static summaries remain authoritative for their papers.
+
+For a catch-up without publishing new paths or rotating practice, run the pinned job with
+`--args=-m,gymhub.board.paper_budget,--chapters-only`. It uses the same shared monthly
+allowance and overlap protection as scheduled runs.
+
+### Manual Batch export
+
+For an offline catalog backfill, the following manual job creates a static JSON file per
+exact arXiv revision. It uses two OpenAI Batch jobs per model pair and has separate costs.
 
 Use a fresh run directory and Node 22.13+ with the board's PDF.js version. Put the original pinned
 PDFs in `.cache/pdfs/` with filenames such as `2205.14135v2.pdf`. Match the revision to
