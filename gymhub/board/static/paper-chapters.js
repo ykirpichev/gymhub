@@ -195,11 +195,13 @@ const paperChapters = (() => {
     const toggle=document.createElement("button");
     toggle.innerHTML=studioIcon("list")+" Outline";
     toggle.className="ph-toggle";
-    nav.hidden=matchMedia("(max-width:1199px)").matches;
+    nav.hidden=space.outlineHidden ?? matchMedia("(max-width:1199px)").matches;
     toggle.setAttribute("aria-expanded",String(!nav.hidden));
     toggle.onclick=()=>{
       nav.hidden=!nav.hidden;
       toggle.setAttribute("aria-expanded",String(!nav.hidden));
+      space.outlineHidden=nav.hidden;
+      persist();
     };
     pdf.querySelector(".pr-tools").prepend(toggle);
     const version=paper.guide.version;
@@ -222,8 +224,16 @@ const paperChapters = (() => {
     companion.onclick=()=>{
       if (!modal.hidden) collapsedAt=active;
       collapse(!modal.hidden);
+      space.companionHidden=modal.hidden;
+      persist();
       if (!modal.hidden && active && active!==collapsedAt && tab==="help") highlight(active);
     };
+    // Only toolbar toggles update the preference. Explicit questions can
+    // still show the companion, and a phone always needs its chapter picker.
+    function open() {
+      openReference("help");
+      if (wide.matches && space.companionHidden) collapse(true);
+    }
     // On phones, choosing a chapter temporarily closes the companion to show the PDF.
     let mobileChapter=false,pendingPassage;
     const sources=new Map();
@@ -428,6 +438,7 @@ const paperChapters = (() => {
           if (wide.matches) await viewer.chapter(entry);
         }
       } catch {
+        if (!pdf.open) collapse(false);
         panel.innerHTML='<p>Could not load the outline.</p><button>Retry</button>';
         panel.querySelector("button").onclick=load;
       } finally { loading=false; }
@@ -563,7 +574,7 @@ const paperChapters = (() => {
       const item=chapterAt(page,top);
       if (item!==active) highlight(item);
     },{signal});
-    return {show,askPassage,inline:()=>!!opened,active:enabled};
+    return {show,open,askPassage,inline:()=>!!opened,active:enabled};
   }
   return {bind,outline,extract};
 })();

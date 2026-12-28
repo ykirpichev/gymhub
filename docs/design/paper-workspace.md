@@ -38,7 +38,11 @@ Only the browser you choose updates the recommendation, goal and weekly count wh
 
 ## Reading by chapter
 
-Choose **Companion** or open `#/papers/flash-attention/chapters` to read the original PDF beside its outline and AI summaries. Choose a heading to go to its position in the paper. On desktop, choose **Hide companion** in the PDF toolbar to expand the paper. Toggle **Outline** separately for a full-width page. **Show companion** restores the split and your open discussion. Asking about a PDF selection also reopens the companion. On a phone, choose a chapter from the list and tap its heading to open the PDF. Choose **Guide** to return to the guided questions.
+Choose **Companion** or open `#/papers/flash-attention/chapters` to read the original PDF beside its outline and AI summaries. Choose a heading to go to its position in the paper.
+
+On desktop, choose **Hide companion** in the PDF toolbar to expand the paper. Toggle **Outline** separately for a full-width page. **Show companion** restores the split and your open discussion. Your browser remembers which panels you left open for each paper. Asking about a PDF selection temporarily opens the companion without changing that preference.
+
+On a phone, choose a chapter from the list and tap its heading to open the PDF. Choose **Guide** to return to the guided questions.
 
 The heading identifies the models used for this PDF revision. Luna writes and checks summaries in two passes by default. For the ten selected papers, Astra writes summaries and Sol checks each draft against the same PDF excerpts. Long sections use sampled text, so check the original for details. Reading summaries needs no tutor access and makes no model request. Follow-up questions still use your chosen tutor and normal limits.
 

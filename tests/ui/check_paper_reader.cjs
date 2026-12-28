@@ -401,7 +401,37 @@ async function check(browser, width) {
     await page.click(".ph-toggle");
     assert(await outline.isHidden());
     await shot("full-width");
+
+    // Each paper owns both visibility settings. Returning via a reading
+    // link or reloading should also restore the individual panel widths.
+    async function panels(companionOpen,outlineOpen) {
+      await page.waitForSelector(".ph-outline [aria-current]",{state:"attached"});
+      await page.waitForSelector(".pr-pdf[open] .ps-text");
+      assert.equal(await page.locator(".ph-toggle").getAttribute("aria-expanded"),String(outlineOpen));
+      assert.equal(await page.locator(".ph-outline").isVisible(),outlineOpen);
+      assert.equal(await outline.isVisible(),outlineOpen);
+      assert.equal(await page.locator(".ph-companion").getAttribute("aria-expanded"),String(companionOpen));
+      assert.equal(await page.locator("#ph-help").isVisible(),companionOpen);
+      assert.equal(await grip.isVisible(),companionOpen);
+      assert(await page.locator(".pr-guide").isHidden());
+      if (!companionOpen) assert(await page.locator(".pr-pdf").evaluate(el=>el.offsetWidth===el.parentElement.clientWidth));
+    }
+    await page.goto(origin+"/#/papers/loopserve");
+    await page.waitForSelector("#ph-help .ph-entry");
+    await panels(true,true);
+    await page.goto(origin+"/#/papers/flash-attention/quick");
+    await show.waitFor();
+    await panels(false,false);
+    await show.click();
+    await page.reload();
+    await panels(true,false);
     await page.click(".ph-toggle");
+    await collapse();
+    // At this width the outline defaults to closed, but we chose to show it.
+    await page.setViewportSize({width:1100,height:900});
+    await page.reload();
+    await panels(false,true);
+    await page.setViewportSize({width,height:900});
     await show.click();
     assert.equal(await hide.getAttribute("aria-expanded"),"true");
     assert.deepEqual(await sizes(),resized);
@@ -480,10 +510,15 @@ async function check(browser, width) {
     assert(await page.locator(".pr-guide").isHidden());
     assert.deepEqual(await sizes(),resized);
     await page.click('#ph-help [data-ask="3"]');
-    await collapse();
+    // Asking temporarily reveals the companion without changing the preference.
+    await page.reload();
+    await panels(false,true);
     await page.setViewportSize({width:980,height:900});
     await page.waitForSelector(".ps-dialog:modal #ph-help");
     await page.setViewportSize({width,height:900});
+    await show.waitFor();
+    await panels(false,true);
+    await show.click();
     await page.waitForSelector(".ps-dialog:not(:modal) #ph-help");
     assert(await page.locator(".pr-guide").isHidden());
     assert.deepEqual(await sizes(),resized);
