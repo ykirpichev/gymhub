@@ -33,8 +33,8 @@ DELETED = "deleted account"
 # passwords: a local account's password hash (GYMHUB_AUTH=local; "hash" is never exported).
 # gym_reports: reports this member filed about gyms (moderation, PR #178), with their email.
 OWN_BY_UID = ("mock_history", "round_viewers", "round_shares", "user_progress", "workspaces", "jobs", "solves", "bests", "medals", "reviews", "leaderboard", "api_tokens", "tutor_usage",
-              "gym_reports", "learner_reports", "learner_report_limits", "editorial_views", "ml_solutions", "ml_solution_reports", "arena_scores", "review_attempts", "boxoffice_entries", "passwords")
-SECRET_FIELDS = {"token_hash", "hash"}
+              "gym_reports", "learner_reports", "learner_report_limits", "editorial_views", "ml_solutions", "ml_solution_reports", "arena_scores", "review_attempts", "boxoffice_entries", "passwords", "reading_emails")
+SECRET_FIELDS = {"token_hash", "hash", "unsubscribe_key", "subscription"}
 
 
 def _strip(doc: dict) -> dict:

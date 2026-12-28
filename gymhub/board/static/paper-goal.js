@@ -31,13 +31,15 @@ const paperGoal = (() => {
         <span role="status"></span>
         <details><summary>Reading history</summary><div></div></details>
       </div>
-      <span class="pq-week-error" role="alert"></span>`;
+      <span class="pq-week-error" role="alert"></span>
+      <div data-reading-email></div>`;
     const select = root.querySelector("select");
     const bar = root.querySelector("[role=progressbar]");
     const total = root.querySelector(".pq-week-track b");
     const status = root.querySelector("[role=status]");
     const detail = root.querySelector("details").querySelector("div");
     const error = root.querySelector("[role=alert]");
+    const updateEmail = readingEmail.mount(root.querySelector("[data-reading-email]"));
     let timer, next;
 
     function render() {
@@ -83,7 +85,14 @@ const paperGoal = (() => {
           <span>${count(papers.size)}</span></div>
           ${[...papers.values()].map(({title,at}) => `<div><span>${esc(title)}</span><time>${esc(label(new Date(at)))}</time></div>`).join("")}</li>`;
       }).join("")}</ol>
-      <small>Each paper counts once per week, Monday through Sunday. Finish a guide or choose Finish reading in the companion. Progress stays in this browser.</small>`;
+      <small>Each paper counts once per week, Monday through Sunday. Finish a guide or choose Finish reading in the companion. Your reading history stays in this browser.</small>`;
+      const start = weeks[0].start;
+      const pad = value => String(value).padStart(2,"0");
+      updateEmail({
+        week: [start.getFullYear(),pad(start.getMonth()+1),pad(start.getDate())].join("-"),
+        goal: target, completed: n,
+        paper: next && !current.has(next.arxiv || next.id) ? next.id : null
+      });
     }
     select.onchange = () => {
       if (scope !== key()) return;

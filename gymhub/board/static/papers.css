@@ -341,3 +341,15 @@ details.pr-summary { padding: 12px 20px; margin-bottom: 12px; }
 .pq-week li > div + div { padding-top: 5px; }
 .pq-week li > div > :last-child { white-space: nowrap; }
 .pq-week-error:not(:empty) { display: block; margin-top: 8px; }
+
+[data-reading-email]:not(:empty) {
+  margin-top: 10px; font-size: 13px; overflow-wrap: anywhere;
+}
+[data-reading-email] .reading-toggle {
+  background: none; padding: 4px 0; border: none; font: inherit; color: var(--good); font-weight: 600;
+}
+.reading-toggle::before { content: "▸ "; }
+.reading-toggle[aria-expanded=true]::before { content: "▾ "; }
+.reading-controls p { margin: 5px 0 9px; color: var(--muted); line-height: 1.5; }
+.reading-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.reading-controls [data-disable] { display: block; margin: 9px 0; }

@@ -22,6 +22,7 @@
 #                                               requests in a day) the boards stop taking requests; also sets the budget
 #   deploy/gcp.sh reopen [staging]              open a board the kill switch closed
 #   deploy/gcp.sh ttl                           let Firestore delete scratch documents (their expire_at passed)
+#   deploy/gcp.sh reading-email-job [--send]    configure a weekly reminder job (dry run by default)
 #   deploy/gcp.sh indexes                       Firestore indexes the board's queries need (also run by deploy)
 #   deploy/gcp.sh anthropic-key                 store an Anthropic API key (read from stdin) so essays are
 #                                               graded by Claude; takes effect on the next deploy
@@ -73,7 +74,7 @@ EOF
   [[ -z "${DOMAIN:-}" ]] || echo "DOMAIN=$DOMAIN" >> "$ENV_FILE"  # deploy/gcp.sh domain
   # Keep deploy-only planner fields out of BOARD_SETTINGS, which also reaches staging.
   local name
-  for name in $BOARD_SETTINGS PRODUCTION_DAILY_READS PRODUCTION_PLANNER PRODUCTION_PLANNER_ENDPOINT PRODUCTION_PLANNER_SECRET; do
+  for name in $BOARD_SETTINGS PRODUCTION_READING_EMAIL_URL PRODUCTION_DAILY_READS PRODUCTION_PLANNER PRODUCTION_PLANNER_ENDPOINT PRODUCTION_PLANNER_SECRET; do
     [[ -z "${!name:-}" ]] || printf '%s=%q\n' "$name" "${!name}" >> "$ENV_FILE"
   done
 }
@@ -374,6 +375,13 @@ print(next((e.get("value", "") for e in env if e.get("name") == "GYMHUB_AUTH"), 
     # Production readers already understand version-bound keys. Newly validated
     # repository courses can now skip copying each private key to Firestore.
     env="$env|GYMHUB_BUNDLE_GRADING=1"
+    if [[ -n "${PRODUCTION_READING_EMAIL_URL:-}" ]]; then
+      if [[ ! "$PRODUCTION_READING_EMAIL_URL" =~ ^https://[a-zA-Z0-9.-]+$ ]]; then
+        echo "Expected an HTTPS origin for PRODUCTION_READING_EMAIL_URL." >&2
+        return 1
+      fi
+      env="$env|GYMHUB_READING_EMAIL_URL=$PRODUCTION_READING_EMAIL_URL"
+    fi
     local daily_reads="${PRODUCTION_DAILY_READS:-}"
     if [[ -z "$daily_reads" ]]; then
       daily_reads="$("$PYTHON" "$HERE/hosted_production.py" "$PROJECT_ID" "$REGION" --daily-reads)"
@@ -496,17 +504,58 @@ print(next((e.get("value", "") for e in env if e.get("name") == "GYMHUB_AUTH"), 
   cmd_status "$service"
 }
 
+serving_revision() {
+  gcloud run services describe "$1" --project "$PROJECT_ID" --region "$REGION" \
+    --format='json(status.traffic,status.latestReadyRevisionName)' | "$PYTHON" -c 'import json, sys
+status = json.load(sys.stdin).get("status", {})
+full = [t.get("revisionName") or (status.get("latestReadyRevisionName") if t.get("latestRevision") else "")
+        for t in status.get("traffic", []) if t.get("percent") == 100]
+print(full[0] if full else "")'
+}
+
+# Configure separately from deploy. The job uses the production board's exact catalog
+# and origin. Only its dedicated identity needs access to the SMTP credentials.
+cmd_reading_email_job() {
+  need_project
+  local revision image origin env args="-m,gymhub.board.reading_email" found
+  local -a secrets=()
+  if [[ $# -gt 1 || ( $# == 1 && "$1" != --send ) ]]; then
+    echo "usage: deploy/gcp.sh reading-email-job [--send]" >&2
+    return 1
+  fi
+  : "${READING_EMAIL_SA:?Set READING_EMAIL_SA to the job service account}"
+  revision="$(serving_revision "$SERVICE")"
+  [[ -n "$revision" ]] || { echo "Production traffic is split." >&2; return 1; }
+  found="$(gcloud run revisions describe "$revision" --project "$PROJECT_ID" --region "$REGION" --format=json \
+    | "$PYTHON" -c 'import json, sys
+revision = json.load(sys.stdin)
+env = {e["name"]: e.get("value", "") for e in revision["spec"]["containers"][0].get("env", [])}
+print(revision["status"]["imageDigest"], env.get("GYMHUB_READING_EMAIL_URL", ""))')"
+  read -r image origin <<< "$found"
+  if [[ "$image" != *@sha256:* || ! "$origin" =~ ^https://[a-zA-Z0-9.-]+$ ]]; then
+    echo "Deploy production with PRODUCTION_READING_EMAIL_URL first." >&2
+    return 1
+  fi
+  env="GYMHUB_STORE=firestore:$PROJECT_ID|GYMHUB_READING_EMAIL_URL=$origin"
+  if [[ "${1:-}" == --send ]]; then
+    : "${GYMHUB_READING_SMTP_HOST:?Set the SMTP host}" "${GYMHUB_READING_FROM:?Set the sender address}"
+    args="$args,--send"
+    env="$env|GYMHUB_READING_SMTP_HOST=$GYMHUB_READING_SMTP_HOST|GYMHUB_READING_FROM=$GYMHUB_READING_FROM"
+    secrets=(--set-secrets GYMHUB_READING_SMTP_USER=reading-smtp-user:latest,GYMHUB_READING_SMTP_PASSWORD=reading-smtp-password:latest)
+  else
+    secrets=(--clear-secrets)
+  fi
+  gcloud run jobs deploy gymhub-reading-email --project "$PROJECT_ID" --region "$REGION" --quiet \
+    --image "$image" --service-account "$READING_EMAIL_SA" --set-env-vars "^|^$env" "${secrets[@]}" \
+    --command python --args="$args" --tasks 1 --max-retries 0 --task-timeout 1200
+}
+
 # Production from the image staging serves: no build, so a prod deploy takes about a minute, and prod runs
 # exactly what was checked on staging. With a commit, refuse unless staging runs that commit.
 cmd_promote() {
   need_project
   local want="${1:-}" staging="$SERVICE-staging" revision found image commit has_planner
-  revision="$(gcloud run services describe "$staging" --project "$PROJECT_ID" --region "$REGION" \
-    --format='json(status.traffic,status.latestReadyRevisionName)' | "$PYTHON" -c 'import json, sys
-status = json.load(sys.stdin).get("status", {})
-full = [t.get("revisionName") or (status.get("latestReadyRevisionName") if t.get("latestRevision") else "")
-        for t in status.get("traffic", []) if t.get("percent") == 100]
-print(full[0] if full else "")')"
+  revision="$(serving_revision "$staging")"
   if [[ -z "$revision" ]]; then
     echo "$staging has no revision serving all of its traffic: nothing to promote." >&2
     exit 1
@@ -849,6 +898,11 @@ cmd_indexes() {
   # takes a few minutes on the server side; --async returns at once. Safe to re-run.
   need_project
   local prefix
+  if [[ -n "${PRODUCTION_READING_EMAIL_URL:-}" ]]; then
+    gcloud firestore indexes composite create --project "$PROJECT_ID" --collection-group=reading_emails \
+      --field-config=field-path=state,order=ascending --field-config=field-path=due,order=ascending \
+      --async --quiet || echo "Check that the reading_emails state/due index already exists." >&2
+  fi
   for prefix in "" "staging-"; do
     gcloud firestore indexes composite create --project "$PROJECT_ID" --collection-group="${prefix}jobs" \
       --field-config=field-path=uid,order=ascending --field-config=field-path=created_at,order=descending \
@@ -1024,6 +1078,7 @@ case "${1:-}" in
   reopen) shift; cmd_reopen "$@" ;;
   ttl) cmd_ttl ;;
   indexes) cmd_indexes ;;
+  reading-email-job) shift; cmd_reading_email_job "$@" ;;
   anthropic-key) cmd_anthropic_key ;;
   ai-key) shift; cmd_ai_key "$@" ;;
   status) cmd_status ;;

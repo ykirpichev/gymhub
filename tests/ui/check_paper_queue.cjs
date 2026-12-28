@@ -10,7 +10,8 @@ const cards = papers.map(p => ({...p, steps:p.steps.length, minutes:15}));
 const errors = [];
 
 async function check(browser, width) {
-  let uid = "ana";
+  let uid = "ana", prefs;
+  const writes = [];
   const page = await browser.newPage({viewport:{width,height:880}, timezoneId:"America/Los_Angeles",
     colorScheme:width === 390 ? "dark" : "light"});
   page.setDefaultTimeout(7500);
@@ -22,9 +23,21 @@ async function check(browser, width) {
     const key = url.pathname;
     if (key === "/" || key === "/guest" || key.startsWith("/static/"))
       return route.fulfill({path:path.join(dir,key.startsWith("/static/") ? path.basename(key) : "index.html")});
+    if (key === "/api/me/reading-email" && prefs) {
+      const request = route.request();
+      assert.equal(request.headers()["x-gymhub"], "1");
+      writes.push(request.method());
+      if (request.method() === "PUT") prefs = {...request.postDataJSON(),enabled:true,subscription:"test"};
+      if (request.method() === "PATCH") {
+        assert.equal(request.postDataJSON().subscription,prefs.subscription);
+        prefs.progress = request.postDataJSON().progress;
+      }
+      if (request.method() === "DELETE") prefs = {enabled:false};
+      return route.fulfill({json:prefs});
+    }
     if (route.request().method() !== "GET") errors.push(key);
     const response = {
-      "/api/me":{user:{uid,name:uid},auth:"local",can_run:true},
+      "/api/me":{user:{uid,name:uid,email:uid+"@example.org"},auth:prefs ? "app" : "local",can_run:true,reading_email:prefs},
       "/api/home":{gyms:[],runners:[]}, "/api/runners":{runners:[]},
       "/api/guest/papers":{papers:cards}
     }[key] || papers.find(p=>key==="/api/guest/papers/"+p.id);
@@ -182,6 +195,43 @@ async function check(browser, width) {
   await page.reload();
   assert.equal(await progress.innerText(),"4 of 2 papers");
   assert.equal(await pick.count(),0);
+  assert.equal(await queue.locator(".reading-toggle").count(),0);
+
+  uid = "g_1";
+  prefs = {enabled:false};
+  await page.reload();
+  const emails = queue.locator("[data-reading-email]");
+  await emails.getByText("Weekly email reminders · Off").click();
+  assert.match(await emails.innerText(),/g_1@example.org/);
+  await emails.getByLabel("Reading reminder day").selectOption("4");
+  await fits();
+  await preview("email");
+  assert.deepEqual(writes,[]);
+  const next = (await queue.locator(".pq-main a.button").getAttribute("href")).split("/").pop();
+  await emails.getByText("Turn on weekly emails").click();
+  await emails.getByText("Weekly email reminders · On").waitFor();
+  assert.deepEqual(writes,["PUT"]);
+  assert.equal(prefs.zone,"America/Los_Angeles");
+  assert.equal(prefs.weekday,4);
+  assert.equal(prefs.uid,uid);
+  assert.deepEqual(prefs.progress,{week:"2026-03-09",completed:0,goal:3,paper:next});
+  const patch = () => page.waitForResponse(r=>r.request().method()==="PATCH");
+  await Promise.all([patch(),goal.selectOption("1")]);
+  assert.equal(prefs.progress.goal,1);
+  await page.goto(origin+"/#/papers/rsi-drift");
+  await Promise.all([patch(),page.click("[data-chapter-finish] > button")]);
+  assert.equal(prefs.progress.completed,1);
+  assert.notEqual(prefs.progress.paper,"rsi-drift");
+  await fits();
+  await page.evaluate(()=>localStorage.removeItem("gymhub:reading-email:v1:g_1"));
+  await page.goto(origin+"/#/papers");
+  await emails.locator(".reading-toggle").click();
+  assert.match(await emails.innerText(),/another browser/);
+  await goal.selectOption("4");
+  await page.goto(origin+"/#/settings");
+  await page.getByText("Turn off weekly emails").click();
+  await page.getByText("Weekly email reminders · Off").waitFor();
+  assert.deepEqual(writes,["PUT","PATCH","PATCH","DELETE"]);
   await page.close();
 }
 (async () => {

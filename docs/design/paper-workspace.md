@@ -28,6 +28,14 @@ The progress bar counts different papers finished since Monday in your local tim
 
 Expand **Reading history** to see titles and dates for this week and the previous three weeks. The target carries over on Monday. Only completions with a recorded date count. Your browser keeps separate progress for guests and members. Choosing to keep guest work combines the histories and keeps any goal you already chose on your account.
 
+## Weekly email reminders
+
+On [boards with email enabled](../self-hosting.md#weekly-reading-emails), sign in with Google and open **Weekly email reminders** under your reading goal. Choose a day and select **Turn on weekly emails**. This is separate from **Remind me tomorrow**. Both start off.
+
+Around 9 AM on your chosen day, GymHub emails a link to your next paper and the number of papers left to reach your goal. With **No goal**, you just get the recommendation. GymHub skips the email if you have met your goal or have no recommendation.
+
+Only the browser you choose updates the recommendation, goal and weekly count when Up next loads or changes. Your reading history stays local. On another device or after clearing storage, choose **Use this browser** to switch. The schedule uses the time zone shown when you save it. To stop, choose **Turn off weekly emails** in Up next or Settings, or follow the stop link in any current reminder and confirm.
+
 ## Reading by chapter
 
 Choose **Companion** or open `#/papers/flash-attention/chapters` to read the original PDF beside its outline and AI summaries. Choose a heading to go to its position in the paper. On a phone, choose a chapter from the list and tap its heading to open the PDF. Choose **Guide** to return to the guided questions.

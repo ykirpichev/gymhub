@@ -28,7 +28,7 @@ from gymhub.board import diagnostics
 from gymhub.board import mocks
 from gymhub.board import family, mock_history, ml_solutions
 from gymhub.board import library, study
-from gymhub.board import feedback, learner_reports, paper_agent, papers
+from gymhub.board import feedback, learner_reports, paper_agent, papers, reading_email
 from gymhub.board.assets import BoardAssets, pack_asset
 from gymhub.board.auth import User, current_user, mode, require_admin
 from gymhub.store import expires_in, new_id, now, open_store, problem_id
@@ -55,6 +55,7 @@ app.include_router(feedback.router)
 app.include_router(learner_reports.router)
 app.include_router(paper_agent.router)
 app.include_router(papers.router)
+app.include_router(reading_email.router)
 
 
 def _mount_env_tasks() -> None:
@@ -346,7 +347,7 @@ def _is_admin_request(request: Request, uid: str | None) -> bool:
     return bool(doc) and doc.get("status") == "active" and (doc.get("role") == "admin" or doc.get("email") in auth.admin_emails())
 
 
-RESTING_PATHS = ("/v1/", "/api/auth/", "/healthz", "/api/version", "/privacy", "/terms", "/install.sh")
+RESTING_PATHS = ("/reading/unsubscribe", "/v1/", "/api/auth/", "/healthz", "/api/version", "/privacy", "/terms", "/install.sh")
 RESTING = ("This board has used today's free allowance and is resting until 00:00 UTC. "
            "Your code and progress are kept. Please come back later.")
 
@@ -642,6 +643,8 @@ def me(request: Request, user: User = Depends(current_user)):
     me = {"user": user.public(), "auth": mode(), "assessment_gyms": sorted(diagnostics.FORMS), "can_run": auth.can_run(user), "owner": is_owner(user),
           "pools": workers.pools_enabled(), "env_tasks": _env_tasks_allowed(user),
           "notifications": (store.get("users", user.uid) or {}).get("notifications") or {"jobs": True, "machines": True}}
+    if (reading := reading_email.preferences(store, user)) is not None:
+        me["reading_email"] = reading
     me["runner_poll_ms"] = workers.HEARTBEAT_MS
     if me["can_run"] and (cloud := gpufallback.grades(store)):
         me["cloud"] = cloud
