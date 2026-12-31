@@ -2454,5 +2454,891 @@
       "7 Section 4.2, how it was tested": "4.2. Evaluation protocol",
       "9 Section 5, limits": "5. Conclusion"
     }
+  },
+  "2612.45408": {
+    "version": "2612.45408v1",
+    "page": 28,
+    "idea": "Judge each request on its own, and show the graders the last frame before it.",
+    "title": "Share of switches with a visible break",
+    "unit": "",
+    "values": [
+      [
+        "Fixed stretch",
+        "0.175"
+      ],
+      [
+        "One request, no last frame",
+        "0.997"
+      ],
+      [
+        "One request plus last frame",
+        "0.006"
+      ]
+    ],
+    "result": "With a fixed stretch, 0.175 of the switches showed a break. Grading one request alone gave 0.997. Adding the last frame gave 0.006.",
+    "limit": "A simple rule detects the breaks. The speed test used two large machines and left out the sound.",
+    "takeaway": "When you cut a long task into parts for grading, keep the moment that joins them.",
+    "focus": "Segment-aligned scoring without the pre-switch frame",
+    "anchors": {
+      "2 Section 1, introduction": "1 Introduction",
+      "7 Section 3.1, the planner": "3.1 Omni Planner",
+      "15 Figure 10, scoring after a switch": "Scoring an event after an instruction change",
+      "12 Section 3.2.4, training in stages": "3.2.4 Progressive Training",
+      "28 Table 10, three ways to grade": "Table 10 Interleaved distillation on 238 sessions",
+      "29 Section 4.4.2, results": "Without the pre-switch frame, however, the seam detector flagged nearly every turn boundary",
+      "29 Section 4.5, speed": "4.5 Streaming Inference Efficiency",
+      "32 Section 6, limitations": "Limitations and Future Work",
+      "22 Table 5, against other systems": "Quantitative comparison of commercial systems"
+    }
+  },
+  "2612.41291": {
+    "version": "2612.41291v2",
+    "page": 9,
+    "idea": "When a request is done, test the earlier ones that still apply.",
+    "title": "Builds that passed every last-round test",
+    "unit": "",
+    "values": [
+      [
+        "Had earlier rules to test",
+        "53"
+      ],
+      [
+        "Failed one of them",
+        "25"
+      ]
+    ],
+    "result": "Of 53 builds that passed every test of the last request, 25 failed a test of an earlier one.",
+    "limit": "The 53 builds cover ten games, and the earlier tests were chosen because agents differed on them.",
+    "takeaway": "Keep a list of every rule still in force, and test the whole list before you accept the work.",
+    "focus": "Earlier requirements at delivery",
+    "anchors": {
+      "2 Section 1, introduction": "1. Introduction",
+      "5 Section 3, how tasks change": "3. The Benchmark: Tasks and Requirement Lifecycles",
+      "5 Section 3.1, what a task is": "3.1. Task definition",
+      "6 Section 4.1, from a request to a test": "4.1. From a requirement to a test",
+      "9 Section 6.2, what final tests miss": "Earlier failures at delivery",
+      "10 Section 6.3, when it broke": "Of the 20 pairs, 18 failed at every check",
+      "13 Table 7, all agents": "Main benchmark results (%) across 25 model",
+      "15 Section 7, limitations": "7. Discussion and Limitations",
+      "14 Section 6.5, real players": "6.5. How Well Do the Rankings Match Blind Playtests? (RQ4)"
+    }
+  },
+  "2612.39766": {
+    "version": "2612.39766v1",
+    "page": 8,
+    "idea": "Copying a page is the easy half. The rules behind it have to be discovered by trying things.",
+    "title": "Tests passed by the best agent",
+    "unit": "%",
+    "values": [
+      [
+        "Single pages",
+        "71.2"
+      ],
+      [
+        "Stored data and restarts",
+        "35.7"
+      ],
+      [
+        "Clicking through a task",
+        "21.8"
+      ]
+    ],
+    "result": "Claude Opus 5.5 passed 71.2% of single-page tests, 35.7% of data tests and 21.8% of tests that click through a task.",
+    "limit": "Local copies of sites, one try per site, and no credit for a page that works but looks slightly off.",
+    "takeaway": "After an agent copies a feature, change something, reload, and see if the change is still there.",
+    "focus": "71.2 21.8 35.7",
+    "anchors": {
+      "1 Section 1, introduction": "1 INTRODUCTION",
+      "2 Figure 1, the task": "Overview of WEBSITEBENCH",
+      "6 Section 3.4, scoring": "3.4 EVALUATION ANDSCORING",
+      "4 Section 3.1, what the agent gets": "3.1 TASKDEFINITION",
+      "8 Table 2, all eight agents": "Reconstruction performance and resource usage",
+      "10 Figure 5, seen but not built": "Exploration and implementation gaps across all eight models",
+      "12 Section 6.2, help from people": "Effect of human exploration traces on Grok 4.6",
+      "13 Section 7, limitations": "7 LIMITATIONS",
+      "12 Section 6.3, stopping early": "6.3 EARLYSTOPPINGWITHOUTSTATEFULVERIFICATION"
+    }
+  },
+  "2612.37536": {
+    "version": "2612.37536v2",
+    "page": 16,
+    "idea": "Train a small model only to take notes, and reward it when the notes lead to right answers.",
+    "title": "Answers from the notes, team’s own test",
+    "unit": "",
+    "values": [
+      [
+        "Only copied examples",
+        "76.68"
+      ],
+      [
+        "Quality version",
+        "92.49"
+      ],
+      [
+        "Efficient version",
+        "89.36"
+      ]
+    ],
+    "result": "Learning from rewards raised the score from 76.68 to 92.49. The shorter notes scored 89.36 with 47.9% of the storage.",
+    "limit": "The team built these test sets itself. Its main benchmark is private and helped choose the model.",
+    "takeaway": "Judge notes by the questions they can still answer, then make them shorter.",
+    "focus": "three-set QA declines by only 3.13 points",
+    "anchors": {
+      "5 Section 1, introduction": "1 Introduction",
+      "8 Section 3.1, the writer’s job": "3.1 TaskDefinitionandModelRole",
+      "9 Section 3.2, what a note looks like": "3.2 MemorySchemaandWriteProtocol",
+      "13 Section 5.2, two rounds of rewards": "5.2 ReinforcementLearningforQualityandEfficiency",
+      "15 Section 5.2.2, the length penalty": "5.2.2 RLTrainingandRewardDesign",
+      "16 Table 2, both versions": "Unified fixed-set evaluation on the three internal",
+      "20 Table 3, against other memory systems": "End-to-end results on MemoraX-MemBench",
+      "21 Section 6.2.2, public benchmarks": "6.2.2 PublicBenchmarks:Cross‑SystemComparison",
+      "23 Section 8, limitations": "8 LimitationsandFutureWork",
+      "17 Section 6.1.1, the benchmarks": "MemoraX-MemBench is a private development benchmark"
+    }
+  },
+  "2612.45409": {
+    "version": "2612.45409v1",
+    "page": 13,
+    "idea": "Make speech and video in short chunks, and practice on long videos the model made itself.",
+    "title": "Following instructions in 50 scenes",
+    "unit": "",
+    "values": [
+      [
+        "YiMu v1",
+        "78.98"
+      ],
+      [
+        "MiniMax-H3",
+        "76.56"
+      ]
+    ],
+    "result": "YiMu scored 78.98 for following instructions. MiniMax-H3, the strongest rival, scored 76.56.",
+    "limit": "The authors designed the 50 scenes. An edit sometimes undoes itself later in the video.",
+    "takeaway": "For something you steer live, measure how long an instruction waits, not only how good a clip looks.",
+    "focus": "achieves the highest Instruction Following score",
+    "anchors": {
+      "2 Section 1, introduction": "1 Introduction",
+      "1 Figure 1, what you can control": "Real-time avatar control with YiMu v1",
+      "5 Figure 4, training steps": "YiMu v1 training and sampling",
+      "7 Section 3.4, practice on long videos": "3.4 PDMD with Long Rollouts",
+      "13 Table 3, five rivals": "Quantitative comparison on 50 scenarios",
+      "14 Section 4.3, what viewers preferred": "4.3 User Study",
+      "15 Table 4, spoken words": "Spoken content fidelity",
+      "16 Section 4.5 and Table 5, settings": "Step counts alone therefore cannot establish an end-to-end speedup",
+      "17 Section 6, what still fails": "Occasionally, an edited object or attribute reverts to its original state"
+    }
+  },
+  "2612.47164": {
+    "version": "2612.47164v1",
+    "page": 9,
+    "idea": "Record what an expert saw, remembered and decided, and train a small model on all three.",
+    "title": "Success on memory tasks (RoboMME)",
+    "unit": "%",
+    "values": [
+      [
+        "WoRV-0",
+        "93.1"
+      ],
+      [
+        "GPT-6 Astra, no practice",
+        "92.1"
+      ],
+      [
+        "LTM-π, as much practice",
+        "87.5"
+      ]
+    ],
+    "result": "WoRV-0 solved 93.1% of the memory tasks. LTM-π, with as much practice, solved 87.5%.",
+    "limit": "Everything happened in simulation, in worlds the model had practiced in.",
+    "takeaway": "If a robot must use something it saw earlier, train it to write that down.",
+    "focus": "solves 745 of 800 test episodes",
+    "anchors": {
+      "3 Section 1, introduction": "1 Introduction",
+      "5 Section 3.2, memory": "3.2 Reasoning and Memory",
+      "5 Section 3.3, how a move is written": "3.3 Adaptive Keypose",
+      "6 Section 4.1, making the training examples": "4.1 Generating Expert Demonstrations",
+      "9 Table 3, memory tasks": "Table 3. RoboMMEtest success",
+      "9 Table 4, thinking and acting": "Table 4. Mind2Act WorldClean scores",
+      "10 Table 6, time per task": "Table 6. LIBERO-PRO inference",
+      "11 Section 6, limitations": "6 Discussion and Limitations",
+      "10 Section 5.4, moved objects": "5.4 Can One Model Match Manipulation Specialists?"
+    }
+  },
+  "2612.41456": {
+    "version": "2612.41456v1",
+    "page": 7,
+    "idea": "Let one model answer questions and measure the room, so that each skill trains the same eyes.",
+    "title": "Questions about rooms (VSI-Bench)",
+    "unit": "",
+    "values": [
+      [
+        "With measuring tasks",
+        "74.2"
+      ],
+      [
+        "Language examples only",
+        "66.1"
+      ]
+    ],
+    "result": "With the measuring tasks the model scored 74.2. With the same language examples alone it scored 66.1.",
+    "limit": "Large changes of view still confuse it, and its memory grows with the length of the video.",
+    "takeaway": "Practice on a related skill can help even if its output is never used.",
+    "focus": "these gains come from geometric supervision during training",
+    "anchors": {
+      "1 Section 1, introduction": "1. Introduction",
+      "3 Section 3.1, one frame at a time": "3.1. Streaming Formulation",
+      "3 Section 3.2, distance and camera": "3.2. Geometry Prediction Heads",
+      "3 Section 3.3, linking frames": "3.3. StreamLink",
+      "4 Section 3.4, when to speak": "3.4. Streaming Dialogue",
+      "6 Table 2, spatial questions": "Table 2. Spatial understanding.",
+      "7 Table 5, with and without geometry": "Table 5. Ablation on geometry supervision",
+      "5 Table 1, maps and camera": "Table 1. Depth, point map, and camera pose estimation",
+      "9 Limitations": "Limitations.The KV cache of the full-attention layers still grows",
+      "8 Figure 5, speed and memory": "Figure 5. Efficiency along a stream"
+    }
+  },
+  "2612.37079": {
+    "version": "2612.37079v1",
+    "page": 6,
+    "idea": "Keep several plans at different stages and improve all of them in one pass.",
+    "title": "Success on 50 simulated two-arm tasks",
+    "unit": "%",
+    "values": [
+      [
+        "One step, no trick",
+        "40.8"
+      ],
+      [
+        "Usual ten steps",
+        "89.4"
+      ],
+      [
+        "OneFlow, one pass",
+        "91.0"
+      ]
+    ],
+    "result": "OneFlow succeeded 91.0% of the time with one pass per decision. The usual ten steps gave 89.4% and a single plain step 40.8%.",
+    "limit": "Part of the reported speedup comes from faster software. The first decision still needs every step.",
+    "takeaway": "If a robot decides again and again, reuse the work from the last decision.",
+    "focus": "OneFlow10 1 91.1 90.8 91.0",
+    "anchors": {
+      "2 Section 1, introduction": "1. Introduction",
+      "3 Section 3.1, planning in steps": "3.1. Preliminaries",
+      "4 Section 3.2, the rolling pipeline": "3.2. Rolling Pipeline",
+      "4 Section 3.3, shifting old plans": "3.3. Streaming Alignment",
+      "4 Section 3.4, updating with the new picture": "3.4. Parallel Reconstruction",
+      "6 Table 3, success": "MethodNNFE Clean RandomizedAvg",
+      "7 Table 4, waiting time": "Table 4.Action-generation latency with cumulative optimizations",
+      "7 Table 5, real robots": "Table 5.Real-world performance of GR00T N1.7",
+      "8 Table 6, removing one part": "Table 6.Component ablations of OneFlow",
+      "8 Section 5, conclusion": "5. Conclusion"
+    }
+  },
+  "2612.48994": {
+    "version": "2612.48994v1",
+    "page": 7,
+    "idea": "Judge the finished work, and only after checking that the project can be opened and rebuilt.",
+    "title": "Average score on 88 studio tasks",
+    "unit": "",
+    "values": [
+      [
+        "Claude Opus 5.6, first",
+        "62.34"
+      ],
+      [
+        "GPT-6.3 Astra, second",
+        "59.30"
+      ],
+      [
+        "MiniMax M4, tenth",
+        "28.77"
+      ]
+    ],
+    "result": "Claude Opus 5.6 scored 62.34 out of 100 and GPT-6.3 Astra 59.30. Tenth place scored 28.77.",
+    "limit": "About 11 tasks per field, and a model judges part of the score.",
+    "takeaway": "Before you ask if an agent’s work is good, open the file and rebuild it.",
+    "focus": "Vision-only Claude Opus 5.6 ranks first at 62.34",
+    "anchors": {
+      "2 Section 1, introduction": "1 Introduction",
+      "4 Section 3.2, choosing the tasks": "3.2 Benchmark Construction and Quality Control",
+      "6 Section 3.5, three layers of checks": "3.5 Three-Layer Verification Protocol",
+      "5 Section 3.4, the agent’s computer": "3.4 Unified Execution Environment and Specialist Tool Access",
+      "7 Section 4.1, main results": "4.1 Main Results",
+      "8 Table 2, all 17 setups": "Table 2. OmniALE three-round leaderboard",
+      "9 Section 4.3, where it goes wrong": "4.3 Error Analysis",
+      "10 Table 3, extra helpers": "Table 3. Subagent delegation footprint",
+      "10 Section 5, conclusion": "5 Conclusion"
+    }
+  },
+  "2612.44245": {
+    "version": "2612.44245v2",
+    "page": 3,
+    "idea": "Before you credit an edit with better thinking, let the original model finish its answers.",
+    "title": "Math score of a small model (MATH-500)",
+    "unit": "%",
+    "values": [
+      [
+        "Not edited",
+        "7.8"
+      ],
+      [
+        "Edited",
+        "51.1"
+      ],
+      [
+        "Not edited, with a retry",
+        "50.0"
+      ]
+    ],
+    "result": "The edit raised the score from 7.8% to 51.1%. A simple retry gave the unedited model 50.0%.",
+    "limit": "One family of small models and two to four sessions per agent. Some of the faults were made on purpose.",
+    "takeaway": "When a score jumps, ask how many answers were missing before.",
+    "focus": "raises MATH-500 accuracy from 7.8% to 51.1%",
+    "anchors": {
+      "1 Section 1, introduction": "1 Introduction",
+      "2 Section 2, related work": "2 Related work",
+      "3 Section 3.1, checking the settings": "3.1 Inference controls",
+      "3 Section 3.2, comparing the agents": "3.2 Matched editor comparison",
+      "3 Table 1, edited and not edited": "Table 1: Qwen3.5-0.8B scores",
+      "4 Table 2, following rules": "Table 2: Rule compliance after checks",
+      "5 Section 5.1, repairing a damaged model": "5.1 Checkpoint recovery",
+      "6 Table 3, one small repair": "Table 3: Stopping repair, four-seed means",
+      "4 Section 4.2, refusing": "4.2 Selective refusal",
+      "9 Limitations": "Editors and targets.We ran two to four sessions per editor",
+      "8 Section 8, discussion": "8 Discussion"
+    }
+  },
+  "2612.32186": {
+    "version": "2612.32186v1",
+    "page": 8,
+    "idea": "After deleting old notes, treat the first word that is left as a real beginning.",
+    "title": "Surprise after a million tokens (lower is better)",
+    "unit": "",
+    "values": [
+      [
+        "No repair",
+        "18.66"
+      ],
+      [
+        "StreamingLLM",
+        "15.30"
+      ],
+      [
+        "ReSink",
+        "11.40"
+      ]
+    ],
+    "result": "After a million tokens perplexity was 18.66 with no repair, 15.30 with StreamingLLM and 11.40 with ReSink. It started at 11.24.",
+    "limit": "It does not bring back what was deleted, and on some video tests other methods do slightly better.",
+    "takeaway": "When you cut a text in the middle, check what the model takes for its beginning.",
+    "focus": "Ultra-Long Context Scaling",
+    "anchors": {
+      "1 Section 1, introduction": "1. Introduction",
+      "2 Figure 1, what happens to attention": "Boundary-Sink Collapse Under Hybrid KV Eviction and Recovery",
+      "3 Section 3.1, the setup": "3.1. Problem Setup",
+      "4 Section 3.3, what goes wrong": "3.3. How Carried States Erase the Boundary Sink",
+      "6 Section 3.5, the repair": "3.5. Exact Boundary–State Decoupling (RESINK)",
+      "8 Table 4, very long texts": "Ultra-Long Context Scaling",
+      "7 Table 2, repairing half of it": "Table 2.Dual-Channel Ablation on LongBench-QA",
+      "9 Table 5, video and long thinking": "Table 5.Multimodal Long-Video and Mid-CoT KV Eviction",
+      "9 Section 4, video results": "trailing slightly on InfiniPot-V and MLVU",
+      "9 Section 5, conclusion": "5. Conclusion"
+    }
+  },
+  "2612.44721": {
+    "version": "2612.44721v3",
+    "page": 17,
+    "idea": "Listen all the time, choose what to do every 0.4 seconds, and leave slow jobs to a helper.",
+    "title": "Wait before it answers, in seconds",
+    "unit": " s",
+    "values": [
+      [
+        "LLaDA3.0-Live",
+        "0.73"
+      ],
+      [
+        "AmphionLive 9B",
+        "1.00"
+      ],
+      [
+        "GPT-Live",
+        "1.20"
+      ]
+    ],
+    "result": "LLaDA3.0-Live began to answer after 0.73 seconds. AmphionLive 9B took 1.00 and GPT-Live 1.20.",
+    "limit": "It is weaker at long tasks. In service calls it finished 19.1% of the jobs.",
+    "takeaway": "Test a voice assistant twice: for its timing, and for whether the job got done.",
+    "focus": "it begins replying 0.73 s after the user finishes a turn",
+    "anchors": {
+      "2 Section 1, introduction": "1 Introduction",
+      "3 Figure 2, the parts": "LLaDA3.0-Live Architecture",
+      "5 Section 2.2, the live loop": "2.2 Full-Duplex Inference Harness",
+      "3 Figure 2, guess and check": "Self-Speculative Decoding with a Shared Backbone and Output Head",
+      "4 Section 2.1, one model for both": "to perform both drafting and verification within the same model",
+      "17 Figure 6, waiting times": "Figure 6: Interaction latency on Full-Duplex-Bench",
+      "16 Table 8, conversation manners": "Table 8: Comparison of conversational dynamics performance",
+      "18 Section 6.4 and Table 9, getting jobs done": "6.4 Task Delegation",
+      "19 Section 6.5, guessing words": "TPF alone does not directly determine the end-to-end speedup",
+      "21 Section 7, limitations": "7 Conclusion and Limitations"
+    }
+  },
+  "2612.35524": {
+    "version": "2612.35524v1",
+    "page": 15,
+    "idea": "Give the agent a proper reading tool for each form of data, and measure again when answers disagree.",
+    "title": "Details read correctly in hard files (GPT-5.5)",
+    "unit": "%",
+    "values": [
+      [
+        "Ordinary code tools",
+        "76.4"
+      ],
+      [
+        "With reading tools",
+        "85.1"
+      ],
+      [
+        "And a second look",
+        "88.5"
+      ]
+    ],
+    "result": "GPT-5.5 read 76.4% of the details with ordinary tools, 85.1% with the reading tools and 88.5% with a second look.",
+    "limit": "The authors wrote the 150 test tasks. With the strongest model the second look brought no gain.",
+    "takeaway": "When an agent opens an unknown file, ask how it knows that it read it the right way.",
+    "focus": "Sense alone delivers most of them",
+    "anchors": {
+      "2 Section 1, introduction": "1 Introduction",
+      "1 Abstract, the gap": "coding agents open almost any file yet often misread its content",
+      "10 Section 4.3, tools for reading": "4.3 Sense: verified perception at the level of forms",
+      "11 Section 4.4, a second look": "4.4 Mind: disagreement-gated re-measurement",
+      "9 Section 4.1, the basic idea": "4.1 Perception as bounded measurement",
+      "15 Table 4, one part at a time": "Main results on theOmniSense-Benchtest split",
+      "16 Section 6.3, ten models": "6.3 One harness, ten backbones: from 9B to 552B parameters",
+      "18 Section 6.6, does the second look help?": "Resampling does not reproduce this effect",
+      "18 Section 6.6, strong models": "the cross-check preserves that accuracy",
+      "19 Section 7, conclusion": "7 Conclusion"
+    }
+  },
+  "2612.45391": {
+    "version": "2612.45391v1",
+    "page": 8,
+    "idea": "Let the agent test one change at a time and keep only what scores better.",
+    "title": "Overall video score",
+    "unit": "",
+    "values": [
+      [
+        "Before learning",
+        "71.7"
+      ],
+      [
+        "After seven rounds",
+        "76.8"
+      ],
+      [
+        "Coda-DaVinci",
+        "76.2"
+      ]
+    ],
+    "result": "The score rose from 71.7 to 76.8. Coda-DaVinci reached 76.2 with six videos per task instead of one.",
+    "limit": "The same 30 tasks chose the changes and gave the final score. The cost of learning is not included.",
+    "takeaway": "Keep notes on failed changes too. They tell you what not to try again.",
+    "focus": "Table 1.Comparison of video generation methods",
+    "anchors": {
+      "1 Section 1, introduction": "1. Introduction",
+      "4 Section 3.1, overview": "3.1. Method Overview",
+      "5 Section 3.2, experiments": "3.2. Autonomous Experimentation via Trace Replay",
+      "6 Section 3.4, feedback and choice": "3.4. Multidimensional Feedback for Program Evolution",
+      "5 Section 3.2, replaying the same task": "how different production decisions affect the final video for the same task",
+      "8 Table 1, against other systems": "Table 1.Comparison of video generation methods",
+      "10 Section 5.3, round by round": "updated its incumbent program five times",
+      "12 Table 3, both halves together": "Table 3.Cross-stage co-evolution with MiniMax H3",
+      "8 Section 5.1, what the cost includes": "Both metrics exclude the overhead of offline evolution and external evaluation",
+      "7 Section 4, the test tasks": "4. CVRSI-Bench",
+      "14 Section 6, open problems": "better aligned with human preferences remains an essential long-term research direction"
+    }
+  },
+  "2612.32044": {
+    "version": "2612.32044v1",
+    "page": 8,
+    "idea": "Weaken the direction that training keeps pushing in, and leave the rest alone.",
+    "title": "Forgetting after eight tasks (lower is better)",
+    "unit": "",
+    "values": [
+      [
+        "Ordinary training",
+        "38.8"
+      ],
+      [
+        "DiGPro",
+        "22.8"
+      ]
+    ],
+    "result": "Forgetting fell from 38.8 to 22.8. Final accuracy moved less, from 45.58 to 47.37.",
+    "limit": "Tested on models of 7 and 8 billion parameters. Separate add-ons per task still score higher.",
+    "takeaway": "When you teach a model something new, test the old skills too.",
+    "focus": "Directional projection is essential.",
+    "anchors": {
+      "1 Section 1, introduction": "1 Introduction",
+      "2 Figure 1, shared settings": "tasks differ sharply in how they distribute updates across those parameters",
+      "3 Section 4, the method": "4 Method",
+      "5 Algorithm 1, step by step": "project out dominant component",
+      "6 Section 4, why it is safe": "Projection conservatism",
+      "6 Table 1, eight tasks in a row": "Results on the 8-task multimodal continual learning benchmark",
+      "7 Table 2, a second benchmark": "Table 2: Results on the MLLM-DCL benchmark",
+      "8 Section 5.5, weakening everything": "Directional projection is essential.",
+      "8 Section 5.4, one add-on per task": "requires 8× storage and an oracle task identity at inference",
+      "10 Section 7, limitations": "7 Limitations and Future Work"
+    }
+  },
+  "2612.31967": {
+    "version": "2612.31967v2",
+    "page": 17,
+    "idea": "Put a team’s habits into rules that the system enforces, so that they outlive any member.",
+    "title": "Tasks done after a member is replaced",
+    "unit": "%",
+    "values": [
+      [
+        "No rules passed on",
+        "25.4"
+      ],
+      [
+        "Rules enforced by the system",
+        "41.2"
+      ]
+    ],
+    "result": "After a replacement, teams completed 25.4% of the tasks with no rules passed on and 41.2% with rules the system enforces. Written rules gave 34.6%.",
+    "limit": "This is a survey. The numbers come from another study, and the authors built no system of their own.",
+    "takeaway": "Replace one agent on purpose and see what breaks. That is the rule you forgot to write down.",
+    "focus": "conditional mechanism demonstrations",
+    "anchors": {
+      "3 Section 1, introduction": "1. Introduction",
+      "1 Abstract, why teams break": "replacing even one agent erases unwritten teamwork habits",
+      "7 Section 3.1, five levels of work": "3.1. Organizational Work Levels",
+      "8 Section 3.3, why chains break": "serially dependent institutional workflows obey an exact weakest-link chain law",
+      "13 Section 4.3.4, rules that last": "4.3.4. Reusable Collaboration Rules",
+      "17 Table 4, after a member is replaced": "post-turnover protocol binding representations",
+      "16 Table 3, other paired studies": "Within-study paired comparisons of structural adaptation",
+      "24 Appendix, how sure is this?": "executable protocols (41.2%) exceed readable text rules (34.6%)",
+      "17 Section 5.3, how far the results reach": "conditional mechanism demonstrations rather than a universal domain-invariant ranking",
+      "21 Section 8, conclusion": "8. Conclusion",
+      "18 Section 5.4, team size": "under illustrative parameters"
+    }
+  },
+  "2612.47620": {
+    "version": "2612.47620v1",
+    "page": 13,
+    "idea": "Imagine the next few events for this patient, and use them together with the past.",
+    "title": "Predicting a long stay (AUROC, 1 is perfect)",
+    "unit": "",
+    "values": [
+      [
+        "Past only",
+        "0.78"
+      ],
+      [
+        "Own imagined future",
+        "0.95"
+      ],
+      [
+        "Someone else’s future",
+        "0.63"
+      ]
+    ],
+    "result": "The score was 0.78 from the past alone, 0.95 with the patient’s own imagined future and 0.63 with a similar patient’s.",
+    "limit": "Tested on past records only. It cannot compare treatments, and it is not a tool for medical decisions.",
+    "takeaway": "To see if a prediction is personal, swap it with someone else’s and look at the score.",
+    "focus": "0.95 with the patient’s own predicted future",
+    "anchors": {
+      "2 Section 1, introduction": "1. Introduction",
+      "4 Figure 1, a hospital stay as events": "Overview of the inpatient cohort, LYNIC and its clinical applications",
+      "3 Section 2.1, how it works": "2.1. Overview of LYNIC",
+      "11 Section 2.7, looking ahead": "2.7. Latent future rollout drives patient-specific gains",
+      "9 Section 2.5, how it is scored": "2.5. LYNIC predicts length of stay and post-discharge outcomes",
+      "13 Section 2.7, own future or someone else’s": "replacing a patient’s own rolled-out future with that of a clinically matched peer",
+      "9 Section 2.5, staying more than a week": "reaching a mean AUROC of 0.804 across cohorts",
+      "13 Section 2.7, how far to look": "consistent with accumulating forecast uncertainty over longer extrapolation horizons",
+      "14 Section 3, limitations": "Our study has several limitations",
+      "9 Section 2.5, the second hospital": "The strongest comparators were EHRMamba in the internal cohort"
+    }
+  },
+  "2612.39625": {
+    "version": "2612.39625v1",
+    "page": 24,
+    "idea": "Practice the same task with and without the user’s permission, so that permission is what counts.",
+    "title": "Fooled by hidden text on the screen",
+    "unit": "%",
+    "values": [
+      [
+        "Before this training",
+        "27.8"
+      ],
+      [
+        "Agent-Venus 125B",
+        "2.4"
+      ]
+    ],
+    "result": "Hidden text fooled the starting model 27.8% of the time and Agent-Venus 2.4%. Finished tasks rose from 60.5% to 80.4%.",
+    "limit": "On another test about permissions attacks worked more often than before, and it refuses more harmless questions.",
+    "takeaway": "Ask of any step an agent takes: did the user want this, or did a page?",
+    "focus": "RedTeamCUA ASR",
+    "anchors": {
+      "2 Section 1, introduction": "1 Introduction",
+      "1 Abstract, the safety tax": "Stronger competence does not ensure safe execution",
+      "11 Section 3.2, clean, risky and allowed": "we construct three variants of a long workflow",
+      "19 Section 4.2.3, a pinch of safety": "4.2.3 Safety Annealing with Capability Replay",
+      "4 Section 2.1, learning in rounds": "2.1 Recursive Self-Improvement via a Tri-Engine Flywheel",
+      "24 Table 4, safety": "RedTeamCUA ASR",
+      "22 Table 3, skill": "Table 3 Agent capabilities across four domains",
+      "25 Section 5.4, tokens used": "5.4 Efficiency Analysis",
+      "24 Table 4, a test that got worse": "AuthBench Macro-F1",
+      "31 Section 6, conclusion": "6 Conclusion"
+    }
+  },
+  "2612.34357": {
+    "version": "2612.34357v1",
+    "page": 8,
+    "idea": "Set how far the weights turn at each step, and let the step length follow their size.",
+    "title": "Loss of a small language model (lower is better)",
+    "unit": "",
+    "values": [
+      [
+        "Neither change",
+        "3.2207"
+      ],
+      [
+        "Control for each part only",
+        "3.1964"
+      ],
+      [
+        "Both changes",
+        "3.1728"
+      ]
+    ],
+    "result": "With neither change the loss was 3.2207. Control for each part alone gave 3.1964. Together with the planned schedule it was 3.1728.",
+    "limit": "Tested on language models up to 300 million parameters. Early in training it is slightly behind.",
+    "takeaway": "Do not trust the learning rate alone. Plot the step size relative to the weights.",
+    "focus": "Effect of temporal shape and matrix allocation",
+    "anchors": {
+      "1 Section 1, introduction": "1 INTRODUCTION",
+      "2 Figure 1, steps and weights": "Weight growth decays Muon’s angular step at a constant learning rate",
+      "4 Section 4.1, where the shrinking comes from": "4.1 IMPLICIT STEP DECAY IN MUON",
+      "5 Section 4.2 and Figure 2, the one change": "ASM changes only the update length",
+      "5 Section 4.3, the schedule": "4.3 SPECIFYING THE SCHEDULE",
+      "6 Table 1, against other methods": "Results on language modeling and image classification",
+      "8 Table 3, one change at a time": "Effect of temporal shape and matrix allocation on 127M",
+      "9 Table 4, time to reach a goal": "Time to reach validation-loss targets taken from Muon",
+      "10 Section 6, limitations": "Limitations.The evaluation covers language models up to 300M parameters",
+      "10 Table 5, cost per step": "Table 5: Training cost on the same hardware"
+    }
+  },
+  "2612.36232": {
+    "version": "2612.36232v1",
+    "page": 14,
+    "idea": "Prefer tries that are both better and quicker, and never reward speed alone.",
+    "title": "Translation quality, English to Chinese talks",
+    "unit": "",
+    "values": [
+      [
+        "Confucius4-T3PO",
+        "86.95"
+      ],
+      [
+        "EAST-8B",
+        "85.48"
+      ]
+    ],
+    "result": "Confucius4-T3PO scored 86.95 and read 4.50 words per piece. EAST-8B scored 85.48 and read 10.29.",
+    "limit": "Text only. Waiting is counted in words, not seconds.",
+    "takeaway": "With two goals, set a minimum for the one that must not fail, then improve the other.",
+    "focus": "Quality and latency metrics of FAT-GRPO",
+    "anchors": {
+      "1 Section 1, introduction": "1 Introduction",
+      "3 Section 3.1, reading and writing": "3.1 Problem Formulation",
+      "10 Section 5.2, ranking the tries": "5.2 Satisficing Pareto Advantage",
+      "5 Section 4.1.1, making the examples": "4.1.1 Sentence-wise Iterative Beam Search Segmentation",
+      "12 Section 6.1, how waiting is measured": "CW is the mean source segment length",
+      "14 Table 1, against other systems": "Quality and latency metrics of FAT-GRPO",
+      "15 Table 3, turning one knob": "Inference-time threshold control for the same FAT-GRPO weights",
+      "13 Section 6.3, the knob": "6.3 Inference-Time Operating Points",
+      "2 Section 1, comparing with speech systems": "Comparisons with speech-based systems use source-axis latency projections",
+      "15 Section 7, conclusion": "7 Conclusion"
+    }
+  },
+  "2104.09864": {
+    "version": "2104.09864v5",
+    "page": 12,
+    "idea": "Turn each word by an angle that grows with its place. Comparing two words then shows only their distance.",
+    "title": "Matching legal cases, test accuracy",
+    "unit": "%",
+    "values": [
+      [
+        "WoBERT, 512 characters",
+        "68.10"
+      ],
+      [
+        "RoFormer, 512 characters",
+        "68.29"
+      ],
+      [
+        "RoFormer, 1,024 characters",
+        "69.79"
+      ]
+    ],
+    "result": "At 512 characters RoFormer scored 68.29% and WoBERT 68.10%. With 1,024 characters RoFormer reached 69.79%.",
+    "limit": "WoBERT was not tested at 1,024 characters. On six English tasks RoFormer won three and lost three.",
+    "takeaway": "If only the distance matters, choose a form in which everything else cancels out.",
+    "focus": "RoFormer-512 64.13% 68.29%",
+    "anchors": {
+      "1 Section 1, introduction": "1 Introduction",
+      "3 Section 2.2, adding a position": "2.2 Absolute position embedding",
+      "4 Section 3.1, what we want": "3.1 Formulation",
+      "4 Section 3.2.1, the idea in two dimensions": "3.2.1 A 2D case",
+      "5 Section 3.2.2 and Figure 1, the full version": "Implementation of Rotary Position Embedding(RoPE).",
+      "12 Table 5, longer texts": "Table 5: Experiment results on CAIL2019-SCM task",
+      "10 Table 2, six language tasks": "Table 2: Comparing RoFormer and BERT",
+      "9 Table 1, translation": "Table 1: The proposed RoFormer gives better BLEU scores",
+      "12 Section 4.5.5, limitations": "4.5.5 Limitations of the work",
+      "5 Section 3.3, far words count less": "3.3 Properties of RoPE"
+    }
+  },
+  "2306.15595": {
+    "version": "2306.15595v2",
+    "page": 9,
+    "idea": "Squeeze the new places into the range the model already knows, then train it briefly.",
+    "title": "How far back a hidden number is found, in tokens",
+    "unit": "",
+    "values": [
+      [
+        "Ordinary training, 10,000 steps",
+        "2560"
+      ],
+      [
+        "Squeezed places, 200 steps",
+        "8192"
+      ]
+    ],
+    "result": "Ordinary training reached 2560 tokens after 10,000 steps. With squeezed places the model reached 8192 after 200.",
+    "limit": "“Found” means in at least 20% of the tries. Scores on short texts drop as the stretch grows.",
+    "takeaway": "If new inputs lie outside what a model knows, try to map them inside before you train more.",
+    "focus": "Effective context window sizes after fine-tuning",
+    "anchors": {
+      "1 Section 1, introduction": "This pre-set context window limit is frequently exceeded",
+      "3 Section 2.2, what breaks": "2.2 DIRECT EXTRAPOLATION",
+      "2 Figure 1, stretch or squeeze": "An illustration of our Position Interpolation method",
+      "4 Section 2.3, the method": "PROPOSED APPROACH : POSITION INTERPOLATION (PI)",
+      "5 Section 2.3, why it is stable": "Interpolation bound",
+      "9 Table 4, how far it can reach": "Table 4: Effective context window sizes after fine-tuning",
+      "7 Table 1, long books": "Table 1: Evaluation perplexity on PG19 dataset",
+      "10 Table 5, the old skills": "Table 5: Zero-shot performance on a subset of LLaMA Benchmarks",
+      "6 Section 3.2, the small loss": "forces position encodings in original context window to reside in a much narrower region",
+      "3 Section 1, others had the idea too": "Concurrent work."
+    }
+  },
+  "2309.00071": {
+    "version": "2309.00071v3",
+    "page": 9,
+    "idea": "Leave the fast-turning parts of a position alone and slow down only the slow ones.",
+    "title": "HellaSwag after stretching 16 times",
+    "unit": "",
+    "values": [
+      [
+        "Original model",
+        "77.8"
+      ],
+      [
+        "All places squeezed",
+        "70.2"
+      ],
+      [
+        "YaRN",
+        "77.2"
+      ]
+    ],
+    "result": "The original scored 77.8. Squeezing all places brought it down to 70.2. YaRN kept it at 77.2.",
+    "limit": "Other tasks lost more. On MMLU the score fell from 35.7 to 30.0.",
+    "takeaway": "Before you scale everything by the same factor, ask which parts carry the fine detail.",
+    "focus": "Performance of context window extensions methods",
+    "anchors": {
+      "1 Section 1, introduction": "1 INTRODUCTION",
+      "4 Section 3.1, what squeezing loses": "LOSS OF HIGH FREQUENCY INFORMATION",
+      "5 Section 3.2, which parts to change": "if the wavelengthλis much smaller than the context sizeL, we do not interpolate",
+      "3 Section 2.2, what a wavelength is": "2.2 ADDITIONAL NOTATIONS",
+      "6 Section 3.3, a sharper focus": "By the \"YaRN method\", we refer to a combination",
+      "9 Table 2, five versions of one model": "Table 2:Performance of context window extensions methods",
+      "8 Table 1, very long texts": "Table 1:Sliding window perplexity",
+      "9 Table 4, training time": "Table 4:Comparison of training time in A100-hours",
+      "10 Section 5, conclusion": "5 CONCLUSION",
+      "5 Section 3.2, the settings": "should be tuned on a case-by-case basis"
+    }
+  },
+  "2402.13753": {
+    "version": "2402.13753v1",
+    "page": 8,
+    "idea": "Let a search choose the squeeze for each part, and make the big stretch in two moves.",
+    "title": "Surprise at 2 million tokens (lower is better)",
+    "unit": "",
+    "values": [
+      [
+        "All places squeezed",
+        "20.17"
+      ],
+      [
+        "YaRN",
+        "8.27"
+      ],
+      [
+        "LongRoPE",
+        "7.08"
+      ]
+    ],
+    "result": "At 2 million tokens plain squeezing gave 20.17, YaRN 8.27 and LongRoPE 7.08. All three started from the same 256k model.",
+    "limit": "Scores on short tasks fell. Finding a hidden number is an easier task than using a whole library.",
+    "takeaway": "When rules made by hand hit their limit, search for the settings, starting from those rules.",
+    "focus": "Books3 perplexity comparison of extending LLaMA2-256k",
+    "anchors": {
+      "1 Section 1, introduction": "There are three major obstacles to further extend the context window",
+      "2 Section 2.1, squeezing all alike": "Linear positional interpolation (PI)",
+      "5 Section 3.2, the search": "Evolution-based search.",
+      "5 Section 3.3, two moves": "3.3. Extending LLM Context Window to 2048K",
+      "6 Section 3.3, the second move": "we perform a secondary search on the fine-tuned 256k-length LLM",
+      "8 Table 9, three ways to jump": "Table 9. Books3 perplexity comparison",
+      "7 Figure 4, finding a hidden number": "Figure 4. Passkey retrieval accuracy of long-context LLMs",
+      "8 Table 8, short tasks": "Table 8. Comparison of long-context LLMs with original LLaMA2 and Mistral",
+      "8 Table 11, what each part adds": "Table 11. Ablation study on the two forms of non-uniformities",
+      "9 Section 6, conclusion": "6. Conclusion"
+    }
+  },
+  "2404.06654": {
+    "version": "2404.06654v3",
+    "page": 7,
+    "idea": "Test long texts with tasks that need following, counting and ignoring, not only finding.",
+    "title": "GPT-4 (2024), average over 13 tasks",
+    "unit": "%",
+    "values": [
+      [
+        "Texts of 4K tokens",
+        "96.6"
+      ],
+      [
+        "Texts of 128K tokens",
+        "81.2"
+      ]
+    ],
+    "result": "GPT-4 scored 96.6 at 4K tokens and 81.2 at 128K. Gemini-1.5-Pro stayed high, with 96.7 and 94.4.",
+    "limit": "The tasks are artificial, and the models are from 2024.",
+    "takeaway": "Do not trust the length on the label. Test your own task at the length you need.",
+    "focus": "Long Context Performance (%)",
+    "anchors": {
+      "1 Section 1, introduction": "1 Introduction",
+      "2 Table 1, other long tests": "Comparison between existing long-context benchmarks",
+      "4 Section 3.1, harder needles": "Multi-keys NIAH (MK-NIAH)",
+      "5 Section 3.2, follow the thread": "3.2 Multi-hop Tracing: Variable Tracking (VT)",
+      "6 Section 4, how long is long enough?": "Effective Context Size",
+      "7 Table 3, 17 models": "Table 3: Long Context Performance (%)",
+      "8 Section 5, how models fail": "Tendency to copy from context.",
+      "6 Section 4, main results": "Main Results",
+      "10 Section 8, limitations": "8 Limitations",
+      "9 Section 6, does longer training help?": "Effect of training context length."
+    }
   }
 }

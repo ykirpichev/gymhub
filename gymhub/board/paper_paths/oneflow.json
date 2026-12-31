@@ -1,0 +1,235 @@
+{
+  "id": "oneflow",
+  "title": "OneFlow",
+  "full": "Parallelizing Flows for One-Pass Action Generation",
+  "authors": "Kangye Ji, Yanze Zou et al. · 2026",
+  "arxiv": "2612.37079",
+  "pdf": "https://arxiv.org/pdf/2612.37079",
+  "topic": "robotics",
+  "blurb": "A robot refines each plan in ten steps before it moves, and by then the puck is gone. What if it did all ten at once?",
+  "claimsNote": "(as stated in the paper; quotes checked against the PDF, results not re-run by GymHub)",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "Hit a moving puck",
+      "minutes": 5,
+      "read": [
+        [
+          "Section 1, introduction",
+          2
+        ],
+        [
+          "Section 3.1, planning in steps",
+          3
+        ]
+      ],
+      "claims": [
+        [
+          "Cutting the refinement to a single step breaks the policy. Success falls from 89.4% to 40.8%.",
+          6,
+          "Native 1 1 41.2 40.4 40.8 Native 10 10 89.7 89.1 89.4"
+        ]
+      ],
+      "aid": "Many robots plan like this. They start from random noise and clean it up in several steps until it becomes a short list of movements. Ten steps give a good plan.\n\nTen steps also take time. If a person slides a puck across the table, the plan is based on where the puck **was**.\n\nCould you take just one step? For one robot model success then drops from 89.4% to 40.8%. OneFlow wants the quality of ten steps and the wait of one.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Why can a good plan still miss the puck?",
+        "why": "The plan answers an old picture.",
+        "choices": [
+          [
+            "The puck is too light.",
+            false
+          ],
+          [
+            "The robot has no camera.",
+            false
+          ],
+          [
+            "The plan has too many movements.",
+            false
+          ],
+          [
+            "The puck moved while the robot was planning.",
+            true
+          ]
+        ],
+        "hint": "What happens during those ten steps?"
+      }
+    },
+    {
+      "id": "method",
+      "title": "Keep ten plans in progress",
+      "minutes": 9,
+      "read": [
+        [
+          "Section 3.2, the rolling pipeline",
+          4
+        ],
+        [
+          "Section 3.3, shifting old plans",
+          4
+        ],
+        [
+          "Section 3.4, updating with the new picture",
+          4
+        ]
+      ],
+      "claims": [
+        [
+          "The robot keeps several plans, each at a different stage of cleaning.",
+          4,
+          "complete action chunks at staggered denoising steps"
+        ],
+        [
+          "The model itself needs no new training.",
+          4,
+          "matching the pretrained policy input without changes to the architecture or weights"
+        ]
+      ],
+      "aid": "Think of a bakery with ten trays in the oven, each put in a minute after the last. Every minute one tray is done.\n\nOneFlow does the same with plans. One is almost finished, one is still pure noise, and the others are in between. At each decision the model improves **all of them in one pass**. The finished one is used and a new one starts.\n\nThe robot has moved since the last decision, so every plan is first shifted forward in time. Then all of them are updated with the newest picture.\n\nThe first decision still needs all ten steps. After that each decision needs one pass. For 20 decisions that is 10 + 19 = 29 passes instead of 200.",
+      "check": {
+        "kind": "number",
+        "prompt": "Each plan needs 5 steps. The robot makes 8 decisions, and only the first one needs all 5. How many passes does it need in total?",
+        "why": "5 for the first decision and 1 for each of the other 7.",
+        "answer": 12.0,
+        "tolerance": 0.01,
+        "hint": "Count the first decision separately."
+      }
+    },
+    {
+      "prediction": {
+        "prompt": "The robot now does one pass per decision instead of ten. Will it succeed less often?",
+        "options": [
+          "No, about as often as before.",
+          "Yes, much less."
+        ],
+        "correct": 0,
+        "why": "It succeeded 91.0% of the time against 89.4%. The ten steps still happen, spread over several decisions."
+      },
+      "id": "results",
+      "title": "Check success and waiting time",
+      "minutes": 8,
+      "read": [
+        [
+          "Table 3, success",
+          6
+        ],
+        [
+          "Table 4, waiting time",
+          7
+        ],
+        [
+          "Table 5, real robots",
+          7
+        ]
+      ],
+      "claims": [
+        [
+          "With one pass per decision, success was 91.0%. The usual ten steps gave 89.4%.",
+          6,
+          "Native 10 10 89.7 89.1 89.4 OneFlow10 1 91.1 90.8 91.0"
+        ],
+        [
+          "Faster software alone brings the usual ten steps down to 51.83 ms.",
+          7,
+          "Even with the engine, ten-step Native takes 51.83 ms for Fast-W"
+        ]
+      ],
+      "aid": "In simulation OneFlow succeeded 91.0% of the time and the usual ten steps 89.4%. A single step without the trick gave 40.8%.\n\nThe wait fell from 503.53 ms to 16.62 ms. Not all of that comes from the idea. The authors also wrote faster software, and with it the usual ten steps take 51.83 ms. So the idea itself brings about a factor of three on top.\n\nOn a real robot playing hockey against a person, the return rate rose from 6% to 66% with the improved version, OneFlow+.",
+      "check": {
+        "kind": "choice",
+        "prompt": "How much of the speedup comes from the idea and not from the faster software?",
+        "why": "Both numbers use the same fast software. The only difference is how the steps are arranged.",
+        "choices": [
+          [
+            "About a factor of three, from 51.83 ms to 16.62 ms.",
+            true
+          ],
+          [
+            "About a factor of ten.",
+            false
+          ],
+          [
+            "None of it.",
+            false
+          ],
+          [
+            "All of it, a factor of thirty.",
+            false
+          ]
+        ],
+        "hint": "Compare two numbers that use the same software."
+      }
+    },
+    {
+      "id": "new",
+      "title": "See what makes it work",
+      "minutes": 5,
+      "read": [
+        [
+          "Table 6, removing one part",
+          8
+        ],
+        [
+          "Section 5, conclusion",
+          8
+        ]
+      ],
+      "claims": [
+        [
+          "If only the finished plan sees the new picture, success falls to 6.7%.",
+          8,
+          "only the output endpoint is updated, and success falls to 6.7% on VM"
+        ]
+      ],
+      "aid": "Others have kept several plans at different stages, but they had to train a model for it. OneFlow works with an existing model.\n\nThe important part is updating **all** plans with the newest picture. Without that, success fell to 6.7% in one test.\n\nThe idea needs a robot that keeps deciding, because each decision reuses the last ones. If the task jumps to something unrelated, the plans in progress are out of date. One pass is also heavier, since it handles several plans at once.",
+      "check": {
+        "kind": "choice",
+        "prompt": "When would OneFlow help least?",
+        "why": "The first decision needs all the steps. The savings come afterwards.",
+        "choices": [
+          [
+            "When the robot makes just one decision.",
+            true
+          ],
+          [
+            "When a puck moves fast.",
+            false
+          ],
+          [
+            "When the plan needs many steps.",
+            false
+          ],
+          [
+            "When the model is already trained.",
+            false
+          ]
+        ],
+        "hint": "Which decision is the slow one?"
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Try a new case from memory",
+      "minutes": 3,
+      "recall": true,
+      "aid": "",
+      "check": {
+        "kind": "number",
+        "prompt": "Each plan needs 4 steps. The robot makes 10 decisions, and only the first one needs all 4. How many passes does it need in total?",
+        "why": "4 for the first decision and 1 for each of the other 9.",
+        "answer": 13.0,
+        "tolerance": 0.01,
+        "hint": "Count the first decision separately."
+      }
+    }
+  ],
+  "submitted": "2026-12-22",
+  "tags": [
+    "agents",
+    "vision"
+  ],
+  "drafted": {
+    "model": "Claude"
+  }
+}

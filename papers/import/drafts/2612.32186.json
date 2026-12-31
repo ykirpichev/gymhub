@@ -1,0 +1,226 @@
+{
+  "short": "ReSink",
+  "topic": "llm",
+  "blurb": "To save memory you delete a model’s old notes. Some new models then start repeating themselves. The first word turns out to matter.",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "Delete old notes, get a broken record",
+      "minutes": 5,
+      "read": [
+        {
+          "label": "Section 1, introduction",
+          "page": 1,
+          "find": "1. Introduction"
+        },
+        {
+          "label": "Figure 1, what happens to attention",
+          "page": 2,
+          "find": "Boundary-Sink Collapse Under Hybrid KV Eviction and Recovery"
+        }
+      ],
+      "claims": [
+        {
+          "text": "When old notes are deleted, hybrid models fall into loops. Models built only on attention stay stable.",
+          "page": 1,
+          "quote": "drives hybrid models into repetition loops and broken structured outputs, whereas pure-attention controls under the same zero-KV cut sta"
+        }
+      ],
+      "aid": "While a model reads, it keeps notes on every word so that it can look back. These notes are called the KV cache. In a long chat they fill the memory, so servers delete the oldest ones.\n\nMany new models are **hybrids**. Some of their layers keep notes on every word. The others keep one short running summary of fixed size.\n\nIf you delete the notes and keep the summary, you would expect the model to cope, since the summary still covers the past. Instead it begins to repeat itself.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Why do servers delete old notes at all?",
+        "choices": [
+          [
+            "They grow with every word and fill the memory.",
+            true
+          ],
+          [
+            "They are usually wrong.",
+            false
+          ],
+          [
+            "The user asked for it.",
+            false
+          ],
+          [
+            "They slow down the screen.",
+            false
+          ]
+        ],
+        "why": "The notes grow with the length of the text. The summary has a fixed size.",
+        "hint": "Which of the two keeps growing?"
+      }
+    },
+    {
+      "id": "method",
+      "title": "Give the first word a clean start",
+      "minutes": 9,
+      "read": [
+        {
+          "label": "Section 3.1, the setup",
+          "page": 3,
+          "find": "3.1. Problem Setup"
+        },
+        {
+          "label": "Section 3.3, what goes wrong",
+          "page": 4,
+          "find": "3.3. How Carried States Erase the Boundary Sink"
+        },
+        {
+          "label": "Section 3.5, the repair",
+          "page": 6,
+          "find": "3.5. Exact Boundary–State Decoupling (RESINK)"
+        }
+      ],
+      "claims": [
+        {
+          "text": "The repair needs no new training.",
+          "page": 6,
+          "quote": "it applies three training-free rules"
+        },
+        {
+          "text": "The past still reaches every later word.",
+          "page": 6,
+          "quote": "so prefix memory is preserved without injecting boundary-shifted writes"
+        }
+      ],
+      "aid": "Attention must always add up to 100%. When nothing is worth looking at, models park most of it on the very first word. That word is called the **attention sink**, and it works like a drain.\n\nA word becomes the drain because nothing comes before it. After the old notes are deleted, a word from the middle of the text is first in line. But it still receives the summary of everything before it, so it does not look like a first word. The drain is gone.\n\nReSink computes this one word as if the text began there. All later words still get the summary.\n\nTo see why anyone deletes notes, take a text of 4,000 words and keep the newest 500. You drop 3,500 notes and hold only 500.",
+      "check": {
+        "kind": "number",
+        "prompt": "A server keeps notes on the newest 600 words of a 5,000-word text. How many words lose their notes?",
+        "answer": 4400,
+        "tolerance": 0.5,
+        "why": "5,000 − 600 = 4,400.",
+        "hint": "Take the kept words from the total."
+      }
+    },
+    {
+      "id": "results",
+      "title": "Read on for a million tokens",
+      "minutes": 8,
+      "read": [
+        {
+          "label": "Table 4, very long texts",
+          "page": 8,
+          "find": "Ultra-Long Context Scaling"
+        },
+        {
+          "label": "Table 2, repairing half of it",
+          "page": 7,
+          "find": "Table 2.Dual-Channel Ablation on LongBench-QA"
+        },
+        {
+          "label": "Table 5, video and long thinking",
+          "page": 9,
+          "find": "Table 5.Multimodal Long-Video and Mid-CoT KV Eviction"
+        }
+      ],
+      "claims": [
+        {
+          "text": "The drain gets carried-over state on two paths. Repairing one gives 2.47% or 2.20%. Repairing both gives 31.33%.",
+          "page": 7,
+          "quote": "clearing both together restores 31.33%"
+        }
+      ],
+      "aid": "Perplexity measures how surprised a model is by the next word. Lower is better.\n\nThe authors had one model read books up to a million tokens while keeping notes on only the newest 4,000 or so. At the start its perplexity was 11.24. After a million tokens it was 18.66 with no repair and 15.30 with StreamingLLM, a well-known fix. With ReSink it was 11.40, almost as good as at the start.\n\nThe repair has two halves, because state leaks in along two paths. Either half alone did almost nothing.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Repairing one of the two paths barely helped. Why?",
+        "choices": [
+          [
+            "The past still leaks in through the other one.",
+            true
+          ],
+          [
+            "The text was too short.",
+            false
+          ],
+          [
+            "The model had not been trained.",
+            false
+          ],
+          [
+            "The notes were already gone.",
+            false
+          ]
+        ],
+        "why": "The first word must look like a true start. One leak is enough to spoil that.",
+        "hint": "How many leaks does it take?"
+      },
+      "prediction": {
+        "prompt": "Two paths carry the past into the first word. If you block one of them, do you get about half of the benefit?",
+        "options": [
+          "No, almost none.",
+          "Yes, about half."
+        ],
+        "correct": 0,
+        "why": "Blocking one path gave 2.47% or 2.20%. Blocking both gave 31.33%."
+      }
+    },
+    {
+      "id": "new",
+      "title": "See where it does not win",
+      "minutes": 5,
+      "read": [
+        {
+          "label": "Section 4, video results",
+          "page": 9,
+          "find": "trailing slightly on InfiniPot-V and MLVU"
+        },
+        {
+          "label": "Section 5, conclusion",
+          "page": 9,
+          "find": "5. Conclusion"
+        }
+      ],
+      "claims": [
+        {
+          "text": "On some video tests other methods are slightly ahead.",
+          "page": 9,
+          "quote": "trailing slightly on InfiniPot-V and MLVU"
+        }
+      ],
+      "aid": "The drain on the first word was already known, and so was pinning that word in memory. New is the reason why hybrid models lose it, and a repair that needs no extra memory. It slows the affected step by less than 0.7%.\n\nReSink does not bring deleted notes back. If the answer stood in a deleted passage and the summary missed it, it is gone. The model just stops falling apart.\n\nIt also does not win everywhere. With some methods for choosing which notes to delete, others did slightly better on video.",
+      "check": {
+        "kind": "choice",
+        "prompt": "The answer was on a page whose notes were deleted. Can ReSink find it?",
+        "choices": [
+          [
+            "Only if the summary happened to keep it.",
+            true
+          ],
+          [
+            "Yes, always.",
+            false
+          ],
+          [
+            "Yes, if you ask twice.",
+            false
+          ],
+          [
+            "Only in short texts.",
+            false
+          ]
+        ],
+        "why": "ReSink repairs how the model uses attention. It does not restore notes.",
+        "hint": "Does it bring anything back?"
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Try a new case from memory",
+      "minutes": 3,
+      "recall": true,
+      "aid": "",
+      "check": {
+        "kind": "number",
+        "prompt": "A server keeps notes on the newest 800 words of a 6,000-word text. How many words lose their notes?",
+        "answer": 5200,
+        "tolerance": 0.5,
+        "why": "6,000 − 800 = 5,200.",
+        "hint": "Take the kept words from the total."
+      }
+    }
+  ]
+}

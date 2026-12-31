@@ -1,0 +1,236 @@
+{
+  "short": "Reelvolve",
+  "topic": "rsi",
+  "blurb": "An agent makes videos, studies what went wrong, and rewrites its own way of working. Does it get better, and what does it learn?",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "Learn from the last video",
+      "minutes": 5,
+      "read": [
+        {
+          "label": "Section 1, introduction",
+          "page": 1,
+          "find": "1. Introduction"
+        },
+        {
+          "label": "Section 3.1, overview",
+          "page": 4,
+          "find": "3.1. Method Overview"
+        }
+      ],
+      "claims": [
+        {
+          "text": "A text prompt alone gives little control over where things are and when they move.",
+          "page": 1,
+          "quote": "achieving precise spatiotemporal control from these inputs alone remains challenging"
+        }
+      ],
+      "aid": "You want a video in which three runners cross the line in a certain order. A video model alone often mixes them up.\n\nSo an agent first writes code for a rough 3D version, called a **proxy**. It fixes who stands where and who moves when. The video model then turns the rough version into a real-looking film.\n\nHow the agent does this is written in a program. Usually people improve that program by hand. Reelvolve lets an agent improve it.",
+      "check": {
+        "kind": "choice",
+        "prompt": "What does the rough 3D version decide?",
+        "choices": [
+          [
+            "Where everyone is and when they move.",
+            true
+          ],
+          [
+            "The title of the film.",
+            false
+          ],
+          [
+            "The price of the video.",
+            false
+          ],
+          [
+            "The language of the prompt.",
+            false
+          ]
+        ],
+        "why": "The proxy fixes positions and timing. The video model adds the look.",
+        "hint": "What is hard to say in a prompt?"
+      }
+    },
+    {
+      "id": "method",
+      "title": "Try a change, keep it only if it helps",
+      "minutes": 9,
+      "read": [
+        {
+          "label": "Section 3.2, experiments",
+          "page": 5,
+          "find": "3.2. Autonomous Experimentation via Trace Replay"
+        },
+        {
+          "label": "Section 3.4, feedback and choice",
+          "page": 6,
+          "find": "3.4. Multidimensional Feedback for Program Evolution"
+        },
+        {
+          "label": "Section 3.2, replaying the same task",
+          "page": 5,
+          "find": "how different production decisions affect the final video for the same task"
+        }
+      ],
+      "claims": [
+        {
+          "text": "What was learned is kept even when a change is rejected.",
+          "page": 5,
+          "quote": "Reelvolve retains the experimental evidence, hypotheses, and analysis tools accumulated during the round"
+        },
+        {
+          "text": "The agent does not get to see the tasks used for the decision in detail.",
+          "page": 6,
+          "quote": "receives only the selection decision and a summary of relative performance"
+        }
+      ],
+      "aid": "In every round the agent looks at finished videos, makes a guess about a problem and tests it. It changes **one thing**, makes the same video again and compares.\n\nThen it hands in a new version of its program. The new version replaces the old one only if it scores better on a separate set of tasks.\n\nIn our own small example the program starts at 70. One change would add 4 points and is kept. Another would cost 2 points and is thrown away. The program ends at 74, and the lesson from the failure stays in the notes.",
+      "check": {
+        "kind": "number",
+        "prompt": "A program starts at 60. Three changes would bring +5, −3 and +2. Only the helpful ones are kept. What is the score at the end?",
+        "answer": 67,
+        "tolerance": 0.01,
+        "why": "60 + 5 + 2 = 67.",
+        "hint": "Leave out the change that hurts."
+      }
+    },
+    {
+      "id": "results",
+      "title": "Find the change that mattered",
+      "minutes": 8,
+      "read": [
+        {
+          "label": "Table 1, against other systems",
+          "page": 8,
+          "find": "Table 1.Comparison of video generation methods"
+        },
+        {
+          "label": "Section 5.3, round by round",
+          "page": 10,
+          "find": "updated its incumbent program five times"
+        },
+        {
+          "label": "Table 3, both halves together",
+          "page": 12,
+          "find": "Table 3.Cross-stage co-evolution with MiniMax H3"
+        }
+      ],
+      "claims": [
+        {
+          "text": "In seven rounds the program was replaced five times. The score went from 71.7 to 76.8.",
+          "page": 10,
+          "quote": "updated its incumbent program five times, raising its overall score from 71.7 to 76.8"
+        },
+        {
+          "text": "Making the rough version play 12% faster hurt, and the change was rejected.",
+          "page": 12,
+          "quote": "Speed up proxy playback by 12%"
+        }
+      ],
+      "aid": "The score rose from 71.7 to 76.8 over seven rounds. Most of the gain is in one place. How well people and things match their reference pictures went from 46.4 to 66.4.\n\nOne lesson was about color. The rough version had bright placeholder colors, and the video model copied them. The agent learned to make it gray, except for flat 2D styles, where color helps.\n\nThe two halves of the program depend on each other. New instructions for the video model alone **lowered** the score by 1.5. Together with the new code they raised it by 1.4.",
+      "check": {
+        "kind": "choice",
+        "prompt": "New instructions helped only together with the new code. What does that suggest?",
+        "choices": [
+          [
+            "Improve both parts together and test them together.",
+            true
+          ],
+          [
+            "Instructions never matter.",
+            false
+          ],
+          [
+            "Code never matters.",
+            false
+          ],
+          [
+            "Test each part once, alone.",
+            false
+          ]
+        ],
+        "why": "The same instructions cost 1.5 points with the old code and gained 1.4 with the new code.",
+        "hint": "What changed between the two tests?"
+      },
+      "prediction": {
+        "prompt": "You put the improved instructions into the old program. Will the videos get better?",
+        "options": [
+          "No, slightly worse.",
+          "Yes, a little."
+        ],
+        "correct": 0,
+        "why": "The score fell by 1.5. The instructions were written for a gray rough version, which the old code did not make."
+      }
+    },
+    {
+      "id": "new",
+      "title": "Count the cost of learning",
+      "minutes": 5,
+      "read": [
+        {
+          "label": "Section 5.1, what the cost includes",
+          "page": 8,
+          "find": "Both metrics exclude the overhead of offline evolution and external evaluation"
+        },
+        {
+          "label": "Section 4, the test tasks",
+          "page": 7,
+          "find": "4. CVRSI-Bench"
+        },
+        {
+          "label": "Section 6, open problems",
+          "page": 14,
+          "find": "better aligned with human preferences remains an essential long-term research direction"
+        }
+      ],
+      "claims": [
+        {
+          "text": "The prices leave out what the improvement itself cost.",
+          "page": 8,
+          "quote": "Both metrics exclude the overhead of offline evolution and external evaluation"
+        }
+      ],
+      "aid": "Agents that improve their own instructions are known. New here is that the agent changes the code for the rough version and the instructions for the video model together, based on its own experiments.\n\nCoda-DaVinci scored 76.2, close to Reelvolve’s 76.8. It makes six videos per task at $34.7 in model calls, against one video and $1.4. But those prices leave out the seven rounds of learning.\n\nThe 30 tasks used for the final score also decided which changes were kept, so the score may be a little flattering. A model gave the scores, not people.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Why might 76.8 be a little too high?",
+        "choices": [
+          [
+            "The same tasks were used to choose the changes.",
+            true
+          ],
+          [
+            "The videos were too long.",
+            false
+          ],
+          [
+            "There were too many judges.",
+            false
+          ],
+          [
+            "The first version was too good.",
+            false
+          ]
+        ],
+        "why": "If you pick what works best on 30 tasks, those tasks will look good. New tasks would give a cleaner answer.",
+        "hint": "What else were the 30 tasks used for?"
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Try a new case from memory",
+      "minutes": 3,
+      "recall": true,
+      "aid": "",
+      "check": {
+        "kind": "number",
+        "prompt": "A program starts at 50. Three changes would bring +6, −4 and +3. Only the helpful ones are kept. What is the score at the end?",
+        "answer": 59,
+        "tolerance": 0.01,
+        "why": "50 + 6 + 3 = 59.",
+        "hint": "Leave out the change that hurts."
+      }
+    }
+  ]
+}

@@ -1,0 +1,234 @@
+{
+  "id": "roformer",
+  "title": "RoFormer",
+  "full": "RoFormer: Enhanced Transformer with Rotary Position Embedding",
+  "authors": "Jianlin Su, Yu Lu et al. · 2021",
+  "arxiv": "2104.09864",
+  "pdf": "https://arxiv.org/pdf/2104.09864",
+  "topic": "llm",
+  "blurb": "“Dog bites man” and “man bites dog” use the same words. This 2021 paper tells a model the order by turning each word a little.",
+  "claimsNote": "(as stated in the paper; quotes checked against the PDF, results not re-run by GymHub)",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "Tell the model which word came first",
+      "minutes": 5,
+      "read": [
+        [
+          "Section 1, introduction",
+          1
+        ],
+        [
+          "Section 2.2, adding a position",
+          3
+        ]
+      ],
+      "claims": [
+        [
+          "Attention by itself does not know the order of the words.",
+          2,
+          "the self-attention architecture of the current PLMs has shown to be position-agnostic"
+        ]
+      ],
+      "aid": "“Dog bites man” and “man bites dog” contain the same words. Attention compares every word with every other one, and by itself it does not notice which came first.\n\nThe first transformers **added** a position to each word: one pattern for place 1, another for place 2, and so on. That tells the model where a word stands in the text.\n\nOften the distance matters more. “Red” belongs to “car” because it stands right before it, whether that is at place 5 or place 500.",
+      "check": {
+        "kind": "choice",
+        "prompt": "“Red car” appears at places 5 and 6, and again at 500 and 501. What is the same both times?",
+        "why": "The two words are one step apart both times. That is the relative position.",
+        "choices": [
+          [
+            "The place of “car”.",
+            false
+          ],
+          [
+            "The place of “red”.",
+            false
+          ],
+          [
+            "The distance between the two words.",
+            true
+          ],
+          [
+            "The number of words before them.",
+            false
+          ]
+        ],
+        "hint": "Subtract the two places."
+      }
+    },
+    {
+      "id": "method",
+      "title": "Turn each word by its place",
+      "minutes": 9,
+      "read": [
+        [
+          "Section 3.1, what we want",
+          4
+        ],
+        [
+          "Section 3.2.1, the idea in two dimensions",
+          4
+        ],
+        [
+          "Section 3.2.2 and Figure 1, the full version",
+          5
+        ]
+      ],
+      "claims": [
+        [
+          "The comparison of two words should depend only on the words and the distance between them.",
+          4,
+          "we hope that the inner product encodes position information only in the relative form"
+        ],
+        [
+          "Each word’s arrow is turned by an angle that grows with its place.",
+          4,
+          "simply rotate the affine-transformed word embedding vector by amount of angle multiples of its position index"
+        ]
+      ],
+      "aid": "Inside the model, a word is a list of numbers. Take two of them and draw an arrow. **RoPE turns the arrow by a fixed angle for every place.** At 10 degrees per place, the word at place 5 is turned by 50 degrees and the word at place 8 by 80.\n\nAttention compares two arrows, and what counts is the angle between them. The turn adds 80 − 50 = 30 degrees. At places 105 and 108 it adds the same 30. Only the distance is left.\n\nA real model has many pairs of numbers, and each pair turns at its own speed. Fast ones tell close neighbors apart. Slow ones cover long distances.",
+      "check": {
+        "kind": "number",
+        "prompt": "Each place turns the arrow by 10 degrees. One word is at place 12, another at place 16. How many degrees does the turn add between them?",
+        "why": "16 − 12 = 4 places, and 4 × 10 = 40.",
+        "answer": 40.0,
+        "tolerance": 0.01,
+        "hint": "Only the distance matters."
+      }
+    },
+    {
+      "prediction": {
+        "prompt": "RoPE is in many of today’s models. Did it win every comparison in its first paper?",
+        "options": [
+          "No, results were mixed.",
+          "Yes, by a wide margin."
+        ],
+        "correct": 0,
+        "why": "It won three of six tasks against BERT and gained 0.2 points in translation."
+      },
+      "id": "results",
+      "title": "Notice how small the first gains were",
+      "minutes": 8,
+      "read": [
+        [
+          "Table 5, longer texts",
+          12
+        ],
+        [
+          "Table 2, six language tasks",
+          10
+        ],
+        [
+          "Table 1, translation",
+          9
+        ]
+      ],
+      "claims": [
+        [
+          "It beat BERT on three of six language tasks.",
+          10,
+          "RoFormer can significantly outperform BERT in three out of six datasets"
+        ],
+        [
+          "With texts of up to 1,024 characters the test score was 69.79%.",
+          12,
+          "RoFormer-512 64.13% 68.29% RoFormer-1024 66.07 % 69.79%"
+        ]
+      ],
+      "aid": "One test asks which of two legal cases is closer to a third. With texts cut at 512 characters RoFormer scored 68.29%, about the same as WoBERT with 68.10%. With 1,024 characters it reached 69.79%.\n\nOn six English tasks it beat BERT three times and lost three times. In translation the gain was tiny, 27.5 against 27.3.\n\nSo why is the paper famous? The method adds nothing to learn, is easy to build in, and depends only on distance. LLaMA and many later models use it.",
+      "check": {
+        "kind": "choice",
+        "prompt": "What do the six English tasks show?",
+        "why": "The results were mixed. The idea spread for other reasons too, such as being simple.",
+        "choices": [
+          [
+            "A win on every task.",
+            false
+          ],
+          [
+            "Three wins and three losses against BERT.",
+            true
+          ],
+          [
+            "A loss on every task.",
+            false
+          ],
+          [
+            "No difference at all.",
+            false
+          ]
+        ],
+        "hint": "Count the wins in the table."
+      }
+    },
+    {
+      "id": "new",
+      "title": "Ask what happens beyond the training length",
+      "minutes": 5,
+      "read": [
+        [
+          "Section 4.5.5, limitations",
+          12
+        ],
+        [
+          "Section 3.3, far words count less",
+          5
+        ]
+      ],
+      "claims": [
+        [
+          "The authors could not explain why it trains faster.",
+          12,
+          "there lacks of thorough explanations on why it converges faster than baseline models"
+        ]
+      ],
+      "aid": "Relative positions were known before. Earlier methods added extra terms to attention. RoPE gets the same effect by turning, so that the distance comes out of the comparison by itself.\n\nThe authors are open about two gaps. They cannot fully explain why training goes faster, or why long texts work better.\n\nThere is a third question they did not test. A model trained on 2,000 words has never seen the angles for place 5,000. Later papers found that it breaks there. Position Interpolation, YaRN and LongRoPE are three repairs.",
+      "check": {
+        "kind": "choice",
+        "prompt": "A model was trained on 2,000 words. Why might place 5,000 be a problem?",
+        "why": "RoPE gives every place an angle, even far away. The model has not learned to work with the new combinations.",
+        "choices": [
+          [
+            "Some of its turns were never seen in training.",
+            true
+          ],
+          [
+            "Attention stops at 2,000.",
+            false
+          ],
+          [
+            "The word is too long.",
+            false
+          ],
+          [
+            "The arrows disappear.",
+            false
+          ]
+        ],
+        "hint": "What has the model practiced with?"
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Try a new case from memory",
+      "minutes": 3,
+      "recall": true,
+      "aid": "",
+      "check": {
+        "kind": "number",
+        "prompt": "Each place turns the arrow by 10 degrees. One word is at place 30, another at place 37. How many degrees does the turn add between them?",
+        "why": "37 − 30 = 7 places, and 7 × 10 = 70.",
+        "answer": 70.0,
+        "tolerance": 0.01,
+        "hint": "Only the distance matters."
+      }
+    }
+  ],
+  "submitted": "2021-04-20",
+  "tags": [
+    "ai-infra"
+  ],
+  "drafted": {
+    "model": "Claude"
+  }
+}

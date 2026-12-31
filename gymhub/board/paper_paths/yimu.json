@@ -1,0 +1,236 @@
+{
+  "id": "yimu",
+  "title": "YiMu",
+  "full": "YiMu: Direct Your Avatar in Real Time with Versatile Control",
+  "authors": "Yanghao Wang, Hongrui Wang et al. · 2026",
+  "arxiv": "2612.45409",
+  "pdf": "https://arxiv.org/pdf/2612.45409",
+  "topic": "vision",
+  "blurb": "A talking character that you direct while it is on screen. How soon can it act on a new instruction, and does it obey?",
+  "claimsNote": "(as stated in the paper; quotes checked against the PDF, results not re-run by GymHub)",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "Direct a character while it talks",
+      "minutes": 5,
+      "read": [
+        [
+          "Section 1, introduction",
+          2
+        ],
+        [
+          "Figure 1, what you can control",
+          1
+        ]
+      ],
+      "claims": [
+        [
+          "The model starts streaming 900 ms after a request.",
+          1,
+          "streams 768p video at 24 fps with a TTFT of 900 ms"
+        ]
+      ],
+      "aid": "Picture a video call with a cooking teacher who does not exist. You say “now pick up the jar”. It should pick up the jar, keep talking, and move its lips in time with the words.\n\nMany video models make a whole clip at once. By the time you speak, the clip is finished and it is too late.\n\nYiMu v1 makes speech and video together in short chunks. You can change the instruction for the next chunk while the current one plays.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Why can a model that makes the whole clip at once not follow a new instruction?",
+        "why": "To react, a model must still have something left to make.",
+        "choices": [
+          [
+            "It has no picture of the character.",
+            false
+          ],
+          [
+            "Instructions must be written.",
+            false
+          ],
+          [
+            "The rest of the clip already exists.",
+            true
+          ],
+          [
+            "It cannot make sound.",
+            false
+          ]
+        ],
+        "hint": "What is left to change?"
+      }
+    },
+    {
+      "id": "method",
+      "title": "Work in chunks and practice on your own mistakes",
+      "minutes": 9,
+      "read": [
+        [
+          "Figure 4, training steps",
+          5
+        ],
+        [
+          "Section 3.4, practice on long videos",
+          7
+        ]
+      ],
+      "claims": [
+        [
+          "Each chunk is 17 frames at 24 frames per second.",
+          5,
+          "Each chunk spans 17 frames at 24 fps"
+        ],
+        [
+          "Normal training always shows the model a clean past. In real use it sees its own errors.",
+          7,
+          "Teacher forcing always supplies a clean history"
+        ]
+      ],
+      "aid": "A chunk is 17 frames, about 0.7 seconds. A new instruction waits until the current chunk has finished. If 5 frames have been shown, 12 are left, and at 24 frames per second that is half a second.\n\nLong videos bring a second problem. Each chunk continues from the last one, so a small error can grow. In ordinary training the past is always perfect, and the model never learns to recover.\n\nYiMu therefore also trains on long videos it has made itself. It learns to continue from its own imperfect past.",
+      "check": {
+        "kind": "number",
+        "prompt": "A chunk is 24 frames at 24 frames per second. You give an instruction after 6 frames. How many seconds until the next chunk begins?",
+        "why": "18 frames are left, and 18 ÷ 24 = 0.75.",
+        "answer": 0.75,
+        "tolerance": 0.005,
+        "hint": "How many frames are left?"
+      }
+    },
+    {
+      "prediction": {
+        "prompt": "Viewers compared YiMu with its strongest rival. Did YiMu win more than half of the time?",
+        "options": [
+          "Yes, clearly.",
+          "No, though it won most often."
+        ],
+        "correct": 1,
+        "why": "It won 44.7%, lost 27.7% and tied 27.7%."
+      },
+      "id": "results",
+      "title": "Score obedience and lip movement apart",
+      "minutes": 8,
+      "read": [
+        [
+          "Table 3, five rivals",
+          13
+        ],
+        [
+          "Section 4.3, what viewers preferred",
+          14
+        ],
+        [
+          "Table 4, spoken words",
+          15
+        ]
+      ],
+      "claims": [
+        [
+          "The strongest rival scored 76.56 for following instructions. YiMu scored 78.98.",
+          13,
+          "achieves the highest Instruction Following score (78.98), 2.42 points above MiniMax-H3 (76.56)"
+        ],
+        [
+          "Viewers chose YiMu 44.7% of the time and MiniMax-H3 27.7%. The rest were ties.",
+          14,
+          "Viewers chose YiMu v1 in 44.7% of cases, chose MiniMax-H3 in 27.7%, and reported a tie in 27.7%"
+        ]
+      ],
+      "aid": "The test has 50 scenes with a timed script. YiMu scored 78.98 for following instructions and MiniMax-H3 scored 76.56. That is a small lead.\n\nThe gap is wider elsewhere. Speech and picture were 14 ms apart on average for YiMu and 62 ms for MiniMax-H3. Over long videos YiMu scored 94.87 against 86.39.\n\nPeople also compared the videos in pairs without knowing which model made them. They preferred YiMu in 44.7% of cases and MiniMax-H3 in 27.7%. Against the other four models the preference for YiMu was much stronger.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Which result shows that YiMu’s lead over MiniMax-H3 is limited?",
+        "why": "YiMu won 44.7%. The other 55.4% were ties or wins for the rival.",
+        "choices": [
+          [
+            "YiMu speaks two languages.",
+            false
+          ],
+          [
+            "The test has 50 scenes.",
+            false
+          ],
+          [
+            "YiMu works in chunks.",
+            false
+          ],
+          [
+            "More than half of the choices were a tie or went to MiniMax-H3.",
+            true
+          ]
+        ],
+        "hint": "Add the ties and the losses."
+      }
+    },
+    {
+      "id": "new",
+      "title": "Do not mix steps and speed",
+      "minutes": 5,
+      "read": [
+        [
+          "Section 4.5 and Table 5, settings",
+          16
+        ],
+        [
+          "Section 6, what still fails",
+          17
+        ]
+      ],
+      "claims": [
+        [
+          "Fewer steps do not prove that the whole system is faster.",
+          16,
+          "Step counts alone therefore cannot establish an end-to-end speedup"
+        ],
+        [
+          "Sometimes an edit undoes itself.",
+          17,
+          "Occasionally, an edited object or attribute reverts to its original state"
+        ]
+      ],
+      "aid": "Making video chunk by chunk is known, and so is training on your own output. YiMu combines them with speech, voice and instructions in one model.\n\nThe model needs 4 cleaning steps per chunk where some rivals use 50. That is not the same as being 12 times faster, because models differ in size and in what one step produces. The authors say so themselves.\n\nAn edit can also slip. You hand the character a red cup, and a while later it may be the old one again. The test has 50 scenes and was made by the authors.",
+      "check": {
+        "kind": "choice",
+        "prompt": "One model uses 4 steps and another 50. What do you still need to know before you say which is faster?",
+        "why": "A step in one model can be much more work than a step in another.",
+        "choices": [
+          [
+            "The language of the script.",
+            false
+          ],
+          [
+            "How long a step takes and how much video it makes.",
+            true
+          ],
+          [
+            "The number of viewers.",
+            false
+          ],
+          [
+            "The color of the scene.",
+            false
+          ]
+        ],
+        "hint": "Steps are not seconds."
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Try a new case from memory",
+      "minutes": 3,
+      "recall": true,
+      "aid": "",
+      "check": {
+        "kind": "number",
+        "prompt": "A chunk is 30 frames at 30 frames per second. You give an instruction after 12 frames. How many seconds until the next chunk begins?",
+        "why": "18 frames are left, and 18 ÷ 30 = 0.6.",
+        "answer": 0.6,
+        "tolerance": 0.005,
+        "hint": "Frames left, divided by frames per second."
+      }
+    }
+  ],
+  "submitted": "2026-12-28",
+  "tags": [
+    "audio",
+    "llm"
+  ],
+  "drafted": {
+    "model": "Claude"
+  }
+}

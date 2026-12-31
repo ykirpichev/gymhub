@@ -1,0 +1,226 @@
+{
+  "short": "Confucius4-T3PO",
+  "topic": "llm",
+  "blurb": "An interpreter starts before the sentence is over. Wait too long and you fall behind. Start too soon and you cannot take it back.",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "Speak before the sentence ends",
+      "minutes": 5,
+      "read": [
+        {
+          "label": "Section 1, introduction",
+          "page": 1,
+          "find": "1 Introduction"
+        },
+        {
+          "label": "Section 3.1, reading and writing",
+          "page": 3,
+          "find": "3.1 Problem Formulation"
+        }
+      ],
+      "claims": [
+        {
+          "text": "Waiting gives more context. Starting early risks a mistake that cannot be fixed.",
+          "page": 1,
+          "quote": "committing earlier reduces waiting but risks errors that cannot be revised"
+        }
+      ],
+      "aid": "An interpreter hears “I did not say that she stole the money”. After four words it is unclear what was not said. Start now and the translation may be wrong. Wait and the listener falls behind.\n\nA model for live translation faces the same choice after every piece of text. **Read** more, or **write** a bit of translation. What it has written stays.\n\nThis model works from text to text. It does not listen to sound.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Why not simply wait until the sentence is over?",
+        "choices": [
+          [
+            "The listener would fall behind.",
+            true
+          ],
+          [
+            "The model would forget the start.",
+            false
+          ],
+          [
+            "Long sentences cannot be translated.",
+            false
+          ],
+          [
+            "Waiting makes the text shorter.",
+            false
+          ]
+        ],
+        "why": "Live translation has two goals, to be right and to be soon.",
+        "hint": "What is the other goal besides being right?"
+      }
+    },
+    {
+      "id": "method",
+      "title": "Reward good translations that are also quick",
+      "minutes": 9,
+      "read": [
+        {
+          "label": "Section 5.2, ranking the tries",
+          "page": 10,
+          "find": "5.2 Satisficing Pareto Advantage"
+        },
+        {
+          "label": "Section 4.1.1, making the examples",
+          "page": 5,
+          "find": "4.1.1 Sentence-wise Iterative Beam Search Segmentation"
+        },
+        {
+          "label": "Section 6.1, how waiting is measured",
+          "page": 12,
+          "find": "CW is the mean source segment length"
+        }
+      ],
+      "claims": [
+        {
+          "text": "Ranking alone can favor a bad translation just because it is very fast.",
+          "page": 10,
+          "quote": "Pareto ranking can favor poor but extremely fast translations"
+        },
+        {
+          "text": "So a try must also reach the middle quality of its group.",
+          "page": 10,
+          "quote": "introduces a median quality-floor rule on top of the standard dominance relation"
+        }
+      ],
+      "aid": "First the model learns from examples cut into small pieces, so that it sees when to write.\n\nThen it translates the same text many times and compares its tries. One try beats another if it is better **and** at least as quick, or quicker **and** at least as good. This way nobody has to decide how many points of quality a word of waiting is worth.\n\nThere is a trap. A terrible translation that comes at once is never beaten on speed. So a try gets full credit only if its quality is at least in the middle of its group.\n\nWaiting is measured in words. If the model writes 6 times during a 24-word sentence, it reads 4 words per piece on average.",
+      "check": {
+        "kind": "number",
+        "prompt": "A sentence has 30 words. The model writes 5 times. How many words does it read per piece on average?",
+        "answer": 6,
+        "tolerance": 0.01,
+        "why": "30 ÷ 5 = 6.",
+        "hint": "Divide words by the number of times it writes."
+      }
+    },
+    {
+      "id": "results",
+      "title": "Compare quality at the same wait",
+      "minutes": 8,
+      "read": [
+        {
+          "label": "Table 1, against other systems",
+          "page": 14,
+          "find": "Quality and latency metrics of FAT-GRPO"
+        },
+        {
+          "label": "Table 3, turning one knob",
+          "page": 15,
+          "find": "Inference-time threshold control for the same FAT-GRPO weights"
+        },
+        {
+          "label": "Section 6.3, the knob",
+          "page": 13,
+          "find": "6.3 Inference-Time Operating Points"
+        }
+      ],
+      "claims": [
+        {
+          "text": "Making the model write sooner lowered quality in all seven tests.",
+          "page": 14,
+          "quote": "decreases COMET in all seven"
+        }
+      ],
+      "aid": "On talks translated from English to Chinese the model scored 86.95 for quality and read 4.50 words per piece. EAST-8B, another open model, scored 85.48 and read 10.29 words. So the new model was better and waited less than half as long.\n\nOne setting makes it more or less patient. The hasty setting scored 85.65 at 2.82 words and the patient one 87.57 at 7.93.\n\nThat knob never gives something for nothing. In all seven tests, writing sooner cost quality.",
+      "check": {
+        "kind": "choice",
+        "prompt": "You turn the knob to make the model write sooner. What should you expect?",
+        "choices": [
+          [
+            "A somewhat worse translation.",
+            true
+          ],
+          [
+            "A better translation.",
+            false
+          ],
+          [
+            "The same quality.",
+            false
+          ],
+          [
+            "No translation.",
+            false
+          ]
+        ],
+        "why": "In every test, less waiting came with lower quality.",
+        "hint": "What does more context buy?"
+      },
+      "prediction": {
+        "prompt": "The new model waits less than half as long as EAST-8B. Is its translation worse?",
+        "options": [
+          "No, slightly better.",
+          "Yes, clearly."
+        ],
+        "correct": 0,
+        "why": "It scored 86.95 at 4.50 words. EAST-8B scored 85.48 at 10.29."
+      }
+    },
+    {
+      "id": "new",
+      "title": "Check what was not timed",
+      "minutes": 5,
+      "read": [
+        {
+          "label": "Section 1, comparing with speech systems",
+          "page": 2,
+          "find": "Comparisons with speech-based systems use source-axis latency projections"
+        },
+        {
+          "label": "Section 7, conclusion",
+          "page": 15,
+          "find": "7 Conclusion"
+        }
+      ],
+      "claims": [
+        {
+          "text": "Waiting is counted in words of the original, not in seconds.",
+          "page": 2,
+          "quote": "source-axis latency projections rather than wall-clock end-to-end latency"
+        }
+      ],
+      "aid": "Balancing quality and speed by ranking was done before, and so was learning when to read and write. The paper combines them and adds the rule about middle quality.\n\nThe table also includes systems that listen to speech. They have a harder job, because they must first understand the sound. The comparison counts words, not seconds, so it does not tell you which system feels faster.\n\nThe claim that this training beats a simpler reward rests on curves from the training runs. A separate test at the end would be stronger.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Can you conclude that this model answers faster than a speech system?",
+        "choices": [
+          [
+            "No, seconds were not compared.",
+            true
+          ],
+          [
+            "Yes, by half.",
+            false
+          ],
+          [
+            "Yes, it reads fewer words.",
+            false
+          ],
+          [
+            "Yes, text is always faster.",
+            false
+          ]
+        ],
+        "why": "The table counts words waited. Time for computing and for recognizing speech is missing.",
+        "hint": "What unit is used for waiting?"
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Try a new case from memory",
+      "minutes": 3,
+      "recall": true,
+      "aid": "",
+      "check": {
+        "kind": "number",
+        "prompt": "A sentence has 40 words. The model writes 8 times. How many words does it read per piece on average?",
+        "answer": 5,
+        "tolerance": 0.01,
+        "why": "40 ÷ 8 = 5.",
+        "hint": "Divide words by the number of times it writes."
+      }
+    }
+  ]
+}

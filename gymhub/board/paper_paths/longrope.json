@@ -1,0 +1,234 @@
+{
+  "id": "longrope",
+  "title": "LongRoPE",
+  "full": "LongRoPE: Extending LLM Context Window Beyond 2 Million Tokens",
+  "authors": "Yiran Ding, Li Lyna Zhang et al. · 2024",
+  "arxiv": "2402.13753",
+  "pdf": "https://arxiv.org/pdf/2402.13753",
+  "topic": "llm",
+  "blurb": "From 4 thousand tokens to 2 million. LongRoPE searches for the best way to stretch each part, then does it in two moves.",
+  "claimsNote": "(as stated in the paper; quotes checked against the PDF, results not re-run by GymHub)",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "Stretch a model 512 times",
+      "minutes": 5,
+      "read": [
+        [
+          "Section 1, introduction",
+          1
+        ],
+        [
+          "Section 2.1, squeezing all alike",
+          2
+        ]
+      ],
+      "claims": [
+        [
+          "Squeezing all places equally makes them crowded.",
+          2,
+          "hindering the model’s ability distinguish closely positioned tokens"
+        ]
+      ],
+      "aid": "LLaMA2 reads about 4,000 tokens. A shelf of books has 2 million. That is 512 times as much.\n\nThree things stand in the way. New places confuse the model. There are few texts that long to train on, and training on them is very expensive. And after a big stretch the model gets worse with short texts.\n\nEarlier repairs squeeze the places into the old range. Position Interpolation squeezes everything equally. YaRN uses rules that people found by trying. LongRoPE lets a **search** find the settings.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Why not simply train on texts of 2 million tokens?",
+        "why": "The paper names both reasons. So the method has to reach 2 million without training there.",
+        "choices": [
+          [
+            "Short texts are always better.",
+            false
+          ],
+          [
+            "It is not allowed.",
+            false
+          ],
+          [
+            "The model would become smaller.",
+            false
+          ],
+          [
+            "Such texts are rare, and training on them is very expensive.",
+            true
+          ]
+        ],
+        "hint": "What do you need for training?"
+      }
+    },
+    {
+      "id": "method",
+      "title": "Search, train, search again",
+      "minutes": 9,
+      "read": [
+        [
+          "Section 3.2, the search",
+          5
+        ],
+        [
+          "Section 3.3, two moves",
+          5
+        ],
+        [
+          "Section 3.3, the second move",
+          6
+        ]
+      ],
+      "claims": [
+        [
+          "The first few tokens keep their old places, because many words look back at them.",
+          4,
+          "This is because they receive large attention scores, making them crucial to attention layers"
+        ],
+        [
+          "The last jump needs no further training.",
+          6,
+          "This ultimately results in an extremely large context window size of 2048k without further fine-tuning"
+        ]
+      ],
+      "aid": "RoPE marks a place with many hands that turn at different speeds. LongRoPE gives **every hand its own squeeze**. It starts from known recipes, changes them a little at random, keeps the ones that predict text best, and repeats.\n\nThen it moves in two steps. First it stretches from 4k to 256k, which is 64 times, and trains for 1,000 steps. After that it searches again and stretches by 8 more, with no training. 4k × 64 × 8 = 2,048k.\n\nFor short texts it keeps a separate, gentler setting and switches to it when needed.",
+      "check": {
+        "kind": "number",
+        "prompt": "A model reads 4k tokens. You stretch it 32 times and then another 4 times. How many thousand tokens can it read?",
+        "why": "4 × 32 × 4 = 512.",
+        "answer": 512.0,
+        "tolerance": 0.01,
+        "hint": "Multiply all three numbers."
+      }
+    },
+    {
+      "prediction": {
+        "prompt": "The model reads 2 million tokens. Was it ever trained on texts that long?",
+        "options": [
+          "No, only up to 256k.",
+          "Yes, for 1,000 steps."
+        ],
+        "correct": 0,
+        "why": "The last stretch, 8 times, used only a new search. No training was done at that length."
+      },
+      "id": "results",
+      "title": "Compare the last jump",
+      "minutes": 8,
+      "read": [
+        [
+          "Table 9, three ways to jump",
+          8
+        ],
+        [
+          "Figure 4, finding a hidden number",
+          7
+        ],
+        [
+          "Table 8, short tasks",
+          8
+        ]
+      ],
+      "claims": [
+        [
+          "It found a hidden number at least 90% of the time, up to 2 million tokens.",
+          7,
+          "manage to maintain a high retrieval accuracy (≥90%) from 4k to 2048k"
+        ],
+        [
+          "The Mistral version fell to 60% at the full length.",
+          7,
+          "keeps 100% accuracy up to 1800k, dropping to 60% at 2048k"
+        ]
+      ],
+      "aid": "All three methods started from the same model, already trained to 256k, and jumped to 2 million tokens. Perplexity shows how surprised a model is by real text. Lower is better.\n\nSqueezing everything gave 20.17, YaRN 8.27 and LongRoPE 7.08. Most of the gain over plain squeezing comes from treating the hands differently. LongRoPE’s search adds a smaller step on top of YaRN.\n\nShort tasks paid a price. On MMLU, a test of knowledge, LLaMA2 went from 46.6 to 39.6 with the version trained at 256k. The version trained at 128k kept 43.4.",
+      "check": {
+        "kind": "choice",
+        "prompt": "How large is LongRoPE’s gain over YaRN at 2 million tokens?",
+        "why": "20.17 to 8.27 is a large step. 8.27 to 7.08 is a smaller one.",
+        "choices": [
+          [
+            "Clear but much smaller than the gain over plain squeezing.",
+            true
+          ],
+          [
+            "YaRN is better.",
+            false
+          ],
+          [
+            "Larger than the gain over plain squeezing.",
+            false
+          ],
+          [
+            "Zero.",
+            false
+          ]
+        ],
+        "hint": "Compare the two differences."
+      }
+    },
+    {
+      "id": "new",
+      "title": "Read “2 million” with care",
+      "minutes": 5,
+      "read": [
+        [
+          "Table 11, what each part adds",
+          8
+        ],
+        [
+          "Section 6, conclusion",
+          9
+        ]
+      ],
+      "claims": [
+        [
+          "Keeping the first tokens in place helped at 16k and 32k, and not at 2 million.",
+          8,
+          "does not show the same impact at 2048k, possibly due to the extremely long length"
+        ]
+      ],
+      "aid": "Different squeezes for different hands were known. New are the search, the special place for the first tokens and the plan in two moves.\n\nThe special treatment of the first tokens helped at 16k and 32k. At 2 million it made no difference.\n\nWhat does it mean to “read” 2 million tokens? The model found a hidden number, in ten tries per length, and predicted books reasonably well. Neither test shows that it can connect facts from many places. RULER tests just that, on other models.\n\nReading that much also takes a lot of memory and time. The method does not change this.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Which claim do the tests support?",
+        "why": "The hidden-number test and the book prediction are what was measured. Harder tasks were not tested at this length.",
+        "choices": [
+          [
+            "It reads 2 million tokens at no cost.",
+            false
+          ],
+          [
+            "It is better than before at short tasks.",
+            false
+          ],
+          [
+            "It understands a whole library.",
+            false
+          ],
+          [
+            "The model can find a hidden number in a very long text.",
+            true
+          ]
+        ],
+        "hint": "What exactly was tested?"
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Try a new case from memory",
+      "minutes": 3,
+      "recall": true,
+      "aid": "",
+      "check": {
+        "kind": "number",
+        "prompt": "A model reads 8k tokens. You stretch it 16 times and then another 8 times. How many thousand tokens can it read?",
+        "why": "8 × 16 × 8 = 1,024.",
+        "answer": 1024.0,
+        "tolerance": 0.01,
+        "hint": "Multiply all three numbers."
+      }
+    }
+  ],
+  "submitted": "2024-02-21",
+  "tags": [
+    "ai-infra"
+  ],
+  "drafted": {
+    "model": "Claude"
+  }
+}

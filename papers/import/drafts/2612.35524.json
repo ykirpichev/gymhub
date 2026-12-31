@@ -1,0 +1,231 @@
+{
+  "short": "Omni-Agent",
+  "topic": "agents",
+  "blurb": "You hand an agent a strange file with no label. It can open almost anything. Does it read it correctly?",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "Open a file and misread it",
+      "minutes": 5,
+      "read": [
+        {
+          "label": "Section 1, introduction",
+          "page": 2,
+          "find": "1 Introduction"
+        },
+        {
+          "label": "Abstract, the gap",
+          "page": 1,
+          "find": "coding agents open almost any file yet often misread its content"
+        }
+      ],
+      "claims": [
+        {
+          "text": "Agents can open almost any file and still get its content wrong.",
+          "page": 1,
+          "quote": "coding agents open almost any file yet often misread its content"
+        }
+      ],
+      "aid": "Someone sends you a heart recording, a lung scan and a file called data.bin. You pass them to an agent and ask a question.\n\nA chat model cannot take most such files at all. The authors list 126 kinds of data, and models of that type accept 15. An agent that writes code can open nearly everything. But opening is not reading. It may load the numbers in the wrong order, get nonsense, and answer with confidence.\n\nOmni-Agent adds reading tools and a second look to a model you already have.",
+      "check": {
+        "kind": "choice",
+        "prompt": "An agent opened the file without an error. What can still be wrong?",
+        "choices": [
+          [
+            "It may have read the numbers the wrong way.",
+            true
+          ],
+          [
+            "Nothing.",
+            false
+          ],
+          [
+            "The file must be empty.",
+            false
+          ],
+          [
+            "The question was too long.",
+            false
+          ]
+        ],
+        "why": "A program can load almost any bytes as numbers. That does not make them the right numbers.",
+        "hint": "Does “no error” mean “correct”?"
+      }
+    },
+    {
+      "id": "method",
+      "title": "Test the reading, then measure again",
+      "minutes": 9,
+      "read": [
+        {
+          "label": "Section 4.3, tools for reading",
+          "page": 10,
+          "find": "4.3 Sense: verified perception at the level of forms"
+        },
+        {
+          "label": "Section 4.4, a second look",
+          "page": 11,
+          "find": "4.4 Mind: disagreement-gated re-measurement"
+        },
+        {
+          "label": "Section 4.1, the basic idea",
+          "page": 9,
+          "find": "4.1 Perception as bounded measurement"
+        }
+      ],
+      "claims": [
+        {
+          "text": "Asking an agent to think again repeats its first mistake.",
+          "page": 11,
+          "quote": "asking it to reflect repeats the premise"
+        },
+        {
+          "text": "The second look measures the file again, and only where answers disagree.",
+          "page": 11,
+          "quote": "spends additional computation only where the evidence conflicts"
+        }
+      ],
+      "aid": "The first part, **Sense**, is a set of tools for eleven forms of data. For a file without a label it tries several ways to read it and picks the one that looks natural.\n\nThe paper’s example is a file of 25,934,402 bytes. Read as a square grid of 3,601 by 3,601 with 2 bytes per number, it fits exactly. In the right byte order neighboring values are close to each other. It is a height map with Mount Everest in it.\n\nThe second part, **Mind**, lets several copies of the agent answer independently. Where they disagree, a judge goes back to the file and measures again.",
+      "check": {
+        "kind": "number",
+        "prompt": "A square grid is 100 by 100, and each number takes 2 bytes. How many bytes is the file?",
+        "answer": 20000,
+        "tolerance": 0.5,
+        "why": "100 × 100 = 10,000 numbers, times 2 bytes.",
+        "hint": "Count the numbers first."
+      }
+    },
+    {
+      "id": "results",
+      "title": "Add one part at a time",
+      "minutes": 8,
+      "read": [
+        {
+          "label": "Table 4, one part at a time",
+          "page": 15,
+          "find": "Main results on theOmniSense-Benchtest split"
+        },
+        {
+          "label": "Section 6.3, ten models",
+          "page": 16,
+          "find": "6.3 One harness, ten backbones: from 9B to 552B parameters"
+        },
+        {
+          "label": "Section 6.6, does the second look help?",
+          "page": 18,
+          "find": "Resampling does not reproduce this effect"
+        }
+      ],
+      "claims": [
+        {
+          "text": "The reading tools bring most of the gain at almost the same cost.",
+          "page": 15,
+          "quote": "at almost the same token cost as the tools-only agent"
+        },
+        {
+          "text": "Voting among three tries of a small model helped little, 0.63 to 0.66. The full system reached 0.82.",
+          "page": 18,
+          "quote": "raises perception accuracy over all items from 0.63 to 0.66 at about 110k tokens per task"
+        }
+      ],
+      "aid": "On the hard files, GPT-5.5 with ordinary code tools read 76.4% of the details correctly. With the reading tools it was 85.1%, for about the same number of tokens. With the second look it was 88.5%, for about three and a half times as many.\n\nSo the reading tools are the bargain. The second look is worth it when an error would be costly.\n\nLetting a small model vote among three tries did not help much, 0.66 against 0.63. It makes the same mistake each time. Going back to the file reached 0.82.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Three tries of the same model agree. Why is that weak evidence?",
+        "choices": [
+          [
+            "They may share the same mistake.",
+            true
+          ],
+          [
+            "Three is an odd number.",
+            false
+          ],
+          [
+            "Votes cost nothing.",
+            false
+          ],
+          [
+            "The file has changed.",
+            false
+          ]
+        ],
+        "why": "The errors of one model go together. A new measurement adds something the votes do not.",
+        "hint": "Are the three tries independent?"
+      },
+      "prediction": {
+        "prompt": "A small model misreads a file. Will a vote among three tries mostly fix it?",
+        "options": [
+          "No, it helps a little.",
+          "Yes, the right answer wins."
+        ],
+        "correct": 0,
+        "why": "Accuracy rose from 0.63 to 0.66. Measuring the file again brought it to 0.82."
+      }
+    },
+    {
+      "id": "new",
+      "title": "Notice where it stops helping",
+      "minutes": 5,
+      "read": [
+        {
+          "label": "Section 6.6, strong models",
+          "page": 18,
+          "find": "the cross-check preserves that accuracy"
+        },
+        {
+          "label": "Section 7, conclusion",
+          "page": 19,
+          "find": "7 Conclusion"
+        }
+      ],
+      "claims": [
+        {
+          "text": "With the strongest model the second look fixed 7 answers and broke 7.",
+          "page": 18,
+          "quote": "the cross-check preserves that accuracy (7 items corrected, 7 broken)"
+        }
+      ],
+      "aid": "Agents with tools are not new. What is new is a reading tool for each **form** of data, tests that reject a wrong reading, and a judge that returns to the file.\n\nA strong model needs less help. With GPT-6.2-sol the second look corrected 7 answers and broke 7, for three times the tokens.\n\nThe authors wrote the test of 150 tasks themselves, and with the smallest GPT model a stronger one acted as judge. The heart and lung examples show that it can read such files. They do not make it a medical tool.",
+      "check": {
+        "kind": "choice",
+        "prompt": "You already use the strongest model. Which part would you add first?",
+        "choices": [
+          [
+            "The reading tools.",
+            true
+          ],
+          [
+            "The second look, on every task.",
+            false
+          ],
+          [
+            "Both, without testing.",
+            false
+          ],
+          [
+            "A vote among three tries.",
+            false
+          ]
+        ],
+        "why": "The tools cost little. The second look fixed as many answers as it broke with that model.",
+        "hint": "Which one costs little and still helps?"
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Try a new case from memory",
+      "minutes": 3,
+      "recall": true,
+      "aid": "",
+      "check": {
+        "kind": "number",
+        "prompt": "A square grid is 200 by 200, and each number takes 4 bytes. How many bytes is the file?",
+        "answer": 160000,
+        "tolerance": 0.5,
+        "why": "200 × 200 = 40,000 numbers, times 4 bytes.",
+        "hint": "Count the numbers first."
+      }
+    }
+  ]
+}

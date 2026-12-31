@@ -1,0 +1,236 @@
+{
+  "short": "DiGPro",
+  "topic": "llm",
+  "blurb": "Teach a model a new task and it forgets an old one. Can the training itself show where the damage happens?",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "Learn the new, lose the old",
+      "minutes": 5,
+      "read": [
+        {
+          "label": "Section 1, introduction",
+          "page": 1,
+          "find": "1 Introduction"
+        },
+        {
+          "label": "Figure 1, shared settings",
+          "page": 2,
+          "find": "tasks differ sharply in how they distribute updates across those parameters"
+        }
+      ],
+      "claims": [
+        {
+          "text": "Training on one task after another can spoil earlier ones.",
+          "page": 1,
+          "quote": "sequentially acquiring new tasks can degrade performance on previously learned tasks"
+        }
+      ],
+      "aid": "You teach a model to answer questions about pictures. Then you teach it to describe sounds. You go back to the pictures, and it has become worse.\n\nThis is called **forgetting**. The new lessons change some of the same settings the old skill needs.\n\nA common cure is to keep old examples or a record of old tasks. That takes space, and sometimes you are not allowed to keep the data. DiGPro looks only at the current training.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Why does learning about sounds hurt the answers about pictures?",
+        "choices": [
+          [
+            "Both skills use some of the same settings.",
+            true
+          ],
+          [
+            "Sounds are harder than pictures.",
+            false
+          ],
+          [
+            "The model runs out of words.",
+            false
+          ],
+          [
+            "The pictures were deleted.",
+            false
+          ]
+        ],
+        "why": "A change that helps one skill can move a setting the other depends on.",
+        "hint": "What do the two skills share?"
+      }
+    },
+    {
+      "id": "method",
+      "title": "Soften the push that keeps coming back",
+      "minutes": 9,
+      "read": [
+        {
+          "label": "Section 4, the method",
+          "page": 3,
+          "find": "4 Method"
+        },
+        {
+          "label": "Algorithm 1, step by step",
+          "page": 5,
+          "find": "project out dominant component"
+        },
+        {
+          "label": "Section 4, why it is safe",
+          "page": 6,
+          "find": "Projection conservatism"
+        }
+      ],
+      "claims": [
+        {
+          "text": "The method finds directions that keep coming back in recent training steps and weakens them.",
+          "page": 3,
+          "quote": "detects and suppresses recurring dominant directions from the recent gradient stream"
+        },
+        {
+          "text": "The change never makes a step longer.",
+          "page": 6,
+          "quote": "the projection never amplifies the gradient norm"
+        }
+      ],
+      "aid": "Each training step is a small push in some direction. The authors noticed that forgetting is worst when many pushes go the **same way**, onto settings that many tasks share.\n\nSo DiGPro remembers the last few pushes and finds their common direction. It splits each new push into two parts: one along that direction, and the rest.\n\nThe rest is left alone. The common part is weakened, and more so the more it dominates. Say the common part is 3 and the rest is 1. The common part makes up 9 of 10 parts of the push’s energy (3² against 1²). So 90% of it is removed, and 0.3 is left.",
+      "check": {
+        "kind": "number",
+        "prompt": "The common part of a push is 2 and the rest is also 2. The common part therefore holds half of the energy, and half of it is removed. How much is left of it?",
+        "answer": 1,
+        "tolerance": 0.01,
+        "why": "Half of 2 is 1.",
+        "hint": "Remove half of the common part."
+      }
+    },
+    {
+      "id": "results",
+      "title": "Check both old and new",
+      "minutes": 8,
+      "read": [
+        {
+          "label": "Table 1, eight tasks in a row",
+          "page": 6,
+          "find": "Results on the 8-task multimodal continual learning benchmark"
+        },
+        {
+          "label": "Table 2, a second benchmark",
+          "page": 7,
+          "find": "Table 2: Results on the MLLM-DCL benchmark"
+        },
+        {
+          "label": "Section 5.5, weakening everything",
+          "page": 8,
+          "find": "Directional projection is essential."
+        }
+      ],
+      "claims": [
+        {
+          "text": "Weakening the whole push by the same amount does not work.",
+          "page": 8,
+          "quote": "shrinking the gradient uniformly weakens useful updates in non-interfering directions"
+        },
+        {
+          "text": "It takes 8.6% more time and 2.4% more memory.",
+          "page": 7,
+          "quote": "DiGPro adds 2.4% memory and 8.6% training time over LoRA-FT"
+        }
+      ],
+      "aid": "A model learned eight tasks in a row, with sounds, pictures and videos. With ordinary training, forgetting was 38.8. With DiGPro it was 22.8. Lower is better.\n\nFinal accuracy moved much less, from 45.58 to 47.37. An older method, GPM, reached 47.74 in the same order of tasks. So DiGPro is best at not forgetting, and only about level in accuracy.\n\nPerhaps smaller pushes are enough? The authors tried it. Weakening every push by the same amount did poorly. The direction matters.",
+      "check": {
+        "kind": "choice",
+        "prompt": "What did the test with uniformly smaller pushes show?",
+        "choices": [
+          [
+            "It matters which part of a push you weaken.",
+            true
+          ],
+          [
+            "Smaller pushes are always better.",
+            false
+          ],
+          [
+            "The model needs more tasks.",
+            false
+          ],
+          [
+            "Forgetting cannot be reduced.",
+            false
+          ]
+        ],
+        "why": "Smaller pushes everywhere also slow down useful learning.",
+        "hint": "What is lost when everything shrinks?"
+      },
+      "prediction": {
+        "prompt": "DiGPro cuts forgetting by a lot. Does final accuracy rise by as much?",
+        "options": [
+          "No, only a little.",
+          "Yes, by about as much."
+        ],
+        "correct": 0,
+        "why": "Forgetting fell from 38.8 to 22.8. Accuracy rose from 45.58 to 47.37."
+      }
+    },
+    {
+      "id": "new",
+      "title": "Compare with keeping things apart",
+      "minutes": 5,
+      "read": [
+        {
+          "label": "Section 5.4, one add-on per task",
+          "page": 8,
+          "find": "requires 8× storage and an oracle task identity at inference"
+        },
+        {
+          "label": "Section 7, limitations",
+          "page": 10,
+          "find": "7 Limitations and Future Work"
+        }
+      ],
+      "claims": [
+        {
+          "text": "Separate add-ons per task score higher. They need eight times the space, and you must know which task you have.",
+          "page": 8,
+          "quote": "requires 8× storage and an oracle task identity at inference"
+        },
+        {
+          "text": "Only models with 7 and 8 billion parameters were tested.",
+          "page": 10,
+          "quote": "We evaluate DiGPro with 7B and 8B backbones"
+        }
+      ],
+      "aid": "Older methods also block harmful directions, but they need stored information about past tasks. DiGPro reads the signal from the current training alone.\n\nYou can avoid forgetting in a simpler way: train a separate add-on for every task. That scored higher, 55.58. It needs eight times the storage, and you have to know which task each question belongs to.\n\nThe authors tested models of 7 and 8 billion parameters with one kind of add-on training. And 22.8 is still a lot of forgetting.",
+      "check": {
+        "kind": "choice",
+        "prompt": "When would separate add-ons be the better choice?",
+        "choices": [
+          [
+            "When you know the task each time and have the space.",
+            true
+          ],
+          [
+            "When the tasks arrive unlabeled.",
+            false
+          ],
+          [
+            "When storage is very small.",
+            false
+          ],
+          [
+            "Never.",
+            false
+          ]
+        ],
+        "why": "Separate add-ons do not disturb each other. They need more room and a label for each question.",
+        "hint": "What do they require?"
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Try a new case from memory",
+      "minutes": 3,
+      "recall": true,
+      "aid": "",
+      "check": {
+        "kind": "number",
+        "prompt": "The common part of a push is 4 and the rest is also 4. Half of the common part is removed. How much is left of it?",
+        "answer": 2,
+        "tolerance": 0.01,
+        "why": "Half of 4 is 2.",
+        "hint": "Remove half of the common part."
+      }
+    }
+  ]
+}

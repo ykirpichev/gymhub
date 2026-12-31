@@ -1,0 +1,236 @@
+{
+  "short": "LLaDA3.0-Live",
+  "topic": "audio",
+  "blurb": "A voice assistant that listens while it talks, says “mhm” at the right time, and looks things up in the background.",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "Talk to it like a person",
+      "minutes": 5,
+      "read": [
+        {
+          "label": "Section 1, introduction",
+          "page": 2,
+          "find": "1 Introduction"
+        },
+        {
+          "label": "Figure 2, the parts",
+          "page": 3,
+          "find": "LLaDA3.0-Live Architecture"
+        }
+      ],
+      "claims": [
+        {
+          "text": "Many voice systems wait until you have finished before they do anything.",
+          "page": 2,
+          "quote": "waiting for user turn completion before responding"
+        }
+      ],
+      "aid": "People do not talk in tidy turns. You pause to think. You say “mhm” while the other person speaks. You interrupt.\n\nMany voice assistants cannot handle this. They wait for silence, then answer. If you pause in the middle of a sentence, they jump in.\n\nLLaDA3.0-Live listens **all the time**, even while it is speaking. The same model decides when to talk, and it can send a longer job to a helper.",
+      "check": {
+        "kind": "choice",
+        "prompt": "You pause to think in the middle of a sentence. What should the assistant do?",
+        "choices": [
+          [
+            "Keep listening.",
+            true
+          ],
+          [
+            "Answer right away.",
+            false
+          ],
+          [
+            "Repeat your words.",
+            false
+          ],
+          [
+            "End the call.",
+            false
+          ]
+        ],
+        "why": "Silence can mean that you have finished, or that you are thinking. Good timing depends on telling them apart.",
+        "hint": "Were you finished?"
+      }
+    },
+    {
+      "id": "method",
+      "title": "Decide every 0.4 seconds",
+      "minutes": 9,
+      "read": [
+        {
+          "label": "Section 2.2, the live loop",
+          "page": 5,
+          "find": "2.2 Full-Duplex Inference Harness"
+        },
+        {
+          "label": "Figure 2, guess and check",
+          "page": 3,
+          "find": "Self-Speculative Decoding with a Shared Backbone and Output Head"
+        },
+        {
+          "label": "Section 2.1, one model for both",
+          "page": 4,
+          "find": "to perform both drafting and verification within the same model"
+        }
+      ],
+      "claims": [
+        {
+          "text": "At every step the model picks one of four states, such as listen or respond.",
+          "page": 5,
+          "quote": "it first predicts one of four interaction states"
+        },
+        {
+          "text": "A drafted answer is kept up to the first word that does not match.",
+          "page": 4,
+          "quote": "accepts the longest contiguous prefix that matches its greedy predictions"
+        }
+      ],
+      "aid": "Sound arrives in pieces of 0.4 seconds. After each one the model chooses: listen, stay silent, answer, or give a short “mhm”.\n\nTo write faster, it **guesses several words at once**. Then it checks them all in one go and keeps the guesses up to the first wrong one. The check also supplies the right word for that place.\n\nSay it guesses six words and the first four are right. Two are thrown away. It keeps four and gets one more from the check.\n\nIf you ask for something that takes time, a helper works on it in the background. The conversation goes on, and the result joins it later.",
+      "check": {
+        "kind": "number",
+        "prompt": "The model guesses 8 words. The first 5 are right and the sixth is wrong. How many guesses are thrown away?",
+        "answer": 3,
+        "tolerance": 0.01,
+        "why": "Everything from the sixth word on: 8 − 5 = 3.",
+        "hint": "Count from the first wrong word to the end."
+      }
+    },
+    {
+      "id": "results",
+      "title": "Time the pauses",
+      "minutes": 8,
+      "read": [
+        {
+          "label": "Figure 6, waiting times",
+          "page": 17,
+          "find": "Figure 6: Interaction latency on Full-Duplex-Bench"
+        },
+        {
+          "label": "Table 8, conversation manners",
+          "page": 16,
+          "find": "Table 8: Comparison of conversational dynamics performance"
+        },
+        {
+          "label": "Section 6.4 and Table 9, getting jobs done",
+          "page": 18,
+          "find": "6.4 Task Delegation"
+        }
+      ],
+      "claims": [
+        {
+          "text": "It starts to answer 0.73 seconds after you finish.",
+          "page": 17,
+          "quote": "it begins replying 0.73 s after the user finishes a turn"
+        },
+        {
+          "text": "In phone-style service tasks it finished 19.1%. AmphionLive 9B managed 23.4%.",
+          "page": 18,
+          "quote": "ranks second among open-source systems with an overall pass@1 of 19.1%"
+        }
+      ],
+      "aid": "It starts to answer after 0.73 seconds on average. AmphionLive takes 1.00 and GPT-Live 1.20. When you interrupt, it stops after 0.60 seconds. Qwen-Audio-3.1 is quicker here, at 0.41.\n\nA test of manners covers pauses, turns, interruptions and “mhm”. LLaDA3.0-Live scored 0.943, the best of the open models. GPT-Live scored 0.973.\n\nGetting a job done is much harder. In service calls with several steps it succeeded 19.1% of the time. The best closed model there reached 82.0%.",
+      "check": {
+        "kind": "choice",
+        "prompt": "What do these results say together?",
+        "choices": [
+          [
+            "It has good timing and often fails longer jobs.",
+            true
+          ],
+          [
+            "It is best at everything.",
+            false
+          ],
+          [
+            "It is slow but always right.",
+            false
+          ],
+          [
+            "It cannot be interrupted.",
+            false
+          ]
+        ],
+        "why": "Quick, well-timed answers and finished jobs are different skills.",
+        "hint": "Compare the waiting times with the service calls."
+      },
+      "prediction": {
+        "prompt": "The model answers faster than GPT-Live. Will it also finish more service calls than the best closed model?",
+        "options": [
+          "No, far fewer.",
+          "Yes."
+        ],
+        "correct": 0,
+        "why": "It finished 19.1%. The best closed model finished 82.0%."
+      }
+    },
+    {
+      "id": "new",
+      "title": "Read “62% fewer” with care",
+      "minutes": 5,
+      "read": [
+        {
+          "label": "Section 6.5, guessing words",
+          "page": 19,
+          "find": "TPF alone does not directly determine the end-to-end speedup"
+        },
+        {
+          "label": "Section 7, limitations",
+          "page": 21,
+          "find": "7 Conclusion and Limitations"
+        }
+      ],
+      "claims": [
+        {
+          "text": "Fewer passes do not directly tell you how much faster it is.",
+          "page": 19,
+          "quote": "TPF alone does not directly determine the end-to-end speedup"
+        },
+        {
+          "text": "The language part is small, which may limit its reasoning.",
+          "page": 21,
+          "quote": "Its relatively compact language backbone may constrain its reasoning capabilities"
+        }
+      ],
+      "aid": "Other models already listen while they talk, and guessing ahead is a known trick. This one joins them, with one model doing both the guessing and the checking. It can also hand work to a helper.\n\nGuessing gives 2.63 words or word pieces per pass instead of one, so about 62% fewer passes. That is not the same as 62% less time, because the passes may take different amounts of time.\n\nThe authors name the main limit themselves. The language part is small, which may hold it back on long, complex tasks.",
+      "check": {
+        "kind": "choice",
+        "prompt": "A model needs 62% fewer passes. What else do you need to know its speed?",
+        "choices": [
+          [
+            "How long each pass takes.",
+            true
+          ],
+          [
+            "How loud it speaks.",
+            false
+          ],
+          [
+            "How many languages it knows.",
+            false
+          ],
+          [
+            "How many people tested it.",
+            false
+          ]
+        ],
+        "why": "Time is the number of passes times the time per pass.",
+        "hint": "Passes are not seconds."
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Try a new case from memory",
+      "minutes": 3,
+      "recall": true,
+      "aid": "",
+      "check": {
+        "kind": "number",
+        "prompt": "The model guesses 6 words. The first 2 are right and the third is wrong. How many guesses are thrown away?",
+        "answer": 4,
+        "tolerance": 0.01,
+        "why": "6 − 2 = 4.",
+        "hint": "Count from the first wrong word to the end."
+      }
+    }
+  ]
+}

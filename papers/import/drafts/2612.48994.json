@@ -1,0 +1,221 @@
+{
+  "short": "OmniALE",
+  "topic": "evaluation",
+  "blurb": "Can an agent do the work of a film editor or a sound designer? 88 real tasks, five hours each, and a strict check at the end.",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "Give an agent a day of studio work",
+      "minutes": 5,
+      "read": [
+        {
+          "label": "Section 1, introduction",
+          "page": 2,
+          "find": "1 Introduction"
+        },
+        {
+          "label": "Section 3.2, choosing the tasks",
+          "page": 4,
+          "find": "3.2 Benchmark Construction and Quality Control"
+        }
+      ],
+      "claims": [
+        {
+          "text": "The benchmark has 88 long tasks from 8 fields.",
+          "page": 2,
+          "quote": "88 long-horizon professional audio-visual workflows across 8 domains"
+        }
+      ],
+      "aid": "A short film has no sound. A sound designer watches it, finds every footstep, records each one and mixes them so that they fit. They hand over the finished film and a project someone else can open.\n\nMany tests ask a model a question about a clip. That is a small part of the job.\n\nOmniALE collected 250 workflows from professionals and kept 88. An agent gets a computer with editing programs and up to five hours per task.",
+      "check": {
+        "kind": "choice",
+        "prompt": "What does a question about a video clip not test?",
+        "choices": [
+          [
+            "Whether the agent can deliver a finished, usable film.",
+            true
+          ],
+          [
+            "Whether it sees the picture.",
+            false
+          ],
+          [
+            "Whether it can read.",
+            false
+          ],
+          [
+            "Whether it knows the language.",
+            false
+          ]
+        ],
+        "why": "Understanding is one step. The job also needs planning, tools and a file that works.",
+        "hint": "What does a client receive at the end?"
+      }
+    },
+    {
+      "id": "method",
+      "title": "Check the file before the art",
+      "minutes": 8,
+      "read": [
+        {
+          "label": "Section 3.5, three layers of checks",
+          "page": 6,
+          "find": "3.5 Three-Layer Verification Protocol"
+        },
+        {
+          "label": "Section 3.4, the agent’s computer",
+          "page": 5,
+          "find": "3.4 Unified Execution Environment and Specialist Tool Access"
+        }
+      ],
+      "claims": [
+        {
+          "text": "A project that cannot be opened and rebuilt gets zero.",
+          "page": 6,
+          "quote": "independently re-renders the project to verify that it reproduces the submitted masters"
+        }
+      ],
+      "aid": "First comes a gate. Are all the files there? Does the project open and give the same film again? If not, the score is zero, however good it looks.\n\nThen a program measures what can be measured, such as whether a footstep comes at the right moment. After that a model judges the rest, for example whether the sound fits.\n\nIn the paper’s example, an agent adds sound to a silent film. It gets 5.83 of 15 points for timing, 43.58 of 70 for the sounds and 0 of 15 for the final mix. Added up, that is 49.41 out of 100.",
+      "check": {
+        "kind": "number",
+        "prompt": "A task gives 9 of 15 points for timing, 50 of 70 for the sounds and 10 of 15 for the mix. What is the score?",
+        "answer": 69,
+        "tolerance": 0.01,
+        "why": "9 + 50 + 10 = 69.",
+        "hint": "Add the three parts."
+      }
+    },
+    {
+      "id": "results",
+      "title": "Look at the zeros",
+      "minutes": 8,
+      "read": [
+        {
+          "label": "Section 4.1, main results",
+          "page": 7,
+          "find": "4.1 Main Results"
+        },
+        {
+          "label": "Table 2, all 17 setups",
+          "page": 8,
+          "find": "Table 2. OmniALE three-round leaderboard"
+        },
+        {
+          "label": "Section 4.3, where it goes wrong",
+          "page": 9,
+          "find": "4.3 Error Analysis"
+        }
+      ],
+      "claims": [
+        {
+          "text": "The best setup scored 62.34. The tenth scored 28.77.",
+          "page": 7,
+          "quote": "all below 30 and led by MiniMax M4 at 28.77"
+        },
+        {
+          "text": "The first mistake is most often in seeing or hearing, at 31.3%. Planning follows at 28.1%.",
+          "page": 9,
+          "quote": "followed by planning at 28.1%, verification at 21.8%, and implementation at 18.8%"
+        }
+      ],
+      "aid": "Claude Opus 5.6 came first with 62.34 out of 100. It cannot hear, and it worked from pictures and tools. GPT-6.3 Astra, which can hear, scored 59.30. Tenth place got 28.77.\n\nAcross all runs there were 292 zeros. In 206 of them nobody judged the content: a file was missing or broken, or the project did not pass the gate.\n\nHelpers were poor value. Runs that called in extra agents used 2.47 times as many tokens and scored 1.37 points more.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Most zeros had one kind of cause. Which?",
+        "choices": [
+          [
+            "The delivery failed before anyone looked at the content.",
+            true
+          ],
+          [
+            "The sound was too quiet.",
+            false
+          ],
+          [
+            "The film was boring.",
+            false
+          ],
+          [
+            "The agent ran out of ideas.",
+            false
+          ]
+        ],
+        "why": "206 of the 292 zeros came from missing or broken files, or from the gate.",
+        "hint": "At which layer did they fail?"
+      },
+      "prediction": {
+        "prompt": "The tasks need both seeing and hearing. Did an agent that can hear come first?",
+        "options": [
+          "No.",
+          "Yes."
+        ],
+        "correct": 0,
+        "why": "Claude Opus 5.6 led with 62.34 without hearing. GPT-6.3 Astra followed with 59.30."
+      }
+    },
+    {
+      "id": "new",
+      "title": "Know what is being compared",
+      "minutes": 5,
+      "read": [
+        {
+          "label": "Table 3, extra helpers",
+          "page": 10,
+          "find": "Table 3. Subagent delegation footprint"
+        },
+        {
+          "label": "Section 5, conclusion",
+          "page": 10,
+          "find": "5 Conclusion"
+        }
+      ],
+      "claims": [
+        {
+          "text": "Many systems fail at the gate, before their content is judged.",
+          "page": 10,
+          "quote": "many systems collapse at contract, packaging"
+        }
+      ],
+      "aid": "Earlier benchmarks tested understanding of clips, or long computer work without sound. OmniALE puts them together and insists on a project that can be reopened.\n\nEach entry in the table is a model **and** the program that drives it. The first place belongs to that pair, so be careful about crediting the model alone.\n\nPart of the score comes from a model acting as judge, and 88 tasks over 8 fields leaves only about 11 per field. Small differences within one field may be luck.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Two agents differ by 2 points in one field with 11 tasks. What should you conclude?",
+        "choices": [
+          [
+            "Little, until more tasks are run.",
+            true
+          ],
+          [
+            "The higher one is better at everything.",
+            false
+          ],
+          [
+            "The lower one cannot see.",
+            false
+          ],
+          [
+            "The judge was a person.",
+            false
+          ]
+        ],
+        "why": "With few tasks, one lucky run can move the average.",
+        "hint": "How many tasks are behind the number?"
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Try a new case from memory",
+      "minutes": 3,
+      "recall": true,
+      "aid": "",
+      "check": {
+        "kind": "number",
+        "prompt": "A task gives 6 of 15 points for timing, 42 of 70 for the sounds and 0 of 15 for the mix. What is the score?",
+        "answer": 48,
+        "tolerance": 0.01,
+        "why": "6 + 42 + 0 = 48.",
+        "hint": "Add the three parts."
+      }
+    }
+  ]
+}

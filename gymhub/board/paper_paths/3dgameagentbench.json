@@ -1,0 +1,226 @@
+{
+  "id": "3dgameagentbench",
+  "title": "3DGameAgentBench",
+  "full": "3DGameAgentBench: Evaluating Coding Agents under Changing Game Requirements",
+  "authors": "Yuanhang Xiao, Weijia Zhang et al. · 2026",
+  "arxiv": "2612.41291",
+  "pdf": "https://arxiv.org/pdf/2612.41291",
+  "topic": "evaluation",
+  "blurb": "A coding agent adds every feature you ask for last. Do the earlier ones still work?",
+  "claimsNote": "(as stated in the paper; quotes checked against the PDF, results not re-run by GymHub)",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "Check what you asked for earlier",
+      "minutes": 5,
+      "read": [
+        [
+          "Section 1, introduction",
+          2
+        ],
+        [
+          "Section 3, how tasks change",
+          5
+        ]
+      ],
+      "claims": [
+        [
+          "The question is how often a build passes every last-round test and still fails an earlier rule.",
+          2,
+          "How often do builds that pass every final-turn test fail a test of an earlier rule still in force?"
+        ]
+      ],
+      "aid": "You build a browser game with a coding agent. First you ask for a pause key. Then you ask for enemies, music and a map, one request at a time. At the end you test the map and it works.\n\nDoes the pause key still work? Many tests of coding agents look only at the last request, so they would not tell you.\n\n3DGameAgentBench has 65 small 3D games. Each one grows over 5 to 11 requests. The benchmark checks the last request **and** the earlier rules that still apply.",
+      "check": {
+        "kind": "choice",
+        "prompt": "The last three features all work. What do you still not know?",
+        "why": "A test of the last request says nothing about the rules before it.",
+        "choices": [
+          [
+            "Whether the last feature works.",
+            false
+          ],
+          [
+            "Which game you built.",
+            false
+          ],
+          [
+            "Whether the earlier features work.",
+            true
+          ],
+          [
+            "How many requests you made.",
+            false
+          ]
+        ],
+        "hint": "What was never tested?"
+      }
+    },
+    {
+      "id": "method",
+      "title": "Keep a list of rules in force",
+      "minutes": 8,
+      "read": [
+        [
+          "Section 3.1, what a task is",
+          5
+        ],
+        [
+          "Section 4.1, from a request to a test",
+          6
+        ]
+      ],
+      "claims": [
+        [
+          "An agent gets between 5 and 11 requests for each game.",
+          5,
+          "An agent builds one game over 5–11 requests"
+        ]
+      ],
+      "aid": "Every rule has a start. Some also have an end, because you change your mind: “remove the timer” means the game should have no timer from then on. The test must follow the rule that applies at delivery.\n\nThen each build is opened in a real browser and played by a script. Pressing a key should have the promised effect. A label on the screen is not enough.\n\nHere is the idea with our own numbers. Of 100 games, 40 pass every test of the last request. When we also test the earlier rules, 15 of those 40 fail something. Only 25 are really finished.",
+      "check": {
+        "kind": "number",
+        "prompt": "Of 100 games, 30 pass every test of the last request. Of those 30, 12 break an earlier rule. How many pass everything?",
+        "why": "30 − 12 = 18.",
+        "answer": 18.0,
+        "tolerance": 0.01,
+        "hint": "Start from the games that passed the last request."
+      }
+    },
+    {
+      "prediction": {
+        "prompt": "An earlier feature is broken in the finished game. Did a later change probably break it?",
+        "options": [
+          "No, it was already broken.",
+          "Yes, new code broke the old."
+        ],
+        "correct": 0,
+        "why": "In 18 of 20 replays the feature failed at every point checked. No replay confirmed that a later change broke it."
+      },
+      "id": "results",
+      "title": "Test the old rules too",
+      "minutes": 8,
+      "read": [
+        [
+          "Section 6.2, what final tests miss",
+          9
+        ],
+        [
+          "Section 6.3, when it broke",
+          10
+        ],
+        [
+          "Table 7, all agents",
+          13
+        ]
+      ],
+      "claims": [
+        [
+          "Of 53 builds that passed every last-round test, 25 failed an earlier one.",
+          9,
+          "Earlier tests failed in 25 of 53 builds that passed every final-turn test"
+        ],
+        [
+          "Of 20 failures the authors replayed, 18 were there at every point they checked.",
+          10,
+          "Of the 20 pairs, 18 failed at every check, one passed throughout and one remained unresolved"
+        ]
+      ],
+      "aid": "53 builds passed every test of the last request and also had earlier rules to test. Of those, 25 broke at least one earlier rule. That is nearly half.\n\nYou might guess that later work broke the earlier features. The authors replayed 20 of the failures step by step, and 18 had failed at every point they checked. They found no clear case where a later change broke something that used to work. The feature had never worked, and nobody noticed.\n\nThe ranking also depends on what you test. GPT-6.3-Astra leads overall, 68.27 to 67.75. On last-round tests alone GPT-6.2-Astra leads, 55.13 to 53.28.",
+      "check": {
+        "kind": "choice",
+        "prompt": "An earlier feature fails at delivery. What did the replays usually show?",
+        "why": "18 of the 20 replayed failures were present at every check.",
+        "choices": [
+          [
+            "It had not worked at any point they checked.",
+            true
+          ],
+          [
+            "The browser was too slow.",
+            false
+          ],
+          [
+            "A later request broke it.",
+            false
+          ],
+          [
+            "The user removed it.",
+            false
+          ]
+        ],
+        "hint": "Did it ever work?"
+      }
+    },
+    {
+      "id": "new",
+      "title": "Ask how far “half” reaches",
+      "minutes": 5,
+      "read": [
+        [
+          "Section 7, limitations",
+          15
+        ],
+        [
+          "Section 6.5, real players",
+          14
+        ]
+      ],
+      "claims": [
+        [
+          "The 53 builds come from only ten games.",
+          15,
+          "The 53 qualifying deliveries cover ten games"
+        ]
+      ],
+      "aid": "Benchmarks with several rounds of requests existed before. This one follows each rule from its start to its end and tests the ones still in force.\n\n“25 of 53” sounds like a general rate, but be careful. The 53 builds cover only ten games. The earlier tests were also picked because four trial agents did differently on them, so they are not a random sample of features.\n\nThe agents did well at one thing. When a rule changed, 72 of 76 runs followed the new rule, and all 72 still followed it at the end.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Why should you not expect half of your own builds to break?",
+        "why": "The share describes this set of games and tests. Your own projects may differ in either direction.",
+        "choices": [
+          [
+            "The tests were too easy.",
+            false
+          ],
+          [
+            "The agents have since been deleted.",
+            false
+          ],
+          [
+            "The tests cover ten games and were not chosen at random.",
+            true
+          ],
+          [
+            "Games never need testing.",
+            false
+          ]
+        ],
+        "hint": "How were the games and tests picked?"
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Try a new case from memory",
+      "minutes": 3,
+      "recall": true,
+      "aid": "",
+      "check": {
+        "kind": "number",
+        "prompt": "Of 200 builds, 50 pass every test of the last request. Of those 50, 20 break an earlier rule. How many pass everything?",
+        "why": "50 − 20 = 30.",
+        "answer": 30.0,
+        "tolerance": 0.01,
+        "hint": "Subtract the ones that broke an earlier rule."
+      }
+    }
+  ],
+  "submitted": "2026-12-24",
+  "tags": [
+    "agents",
+    "llm"
+  ],
+  "drafted": {
+    "model": "Claude"
+  }
+}

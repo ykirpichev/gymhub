@@ -1,0 +1,236 @@
+{
+  "short": "MemoraX W1",
+  "topic": "agents",
+  "blurb": "An assistant cannot keep every word you say. A small model is trained for one job: deciding what to write down.",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "Decide what to write down",
+      "minutes": 5,
+      "read": [
+        {
+          "label": "Section 1, introduction",
+          "page": 5,
+          "find": "1 Introduction"
+        },
+        {
+          "label": "Section 3.1, the writer’s job",
+          "page": 8,
+          "find": "3.1 TaskDefinitionandModelRole"
+        }
+      ],
+      "claims": [
+        {
+          "text": "Putting the whole history in the prompt costs more, and the model may still miss what matters.",
+          "page": 8,
+          "quote": "Simply concatenating the full history increases input cost and does not guarantee that the model can locate genuinely relevant information"
+        }
+      ],
+      "aid": "In March you told your assistant that your sister is allergic to nuts. In June you ask for a birthday menu. Will it remember?\n\nMost assistants keep notes outside the model. One part writes the notes and another finds them later. If the note was never written, no search will find it.\n\nMemoraX W1 is a model of 9 billion parameters that does only the writing. The team trained two versions. One keeps more detail and the other keeps less.",
+      "check": {
+        "kind": "choice",
+        "prompt": "The assistant forgot the allergy. The search worked fine. What else could be wrong?",
+        "choices": [
+          [
+            "The note was never written.",
+            true
+          ],
+          [
+            "The question was too short.",
+            false
+          ],
+          [
+            "The menu was too long.",
+            false
+          ],
+          [
+            "The model answered too fast.",
+            false
+          ]
+        ],
+        "why": "Search can only find what was stored.",
+        "hint": "What has to happen before a search can succeed?"
+      }
+    },
+    {
+      "id": "method",
+      "title": "Reward good answers, then short notes",
+      "minutes": 9,
+      "read": [
+        {
+          "label": "Section 3.2, what a note looks like",
+          "page": 9,
+          "find": "3.2 MemorySchemaandWriteProtocol"
+        },
+        {
+          "label": "Section 5.2, two rounds of rewards",
+          "page": 13,
+          "find": "5.2 ReinforcementLearningforQualityandEfficiency"
+        },
+        {
+          "label": "Section 5.2.2, the length penalty",
+          "page": 15,
+          "find": "5.2.2 RLTrainingandRewardDesign"
+        }
+      ],
+      "claims": [
+        {
+          "text": "Copying good examples does not teach the model which details it can leave out.",
+          "page": 13,
+          "quote": "imitating reference outputs alone"
+        },
+        {
+          "text": "Each note has five fields.",
+          "page": 9,
+          "quote": "organizes each memory with five fields: bucket_type, subject_key, predicate_key, text, and source_ids"
+        }
+      ],
+      "aid": "First the model copies good example notes. Then it learns from rewards. It writes notes, another model answers questions using only those notes, and good answers earn a reward.\n\nThe reward also has a penalty for long notes. A weak penalty gives the **Quality** version. The team then trains further with a stronger penalty and gets the **Efficient** version.\n\nHere is what shorter notes save, with our own numbers. 500 notes of 40 tokens each take 20,000 tokens. Cut each note to 48% and you store 9,600.",
+      "check": {
+        "kind": "number",
+        "prompt": "You keep 300 notes of 40 tokens each. The short version needs half the space. How many tokens does it take?",
+        "answer": 6000,
+        "tolerance": 0.5,
+        "why": "300 × 40 = 12,000, and half of that is 6,000.",
+        "hint": "Find the full size first."
+      }
+    },
+    {
+      "id": "results",
+      "title": "Trade space for answers",
+      "minutes": 8,
+      "read": [
+        {
+          "label": "Table 2, both versions",
+          "page": 16,
+          "find": "Unified fixed-set evaluation on the three internal"
+        },
+        {
+          "label": "Table 3, against other memory systems",
+          "page": 20,
+          "find": "End-to-end results on MemoraX-MemBench"
+        },
+        {
+          "label": "Section 6.2.2, public benchmarks",
+          "page": 21,
+          "find": "6.2.2 PublicBenchmarks:Cross‑SystemComparison"
+        }
+      ],
+      "claims": [
+        {
+          "text": "The Efficient version uses 52.1% less space and loses 3.13 points.",
+          "page": 16,
+          "quote": "saving 52.1% of total storage while three-set QA declines by only 3.13 points"
+        },
+        {
+          "text": "The Quality version scored highest on six of eight public benchmarks. The Efficient version won the other two.",
+          "page": 21,
+          "quote": "achieves the highest score on six of the eight public benchmarks"
+        }
+      ],
+      "aid": "On the team’s own test the model that had only copied examples scored 76.68. The Quality version reached 92.49. The Efficient version scored 89.36 with less than half the storage, 47.9%.\n\nSo length alone does not decide it. The copying model stored even less, 32.2%, and scored far lower. It matters which details are kept.\n\nAgainst other complete memory systems, on the team’s own benchmark, Quality scored 75.54 and Efficient 71.78. The best outside system, EverMemOS, had 64.99.",
+      "check": {
+        "kind": "choice",
+        "prompt": "The notes shrank by about half. What happened to the answers?",
+        "choices": [
+          [
+            "They got slightly worse.",
+            true
+          ],
+          [
+            "They got much worse.",
+            false
+          ],
+          [
+            "They got better.",
+            false
+          ],
+          [
+            "They stopped working.",
+            false
+          ]
+        ],
+        "why": "The score went from 92.49 to 89.36, a drop of 3.13 points.",
+        "hint": "Compare the two trained versions."
+      },
+      "prediction": {
+        "prompt": "The Efficient version stores less than half as much as the Quality version. Will its answers be much worse?",
+        "options": [
+          "No, only slightly.",
+          "Yes, about half as good."
+        ],
+        "correct": 0,
+        "why": "It scored 89.36 against 92.49, using 47.9% of the space."
+      }
+    },
+    {
+      "id": "new",
+      "title": "Check who wrote the test",
+      "minutes": 5,
+      "read": [
+        {
+          "label": "Section 8, limitations",
+          "page": 23,
+          "find": "8 LimitationsandFutureWork"
+        },
+        {
+          "label": "Section 6.1.1, the benchmarks",
+          "page": 17,
+          "find": "MemoraX-MemBench is a private development benchmark"
+        }
+      ],
+      "claims": [
+        {
+          "text": "The team used its main benchmark while building the model.",
+          "page": 17,
+          "quote": "MemoraX-MemBench is a private development benchmark used for model development and selection"
+        },
+        {
+          "text": "The writer only adds notes. It does not correct or delete old ones.",
+          "page": 23,
+          "quote": "The current writer follows an add-only output convention"
+        }
+      ],
+      "aid": "Memory systems for assistants are not new. The new part is a separate, small writer that is rewarded for how useful its notes turn out to be.\n\nThe two scores around 90 come from the team’s own test sets. Its main benchmark is private and was used to choose the model, so an outside team cannot repeat that result. The eight public benchmarks are the better evidence.\n\nAnd the writer only adds. If your sister outgrows the allergy, a new note appears next to the old one. Some other part has to sort that out.",
+      "check": {
+        "kind": "choice",
+        "prompt": "You move to a new city. What does this writer do with your old address?",
+        "choices": [
+          [
+            "It leaves the old note and adds a new one.",
+            true
+          ],
+          [
+            "It deletes the old note.",
+            false
+          ],
+          [
+            "It rewrites the old note.",
+            false
+          ],
+          [
+            "It asks you to confirm.",
+            false
+          ]
+        ],
+        "why": "The writer only adds. Updating and deleting are left to other parts of the system.",
+        "hint": "Which actions can it take?"
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Try a new case from memory",
+      "minutes": 3,
+      "recall": true,
+      "aid": "",
+      "check": {
+        "kind": "number",
+        "prompt": "You keep 200 notes of 50 tokens each. The short version needs 40% of the space. How many tokens does it take?",
+        "answer": 4000,
+        "tolerance": 0.5,
+        "why": "200 × 50 = 10,000, and 40% of that is 4,000.",
+        "hint": "Full size first, then the share."
+      }
+    }
+  ]
+}

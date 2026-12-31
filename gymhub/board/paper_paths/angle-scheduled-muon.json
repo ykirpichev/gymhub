@@ -1,0 +1,229 @@
+{
+  "id": "angle-scheduled-muon",
+  "title": "Angle-Scheduled Muon",
+  "full": "Angle-Scheduled Muon: Replacing Implicit Step Decay with an Explicit Schedule",
+  "authors": "Chengxiang Huang, Haopeng Zhang et al. · 2026",
+  "arxiv": "2612.34357",
+  "pdf": "https://arxiv.org/pdf/2612.34357",
+  "topic": "llm",
+  "blurb": "You set a constant learning rate. The model’s steps shrink anyway, because the model itself is growing. Can you take back control?",
+  "claimsNote": "(as stated in the paper; quotes checked against the PDF, results not re-run by GymHub)",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "A constant step that shrinks",
+      "minutes": 5,
+      "read": [
+        [
+          "Section 1, introduction",
+          1
+        ],
+        [
+          "Figure 1, steps and weights",
+          2
+        ]
+      ],
+      "claims": [
+        [
+          "The learning rate stayed the same, and the real step fell by 59.2%.",
+          1,
+          "the angular step falls by 59.2% between steps 500 and 12,800"
+        ]
+      ],
+      "aid": "Training changes a model’s weights in many small steps. The learning rate sets how big a step is. If you keep it constant, you would expect equal steps.\n\nWith **Muon**, a popular training method, each step does have a fixed length. But the weights grow during training. A step of 1 meter is large for an ant and tiny for an elephant.\n\nWhat counts is the size of a step compared with the weights. The authors call it the **angular step**. In their test it fell by 59.2% while the learning rate never moved.",
+      "check": {
+        "kind": "choice",
+        "prompt": "The step length stays the same and the weights double. What happens to the step’s effect?",
+        "why": "What matters is the step divided by the size of the weights.",
+        "choices": [
+          [
+            "It stays the same.",
+            false
+          ],
+          [
+            "It is about half as large.",
+            true
+          ],
+          [
+            "It doubles.",
+            false
+          ],
+          [
+            "It becomes zero.",
+            false
+          ]
+        ],
+        "hint": "Compare the step with the weights."
+      }
+    },
+    {
+      "id": "method",
+      "title": "Set the turn, not the length",
+      "minutes": 8,
+      "read": [
+        [
+          "Section 4.1, where the shrinking comes from",
+          4
+        ],
+        [
+          "Section 4.2 and Figure 2, the one change",
+          5
+        ],
+        [
+          "Section 4.3, the schedule",
+          5
+        ]
+      ],
+      "claims": [
+        [
+          "The direction stays as in Muon. Only the length changes.",
+          5,
+          "It keeps Muon’s orthogonalized direction and sets the update length"
+        ]
+      ],
+      "aid": "The fix is short. Decide how far you want the weights to **turn** at each step. Then multiply that by the current size of the weights to get the length.\n\nSay you want a turn of 2%. At a weight size of 100 the step is 2 long. When the weights have grown to 400, the step is 8 long and the turn is still 2%. Muon would still take a step of 2, which is now only 0.5%.\n\nThe turn should still get smaller toward the end of training. Now you choose that yourself, and every part of the model follows the same plan.",
+      "check": {
+        "kind": "number",
+        "prompt": "You want each step to be 2% of the weights. The weights have a size of 300. How long is the step?",
+        "why": "2% of 300 is 6.",
+        "answer": 6.0,
+        "tolerance": 0.01,
+        "hint": "Take 2% of the size."
+      }
+    },
+    {
+      "prediction": {
+        "prompt": "The method reaches Muon’s final loss much sooner. Is it also ahead early in training?",
+        "options": [
+          "Yes, all the time.",
+          "No, it starts slightly behind."
+        ],
+        "correct": 1,
+        "why": "For the easiest goal it needed 389.4 minutes and Muon 374.7. For the final one, 539.9 against 747.4."
+      },
+      "id": "results",
+      "title": "Separate the two changes",
+      "minutes": 8,
+      "read": [
+        [
+          "Table 1, against other methods",
+          6
+        ],
+        [
+          "Table 3, one change at a time",
+          8
+        ],
+        [
+          "Table 4, time to reach a goal",
+          9
+        ]
+      ],
+      "claims": [
+        [
+          "Each change helps alone, by 0.024 and 0.028. Together they bring 0.048.",
+          8,
+          "they lower the loss by 0.024 and 0.028, and together by 0.048"
+        ],
+        [
+          "It reached Muon’s final quality in 539.9 minutes instead of 747.4.",
+          9,
+          "in 539.9 minutes, compared with 747.4 minutes for Muon"
+        ]
+      ],
+      "aid": "Loss measures how wrong the model’s next-word guesses are. Lower is better. Small differences count here.\n\nThe method makes two changes: a planned schedule, and control for each part of the model. With neither, the loss was 3.2207. The schedule alone gave 3.1928, control for each part alone 3.1964, and both together 3.1728.\n\nIt also saves time, but only late. It reached Muon’s final loss 27.8% sooner. For an easier goal early in training it was 3.9% **slower**.",
+      "check": {
+        "kind": "choice",
+        "prompt": "What does the table with four cases show?",
+        "why": "Each one lowers the loss alone. Both together lower it most.",
+        "choices": [
+          [
+            "Only the schedule helps.",
+            false
+          ],
+          [
+            "Only control for each part helps.",
+            false
+          ],
+          [
+            "The two cancel each other.",
+            false
+          ],
+          [
+            "Both changes help, and they add up.",
+            true
+          ]
+        ],
+        "hint": "Compare each case with 3.2207."
+      }
+    },
+    {
+      "id": "new",
+      "title": "Wait for larger models",
+      "minutes": 5,
+      "read": [
+        [
+          "Section 6, limitations",
+          10
+        ],
+        [
+          "Table 5, cost per step",
+          10
+        ]
+      ],
+      "claims": [
+        [
+          "The largest language model tested had 300 million parameters.",
+          10,
+          "The evaluation covers language models up to 300M parameters and CIFAR-100"
+        ]
+      ],
+      "aid": "Others had noticed that growing weights shrink the steps. This paper measures it for Muon and replaces the hidden shrinking with a schedule you choose. The cost is small, about 1% to 2.5% more time per step.\n\nThe tests are small, with language models up to 300 million parameters. Today’s large models have a thousand times as many.\n\nThe authors also spent different amounts of effort on tuning each method, and they say so. A rival with more tuning might come closer.",
+      "check": {
+        "kind": "choice",
+        "prompt": "You train a model with 100 billion parameters. What does this paper tell you?",
+        "why": "The tests stop at 300 million parameters. Whether the gain holds at your size is open.",
+        "choices": [
+          [
+            "It cannot work.",
+            false
+          ],
+          [
+            "The idea is worth a trial at your size.",
+            true
+          ],
+          [
+            "Your steps do not shrink.",
+            false
+          ],
+          [
+            "It will save 27.8%.",
+            false
+          ]
+        ],
+        "hint": "How large were the tested models?"
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Try a new case from memory",
+      "minutes": 3,
+      "recall": true,
+      "aid": "",
+      "check": {
+        "kind": "number",
+        "prompt": "You want each step to be 1% of the weights. The weights have a size of 500. How long is the step?",
+        "why": "1% of 500 is 5.",
+        "answer": 5.0,
+        "tolerance": 0.01,
+        "hint": "Take 1% of the size."
+      }
+    }
+  ],
+  "submitted": "2026-12-21",
+  "tags": [
+    "ai-infra"
+  ],
+  "drafted": {
+    "model": "Claude"
+  }
+}

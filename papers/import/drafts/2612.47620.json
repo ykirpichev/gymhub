@@ -1,0 +1,231 @@
+{
+  "short": "LYNIC",
+  "topic": "medical",
+  "blurb": "From the first day in hospital, a model imagines what could happen next. Does looking ahead improve its predictions?",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "Think about the coming days",
+      "minutes": 5,
+      "read": [
+        {
+          "label": "Section 1, introduction",
+          "page": 2,
+          "find": "1. Introduction"
+        },
+        {
+          "label": "Figure 1, a hospital stay as events",
+          "page": 4,
+          "find": "Overview of the inpatient cohort, LYNIC and its clinical applications"
+        }
+      ],
+      "claims": [
+        {
+          "text": "Hospital teams have to think about how a patient will do over the next hours and days.",
+          "page": 2,
+          "quote": "predict how their health states will evolve over the coming hours and days"
+        }
+      ],
+      "aid": "Someone comes to hospital with a fever. Within a day there are blood tests, notes, medicines and a scan. The staff want to know: will this person go home on Friday, or stay for weeks?\n\nThe record is a list of events with times between them. Many models squeeze that list into one summary and predict from it.\n\nLYNIC learns how such lists **continue**. It was trained on 2.09 million hospital stays. It is a research model and has not been tested in real care.",
+      "check": {
+        "kind": "choice",
+        "prompt": "What does LYNIC learn from past hospital stays?",
+        "choices": [
+          [
+            "How a list of events tends to go on.",
+            true
+          ],
+          [
+            "Which hospital is best.",
+            false
+          ],
+          [
+            "How to write prescriptions.",
+            false
+          ],
+          [
+            "The names of the patients.",
+            false
+          ]
+        ],
+        "why": "It practices predicting the next event and when it comes.",
+        "hint": "What does it practice on?"
+      }
+    },
+    {
+      "id": "method",
+      "title": "Predict the next event, then the one after",
+      "minutes": 9,
+      "read": [
+        {
+          "label": "Section 2.1, how it works",
+          "page": 3,
+          "find": "2.1. Overview of LYNIC"
+        },
+        {
+          "label": "Section 2.7, looking ahead",
+          "page": 11,
+          "find": "2.7. Latent future rollout drives patient-specific gains"
+        },
+        {
+          "label": "Section 2.5, how it is scored",
+          "page": 9,
+          "find": "2.5. LYNIC predicts length of stay and post-discharge outcomes"
+        }
+      ],
+      "claims": [
+        {
+          "text": "It first guesses how long until the next event, then what the event will be.",
+          "page": 3,
+          "quote": "it first estimates the interval to the next event, then uses that estimate to predict the event’s content embedding"
+        }
+      ],
+      "aid": "First the model guesses **when** the next event comes, then **what** it is like. It adds that guess to the list and goes on. After eight rounds it has a short imagined future.\n\nPredictions then use both parts, the real past and the imagined future.\n\nThe score is called AUROC. Take one patient who stayed long and one who did not. How often does the model give the first a higher risk? A coin would score 0.5, and a perfect model 1.\n\nWith 2 long-stay patients and 10 others there are 20 pairs. At a score of 0.8 the model orders 16 of them correctly.",
+      "check": {
+        "kind": "number",
+        "prompt": "There are 5 long-stay patients and 10 others. The score is 0.8. How many pairs does the model order correctly?",
+        "answer": 40,
+        "tolerance": 0.01,
+        "why": "5 × 10 = 50 pairs, and 80% of 50 is 40.",
+        "hint": "Count the pairs first."
+      }
+    },
+    {
+      "id": "results",
+      "title": "Swap the imagined future",
+      "minutes": 8,
+      "read": [
+        {
+          "label": "Section 2.7, own future or someone else’s",
+          "page": 13,
+          "find": "replacing a patient’s own rolled-out future with that of a clinically matched peer"
+        },
+        {
+          "label": "Section 2.5, staying more than a week",
+          "page": 9,
+          "find": "reaching a mean AUROC of 0.804 across cohorts"
+        },
+        {
+          "label": "Section 2.7, how far to look",
+          "page": 13,
+          "find": "consistent with accumulating forecast uncertainty over longer extrapolation horizons"
+        }
+      ],
+      "claims": [
+        {
+          "text": "With the patient’s own imagined future the score was 0.95. With a similar patient’s future it fell to 0.63.",
+          "page": 13,
+          "quote": "0.95 with the patient’s own predicted future before dropping to 0.63 under future exchange"
+        },
+        {
+          "text": "From the first day of records, the score for stays over seven days was 0.804. EHRMamba scored 0.696.",
+          "page": 9,
+          "quote": "reaching a mean AUROC of 0.804 across cohorts"
+        }
+      ],
+      "aid": "One test asks whether the imagined future says anything about **this** patient. For a set of matched pairs, the score for long stays was 0.78 from the past alone. With the patient’s own imagined future it was 0.95. With the future of a similar patient it dropped to 0.63.\n\nSo the imagined part carries personal information. A typical course for the illness would not do this.\n\nAcross all tasks the gain is much smaller. An overall index rose from 0.7776 to 0.7860 with eight imagined events, and fell back to 0.7836 with sixteen. For some tasks, such as predicting sepsis or death, looking ahead changed little.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Why does it help to swap in another patient’s future?",
+        "choices": [
+          [
+            "It shows whether the imagined future is personal.",
+            true
+          ],
+          [
+            "It makes the model faster.",
+            false
+          ],
+          [
+            "It gives more patients.",
+            false
+          ],
+          [
+            "It hides the names.",
+            false
+          ]
+        ],
+        "why": "If any plausible future worked, the swap would not hurt. It did.",
+        "hint": "What would happen if the futures were all alike?"
+      },
+      "prediction": {
+        "prompt": "Is it better to imagine as many future events as possible?",
+        "options": [
+          "No, about eight was best.",
+          "Yes, more is better."
+        ],
+        "correct": 0,
+        "why": "The overall index was 0.7776 with none, 0.7860 with eight and 0.7836 with sixteen. Guesses built on guesses drift."
+      }
+    },
+    {
+      "id": "new",
+      "title": "Do not read it as advice",
+      "minutes": 5,
+      "read": [
+        {
+          "label": "Section 3, limitations",
+          "page": 14,
+          "find": "Our study has several limitations"
+        },
+        {
+          "label": "Section 2.5, the second hospital",
+          "page": 9,
+          "find": "The strongest comparators were EHRMamba in the internal cohort"
+        }
+      ],
+      "claims": [
+        {
+          "text": "The model describes what usually happens. It cannot say what a different treatment would do.",
+          "page": 14,
+          "quote": "models observational care dynamics rather than causal or counterfactual effects of alternative treatments"
+        },
+        {
+          "text": "Nobody has shown yet that it leads to better decisions.",
+          "page": 14,
+          "quote": "Prospective studies are needed to assess whether its predictions improve clinical decisions"
+        }
+      ],
+      "aid": "Models that predict from hospital records are not new. Imagining the coming events, and testing with a swap whether they are personal, is the interesting part here.\n\nThe model has learned what **did** happen under the usual care. It cannot tell you what would happen with another treatment.\n\nThe lead is also not secure everywhere. In the second hospital the gap to the strongest rival for long stays could be chance.\n\nEverything was tested on past records. Nobody has checked whether staff would decide better with it. It is not a tool for judging your own health.",
+      "check": {
+        "kind": "choice",
+        "prompt": "The model predicts a long stay with treatment A. Does it say that treatment B would be better?",
+        "choices": [
+          [
+            "No, it has not learned what a change would do.",
+            true
+          ],
+          [
+            "Yes, clearly.",
+            false
+          ],
+          [
+            "Yes, if the score is high.",
+            false
+          ],
+          [
+            "Only on the first day.",
+            false
+          ]
+        ],
+        "why": "It learned from what happened, not from comparing treatments.",
+        "hint": "Did it ever compare the two?"
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Try a new case from memory",
+      "minutes": 3,
+      "recall": true,
+      "aid": "",
+      "check": {
+        "kind": "number",
+        "prompt": "There are 4 long-stay patients and 5 others. The score is 0.8. How many pairs does the model order correctly?",
+        "answer": 16,
+        "tolerance": 0.01,
+        "why": "4 × 5 = 20 pairs, and 80% of 20 is 16.",
+        "hint": "Count the pairs first."
+      }
+    }
+  ]
+}

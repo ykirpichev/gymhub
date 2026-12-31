@@ -1,0 +1,244 @@
+{
+  "id": "agents-that-rewrite-weights",
+  "title": "Agents That Rewrite Weights",
+  "full": "When Agents Can Rewrite Model Weights",
+  "authors": "Yutao Sun, Yue Xu et al. · 2026",
+  "arxiv": "2612.44245",
+  "pdf": "https://arxiv.org/pdf/2612.44245",
+  "topic": "llm",
+  "blurb": "An agent opens up a small model and edits its numbers by hand. Did it make the model smarter, or only teach it to finish?",
+  "claimsNote": "(as stated in the paper; quotes checked against the PDF, results not re-run by GymHub)",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "Edit a model without training it",
+      "minutes": 5,
+      "read": [
+        [
+          "Section 1, introduction",
+          1
+        ],
+        [
+          "Section 2, related work",
+          2
+        ]
+      ],
+      "claims": [
+        [
+          "An earlier study let an agent change two layers of a small model and saw higher math scores.",
+          1,
+          "an agent edited two layers of Qwen3.5-0.8B"
+        ]
+      ],
+      "aid": "A language model is a very large table of numbers, its weights. Training changes them all, a little at a time. What if a coding agent opened the file and changed a few numbers on purpose?\n\nAn earlier study did that and reported a big jump in math. A small model went from about 8% to about 50% without any training.\n\nThis paper asks two things. Was that really better math? And what are such edits good for?",
+      "check": {
+        "kind": "choice",
+        "prompt": "A model’s math score jumps after an edit. What should you check first?",
+        "why": "A higher score has many possible causes. Look for the simplest one.",
+        "choices": [
+          [
+            "Whether the edit looks clever.",
+            false
+          ],
+          [
+            "Whether something simpler gives the same jump.",
+            true
+          ],
+          [
+            "Whether the agent was fast.",
+            false
+          ],
+          [
+            "Whether the file got bigger.",
+            false
+          ]
+        ],
+        "hint": "What else could raise a score?"
+      }
+    },
+    {
+      "id": "method",
+      "title": "Give the original a fair chance",
+      "minutes": 8,
+      "read": [
+        [
+          "Section 3.1, checking the settings",
+          3
+        ],
+        [
+          "Section 3.2, comparing the agents",
+          3
+        ]
+      ],
+      "claims": [
+        [
+          "The unedited model often ran out of space before it gave an answer. The edit cut that from 92.8% to 31.9%.",
+          3,
+          "reduces truncation from 92.8% to 31.9%"
+        ],
+        [
+          "The best setting tries again without long thinking when an answer is cut off.",
+          3,
+          "The best procedure retries a truncated response with thinking disabled"
+        ]
+      ],
+      "aid": "The small model thinks before it answers. Often it never stops thinking. It hits the limit of 32,768 tokens and gives no answer, which counts as wrong.\n\nIf 90 of 100 answers are cut off, at most 10 can be right, however good the math is. Anything that makes the model finish will raise the score.\n\nSo the authors gave the **unedited** model a simple rule. If an answer is cut off, ask again with thinking turned off.",
+      "check": {
+        "kind": "number",
+        "prompt": "Of 200 questions, 150 answers are cut off. Of the ones that finish, 80% are right. How many right answers is that?",
+        "why": "50 finish, and 80% of 50 is 40.",
+        "answer": 40.0,
+        "tolerance": 0.01,
+        "hint": "First count the answers that finish."
+      }
+    },
+    {
+      "prediction": {
+        "prompt": "An edit lifts a small model from 7.8% to 51.1% in math. Is it now much better at math?",
+        "options": [
+          "Yes, more than six times better.",
+          "Probably not."
+        ],
+        "correct": 1,
+        "why": "Without the edit, a simple retry reached 50.0%. The model had mostly been running out of space."
+      },
+      "id": "results",
+      "title": "Separate finishing from thinking",
+      "minutes": 9,
+      "read": [
+        [
+          "Table 1, edited and not edited",
+          3
+        ],
+        [
+          "Table 2, following rules",
+          4
+        ],
+        [
+          "Section 5.1, repairing a damaged model",
+          5
+        ],
+        [
+          "Table 3, one small repair",
+          6
+        ]
+      ],
+      "claims": [
+        [
+          "Newer agents edit better. Rule following went from 12.6% to 68.7% to 95.6%.",
+          4,
+          "mean compliance after checks rises from 12.6% for GPT-5.6 to 68.7% for GPT-6 and 95.6% for GPT-6.3"
+        ],
+        [
+          "Repairing damaged models improved in the same way, from 18.8% to 78.2%.",
+          5,
+          "Mean recovery rises from 18.8% to 46.2% to 78.2% across the GPT editors"
+        ]
+      ],
+      "aid": "With the edit, the model scored 51.1% on MATH-500. Without it, 7.8%. But the unedited model with the simple retry scored 50.0%. Almost all of the jump came from finishing.\n\nThe edits did work for other jobs. One was to make a model follow a rule nobody states, such as always answering in lowercase. Three generations of GPT agents reached 12.6%, 68.7% and 95.6%.\n\nAnother was repair. One model kept restarting its answers after training. Changing about a thousand numbers cut the restarts from 86.6% to 2.1% and kept 96.6% of the answers it had newly learned.",
+      "check": {
+        "kind": "choice",
+        "prompt": "What did the published math edit mostly change?",
+        "why": "The unedited model scored almost the same once cut-off answers were tried again.",
+        "choices": [
+          [
+            "How often the model finished its answer.",
+            true
+          ],
+          [
+            "How many facts it knows.",
+            false
+          ],
+          [
+            "How well it adds numbers.",
+            false
+          ],
+          [
+            "How large it is.",
+            false
+          ]
+        ],
+        "hint": "What did the retry fix?"
+      }
+    },
+    {
+      "id": "new",
+      "title": "Count what else changed",
+      "minutes": 5,
+      "read": [
+        [
+          "Section 4.2, refusing",
+          4
+        ],
+        [
+          "Limitations",
+          9
+        ],
+        [
+          "Section 8, discussion",
+          8
+        ]
+      ],
+      "claims": [
+        [
+          "The editors were tested in two to four sessions each, on one family of models.",
+          9,
+          "per editor and task on one model family at two scales"
+        ],
+        [
+          "A model edited to refuse harmful requests also refused more harmless ones, 28.0% instead of 9.3%.",
+          5,
+          "benign XSTest refusals rise from 9.3% to 28.0%"
+        ]
+      ],
+      "aid": "Editing weights by hand was known. The paper adds the fair comparison, and it shows what edits are good for: adding rules and repairing damage.\n\nEdits have side effects. Teaching a model to refuse harmful requests also made it refuse more harmless ones, 28.0% instead of 9.3%.\n\nThe evidence is still thin. The authors used one family of small models and a few sessions per agent. They also caused some of the damage themselves so that it could be repaired. Whether this helps in the middle of a real training run is untested.",
+      "check": {
+        "kind": "choice",
+        "prompt": "You want to use such an edit on your own model. What must you test besides the goal?",
+        "why": "The refusal edit reached its goal and still caused harm elsewhere.",
+        "choices": [
+          [
+            "That the file has a new name.",
+            false
+          ],
+          [
+            "That the agent wrote a report.",
+            false
+          ],
+          [
+            "That the edit is large.",
+            false
+          ],
+          [
+            "That other abilities did not get worse.",
+            true
+          ]
+        ],
+        "hint": "What happened to the harmless requests?"
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Try a new case from memory",
+      "minutes": 3,
+      "recall": true,
+      "aid": "",
+      "check": {
+        "kind": "number",
+        "prompt": "Of 100 questions, 60 answers are cut off. Of the ones that finish, 75% are right. How many right answers is that?",
+        "why": "40 finish, and 75% of 40 is 30.",
+        "answer": 30.0,
+        "tolerance": 0.01,
+        "hint": "First count the answers that finish."
+      }
+    }
+  ],
+  "submitted": "2026-12-28",
+  "tags": [
+    "agents",
+    "rsi"
+  ],
+  "drafted": {
+    "model": "Claude"
+  }
+}
