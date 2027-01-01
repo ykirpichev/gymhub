@@ -1,0 +1,229 @@
+{
+  "id": "r-dit",
+  "title": "R-DiT",
+  "full": "R-DiT: Recursive Diffusion Transformers",
+  "authors": "Hojung Jung, Youngrok Park et al. · 2026",
+  "arxiv": "2612.48479",
+  "pdf": "https://arxiv.org/pdf/2612.48479",
+  "topic": "vision",
+  "blurb": "A small image model can work longer on each step by going through the same layers again. How close does it get to a large one?",
+  "claimsNote": "(as stated in the paper; quotes checked against the PDF, results not re-run by GymHub)",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "Find a third way to work harder",
+      "minutes": 5,
+      "read": [
+        [
+          "Section 1, introduction",
+          2
+        ],
+        [
+          "Figure 1, three ways to spend computing",
+          1
+        ]
+      ],
+      "claims": [
+        [
+          "Going from 50 to 200 steps made the pictures of the small model worse.",
+          2,
+          "fails to improve FID for a 7-layer DiT"
+        ]
+      ],
+      "aid": "An image model starts with noise and cleans it up step by step. To get better pictures you can take **more steps**, or use a **larger model** for each step.\n\nMore steps soon stop helping. In this paper the small model even got slightly worse with four times as many.\n\nA larger model helps a lot, and it has to fit into memory. With 28 layers it is four times as large as with 7.\n\nThe authors try something else: send the picture through the same 7 layers several times within one step.",
+      "check": {
+        "kind": "choice",
+        "prompt": "What stays the same when the picture goes through the layers again?",
+        "why": "The layers are used again, so there is little more to store. The computing grows.",
+        "choices": [
+          [
+            "The quality of the picture.",
+            false
+          ],
+          [
+            "The number of layers to store.",
+            true
+          ],
+          [
+            "The computing time.",
+            false
+          ],
+          [
+            "The number of passes.",
+            false
+          ]
+        ],
+        "hint": "What has to fit into memory?"
+      }
+    },
+    {
+      "id": "method",
+      "title": "Go through the same layers again",
+      "minutes": 9,
+      "read": [
+        [
+          "Section 3.1, telling the layers which round it is",
+          5
+        ],
+        [
+          "Section 3.2, how much each round may change",
+          5
+        ],
+        [
+          "Section 3.3, more rounds at the end",
+          6
+        ]
+      ],
+      "claims": [
+        [
+          "More rounds are spent on the later steps, without raising the total.",
+          6,
+          "allocating more computation to later steps without increasing the total recursion budget"
+        ]
+      ],
+      "aid": "Within one step the picture goes through the layers, and the result goes in again. Seven layers used 4 times make **28 passes**. Only 7 layers are stored.\n\nThe same layers now have to do different jobs, a rough one first and fine work later. So they are told two things: how noisy the picture is, and **which round** this is. A small gate decides how strongly each round may change the result.\n\nRounds are not spread evenly. Late steps, when the picture is almost clean, gain the most. They get more rounds, and early steps get fewer.",
+      "check": {
+        "kind": "number",
+        "prompt": "A model has 6 layers and goes through them 3 times in each step. How many layer passes is that per step?",
+        "why": "6 × 3 = 18.",
+        "answer": 18.0,
+        "tolerance": 0.01,
+        "hint": "Layers times rounds."
+      }
+    },
+    {
+      "prediction": {
+        "prompt": "Seven layers are used four times. Is that as good as 28 separate layers?",
+        "options": [
+          "No, it is far behind.",
+          "Almost."
+        ],
+        "correct": 1,
+        "why": "The scores were 2.55 and 2.47. Lower is better."
+      },
+      "id": "results",
+      "title": "Compare three ways to spend the same computing",
+      "minutes": 8,
+      "read": [
+        [
+          "Table 1, steps, layers or rounds",
+          6
+        ],
+        [
+          "Table 3, memory and speed",
+          10
+        ],
+        [
+          "Section 4.6, a model with one layer",
+          10
+        ]
+      ],
+      "claims": [
+        [
+          "More steps did not improve the small model.",
+          8,
+          "Increasing sampling depth does not improve the CFG-tuned baseline"
+        ],
+        [
+          "It needed 71.1% less memory when making pictures, at 2.9% more time.",
+          9,
+          "reduces peak inference memory by 71.1% and peak training memory by 53.6%, with 2.9% higher batch-1 denoiser latency"
+        ]
+      ],
+      "aid": "The score is called FID. It compares made pictures with real ones, and **lower is better**.\n\nThe small model starts at 4.18. Spend about four times the computing on more steps, and it gets 4.75. Spend it on 28 layers, and it gets 2.47. Spend it on four rounds through 7 layers, and it gets 2.55.\n\nSo the large model is still slightly better, with 674 million parameters against 186 million.\n\nA model with a single layer, used 16 times on average, reached 2.25. It was trained much longer and had extra guidance while drawing.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Which way gave the best score in this comparison?",
+        "why": "2.47 against 2.55, and lower is better. The rounds need far less memory.",
+        "choices": [
+          [
+            "28 separate layers, just ahead of four rounds.",
+            true
+          ],
+          [
+            "Four times as many steps.",
+            false
+          ],
+          [
+            "Four rounds, far ahead.",
+            false
+          ],
+          [
+            "The small model as it was.",
+            false
+          ]
+        ],
+        "hint": "Lower is better."
+      }
+    },
+    {
+      "id": "new",
+      "title": "Know what you save and what you do not",
+      "minutes": 5,
+      "read": [
+        [
+          "Section 5, earlier work on loops",
+          12
+        ],
+        [
+          "Table 3, when memory is plentiful",
+          10
+        ]
+      ],
+      "claims": [
+        [
+          "With enough memory the two models are about equally fast.",
+          10,
+          "throughput becomes approximately equal when given more memory"
+        ]
+      ],
+      "aid": "Using layers again is an old idea, and another team tried it for images at the same time. This paper adds the round number, the gate and the uneven spread of rounds.\n\nThe saving is in **memory**. The computing is still there: four rounds cost four times as much as one. With plenty of memory the looped model is no faster.\n\nIt worked beyond pictures as well. In a test with molecules, the share of valid ones rose from 56.0% to 95.4% with eight rounds.\n\nThe main comparison uses one set of pictures at 256 × 256. Larger pictures were tried with one small model.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Your computer has lots of memory and too little speed. Does this help you?",
+        "why": "The passes still have to be computed. Only the stored layers are fewer.",
+        "choices": [
+          [
+            "No, it needs more memory.",
+            false
+          ],
+          [
+            "Yes, it is four times as fast.",
+            false
+          ],
+          [
+            "Yes, it needs fewer steps.",
+            false
+          ],
+          [
+            "Hardly, it mainly saves memory.",
+            true
+          ]
+        ],
+        "hint": "What is used again, and what is not?"
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Try a new case from memory",
+      "minutes": 3,
+      "recall": true,
+      "aid": "",
+      "check": {
+        "kind": "number",
+        "prompt": "A model has 8 layers and goes through them 4 times in each step. How many layer passes is that per step?",
+        "why": "8 × 4 = 32.",
+        "answer": 32.0,
+        "tolerance": 0.01,
+        "hint": "Layers times rounds."
+      }
+    }
+  ],
+  "submitted": "2026-12-30",
+  "tags": [
+    "ai-infra"
+  ],
+  "drafted": {
+    "model": "Claude"
+  }
+}

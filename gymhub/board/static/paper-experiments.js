@@ -924,5 +924,85 @@ const paperExperiments = {
     calculate:(c,h)=>[c*(h+1),h+1,(c-1)*(h+1)],
     python:"wanted = hops + 1\nprint(chains * wanted, wanted, (chains - 1) * wanted)",
     steps:"Count every name in the text.|One chain has its first name plus one for each time the value is handed on.|The other chains are there to mislead. More of them make the task harder at the same length."
+  },
+  // SkyCUA
+  "2612.48821": {
+    page:6, title:"How long does the task take?",
+    concept:"Every click takes half a second. Thinking adds 4 seconds of latency. One agent thinks each time, the other only on the hard clicks. The numbers are ours.",
+    inputs:[["clicks","Clicks in the task",[10,20,40],20],["hard","Clicks that need thought",[0,2,5],2]],
+    rows:["Always think, seconds","Think when stuck, seconds","Seconds saved"],
+    calculate:(n,h)=>[4.5*n,0.5*n+4*h,4*(n-h)],
+    python:"always = 4.5 * clicks\nsometimes = 0.5 * clicks + 4 * hard\nprint(always, sometimes, always - sometimes)",
+    steps:"Every click costs 4.5 seconds if the agent always thinks.|Otherwise only the hard clicks cost the extra 4 seconds.|Subtract. The more routine the task, the more you save."
+  },
+  // Youtu-VL-GUI
+  "2612.48633": {
+    page:7, title:"What is a half-finished task worth?",
+    concept:"An agent completes some parts of a task, each worth the same. One judge gives pass or fail, the other partial credit. Breaking a strict rule gives zero. The numbers are ours.",
+    inputs:[["parts","Parts in the task",[4,5,10],4],["done","Parts done correctly",[1,2,4],2]],
+    rows:["All parts done, %","Partial credit, %","Pass or fail, %"],
+    calculate:(p,d)=>[100,Math.round(1000*d/p)/10,d===p?100:0],
+    python:"strict = 100 if done == parts else 0\npartial = round(100 * done / parts, 1)\nprint(100, partial, strict)",
+    steps:"A perfect attempt earns everything.|Partial credit divides the parts done by all parts.|Pass or fail looks for a perfect result only. Set both to 4 to see when the judges agree."
+  },
+  // PreciseGen
+  "2612.47191": {
+    page:5, title:"How well does the box fit?",
+    concept:"The plan gives a box. The painted object has the same size and lands a little too far right. IoU compares the shared area with everything the two boxes cover. The numbers are ours.",
+    inputs:[["width","Width of the box",[100,200,400],100],["shift","Too far right by",[10,20,50],20]],
+    rows:["Width covered together","Shared width","IoU"],
+    calculate:(w,s)=>[w+s,w-s,Math.round(100*(w-s)/(w+s))/100],
+    python:"shared = width - shift\ntogether = width + shift\nprint(together, shared, round(shared / together, 2))",
+    steps:"Together the boxes cover more than one box.|The shared part shrinks by the shift.|Divide. The same miss hurts a small box more than a large one."
+  },
+  // VisualFD-27k
+  "2612.46430": {
+    page:6, title:"Which words can still change?",
+    concept:"A speaker says 2 words per second. Then something happens in the video. Words that were heard stay in the shared state of the conversation. The numbers are ours.",
+    inputs:[["words","Words in the sentence",[10,20,30],20],["seconds","Seconds until something happens",[1,3,5],3]],
+    rows:["Words in the sentence","Already heard","Can still change"],
+    calculate:(w,s)=>[w,2*s,w-2*s],
+    python:"heard = 2 * seconds\nprint(words, heard, words - heard)",
+    steps:"Start with the whole sentence.|Multiply the seconds by 2 words.|Subtract to see what is still open. The later the event, the less can change."
+  },
+  // R-DiT
+  "2612.48479": {
+    page:5, title:"What do you store, and what do you compute?",
+    concept:"Each step removes some noise. The picture goes through the stored layers once per round. Every layer holds 25 million parameters. The numbers are ours.",
+    inputs:[["layers","Layers stored",[1,7,14],7],["rounds","Rounds per step",[1,2,4],4]],
+    rows:["Stored without reuse, million","Stored with reuse, million","Layer passes per step"],
+    calculate:(l,r)=>[25*l*r,25*l,l*r],
+    python:"passes = layers * rounds\nprint(25 * passes, 25 * layers, passes)",
+    steps:"Without reuse every pass needs its own layer.|With reuse only the separate layers are stored. This number does not change with the rounds.|Multiply layers by rounds. The computing is the same either way."
+  },
+  // Does Looping Shorten Reasoning?
+  "2612.45939": {
+    page:6, title:"Why does the average get shorter?",
+    concept:"A model answers 100 benchmark questions. A right answer takes 12 thousand tokens, a wrong one 30 thousand. Now it gets more of them right. The numbers are ours.",
+    inputs:[["before","Right answers before",[20,30,40],20],["extra","More right answers",[0,10,30],10]],
+    rows:["Average before, thousand tokens","Average after, thousand tokens","Shorter by, thousand"],
+    calculate:(b,e)=>{const f=n=>(12*n+30*(100-n))/100, r=x=>Math.round(10*x)/10;return [r(f(b)),r(f(b+e)),r(f(b)-f(b+e))]},
+    python:"def average(right):\n    return (12 * right + 30 * (100 - right)) / 100\nprint(round(average(before), 1), round(average(before + extra), 1), round(average(before) - average(before + extra), 1))",
+    steps:"Average over right and wrong answers.|Do it again with more right answers.|Subtract. The average falls, and every right answer is as long as before."
+  },
+  // SketchInbetween
+  "2612.47616": {
+    page:5, title:"Where is the point now?",
+    concept:"A point rises from height 0 to height 100. Its trajectory is a straight line plus a bend that is largest halfway. The numbers are ours.",
+    inputs:[["time","Time, % of the way",[25,50,100],50],["bend","Height of the bend",[0,20,40],20]],
+    rows:["Height now","From the straight line","From the bend"],
+    calculate:(t,b)=>{const c=Math.round(10*b*Math.sin(Math.PI*t/100))/10;return [Math.round(10*(t+c))/10,t,c]},
+    python:"import math\nextra = round(bend * math.sin(math.pi * time / 100), 1)\nprint(round(time + extra, 1), time, extra)",
+    steps:"Add the straight line and the bend.|The straight line rises evenly with time.|The bend is largest halfway. At 100% it is gone, and the point arrives exactly where it should."
+  },
+  // VisionCoder
+  "2612.48731": {
+    page:6, title:"How many points does the object get?",
+    concept:"Looks count 7 parts of 18 and motion 11. Both are compared with a hidden reference object. If a hinge comes off, everything is lost. The quality numbers are ours.",
+    inputs:[["looks","Looks right, %",[50,80,100],80],["motion","Moves right, %",[0,50,100],50]],
+    rows:["Points in all, %","From looks, %","From motion, %"],
+    calculate:(l,m)=>{const r=x=>Math.round(10*x)/10;return [r((7*l+11*m)/18),r(7*l/18),r(11*m/18)]},
+    python:"from_looks = 7 * looks / 18\nfrom_motion = 11 * motion / 18\nprint(round(from_looks + from_motion, 1), round(from_looks, 1), round(from_motion, 1))",
+    steps:"Add both parts. If a hinge comes off, all of it is lost.|Looks alone can earn at most 7 of 18 parts.|Motion can earn 11 of 18. Try perfect looks with no motion."
   }
 };

@@ -71,5 +71,13 @@
   "papers/position-interpolation": ["position interpolation", "extend context window llama", "rope scaling"],
   "papers/yarn": ["yarn context extension", "ntk-aware scaling", "rope frequency scaling"],
   "papers/longrope": ["longrope", "2 million token context", "evolutionary search rope"],
-  "papers/ruler": ["ruler benchmark", "long context evaluation", "needle in a haystack test"]
+  "papers/ruler": ["ruler benchmark", "long context evaluation", "needle in a haystack test"],
+  "papers/skycua": ["skycua", "real-time computer use agent", "fast and slow agent"],
+  "papers/youtu-vl-gui": ["youtu-vl-gui", "screen only computer use", "partial credit rewards"],
+  "papers/precisegen": ["precisegen", "precise image editing", "layout controlled image generation"],
+  "papers/visualfd-27k": ["visualfd-27k", "full duplex video conversation data", "interrupting a voice assistant video"],
+  "papers/r-dit": ["r-dit", "recursive diffusion transformer", "looped layers image generation"],
+  "papers/does-looping-shorten-reasoning": ["looped transformer", "does looping shorten chain of thought", "parameter reuse reasoning length"],
+  "papers/sketchinbetween": ["sketchinbetween", "line art inbetweening", "animation frames between keyframes"],
+  "papers/visioncoder": ["visioncoder", "physical understanding from simulation code", "rebuild objects as code from video"]
 }

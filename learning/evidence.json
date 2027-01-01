@@ -70,5 +70,13 @@
   "position-interpolation": ["How far back a hidden number is found, in tokens", ["Ordinary training, 10,000 steps", "2560"], ["Squeezed places, 200 steps", "8192"]],
   "yarn": ["HellaSwag after stretching 16 times", ["All places squeezed", "70.2"], ["YaRN", "77.2"]],
   "longrope": ["Surprise at 2 million tokens (lower is better)", ["All places squeezed", "20.17"], ["LongRoPE", "7.08"]],
-  "ruler": ["GPT-4 (2024), average over 13 tasks", ["Texts of 4K tokens", "96.6"], ["Texts of 128K tokens", "81.2"]]
+  "ruler": ["GPT-4 (2024), average over 13 tasks", ["Texts of 4K tokens", "96.6"], ["Texts of 128K tokens", "81.2"]],
+  "skycua": ["Web tasks finished, larger model", ["Thinks before every click", "54.26"], ["SkyCUA", "62.77"]],
+  "youtu-vl-gui": ["Tasks finished on a Mac", ["The model it started from", "67.0"], ["Youtu-VL-GUI", "75.0"]],
+  "precisegen": ["Moved object, overlap with its target (IoU)", ["Plan as text", "0.182"], ["With exact edges", "0.826"]],
+  "visualfd-27k": ["Stops in time when interrupted", ["Before training", "29.09"], ["After training", "50.91"]],
+  "r-dit": ["Picture quality (FID, lower is better)", ["7 layers, one round", "4.18"], ["7 layers, four rounds", "2.55"]],
+  "does-looping-shorten-reasoning": ["Average score on six tests, one 4B model", ["Loop, shared layers", "30.20"], ["Same computing, separate layers", "37.39"]],
+  "sketchinbetween": ["Distance from the real lines (lower is better)", ["No paths", "53.55"], ["With guessed paths", "21.73"]],
+  "visioncoder": ["Robot tasks solved in simulation", ["Trained on looks", "50.4"], ["Trained with physics", "60.1"]]
 }

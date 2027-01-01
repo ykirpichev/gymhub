@@ -1,0 +1,231 @@
+{
+  "short": "PreciseGen",
+  "topic": "vision",
+  "blurb": "The model knows exactly where the photo should go and still paints it somewhere else. Two small changes make it follow its own plan.",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "Know the place and miss it anyway",
+      "minutes": 5,
+      "read": [
+        {
+          "label": "Section 1, introduction",
+          "page": 2,
+          "find": "1. Introduction"
+        },
+        {
+          "label": "Figure 2, a good plan and a wrong picture",
+          "page": 3,
+          "find": "The Capability Disconnect between Understanding and"
+        }
+      ],
+      "claims": [
+        {
+          "text": "Even with the plan written out, the part that paints does not follow it.",
+          "page": 2,
+          "quote": "even explicitly feeding the planning text into the genera"
+        }
+      ],
+      "aid": "“Move the photograph so that its corners fit the mounts on the right-hand page.” A model that both reads and paints pictures gets this task.\n\nAsk it where the photo belongs, and it gives the right **box**: four numbers for the edges. Ask it to paint the result, and the photo is too large and in the wrong spot.\n\nEven giving it the numbers as text does not help. The part that paints reads “1077, 384” and does not connect it with a place in the picture.",
+      "check": {
+        "kind": "choice",
+        "prompt": "What goes wrong in the photo example?",
+        "choices": [
+          [
+            "The plan is right, and the painting does not follow it.",
+            true
+          ],
+          [
+            "The model cannot see the photo.",
+            false
+          ],
+          [
+            "The box is wrong.",
+            false
+          ],
+          [
+            "The instruction is unclear.",
+            false
+          ]
+        ],
+        "why": "One half of the model finds the right place. The other half cannot use the numbers.",
+        "hint": "Was the box right?"
+      }
+    },
+    {
+      "id": "method",
+      "title": "Tell each part of the picture what it shows",
+      "minutes": 9,
+      "read": [
+        {
+          "label": "Section 3.2, plan first",
+          "page": 4,
+          "find": "3.2. Plan-and-Execute Paradigm"
+        },
+        {
+          "label": "Section 3.3, each box reads its own text",
+          "page": 4,
+          "find": "Region-Aware Routing Attention routes each object caption"
+        },
+        {
+          "label": "Section 3.3, the exact edge",
+          "page": 5,
+          "find": "Boundary-Aligned RoPE"
+        }
+      ],
+      "claims": [
+        {
+          "text": "A description is shown only to the part of the picture inside its box.",
+          "page": 4,
+          "quote": "each object-level caption is restricted to visual tokens within"
+        },
+        {
+          "text": "Patches on the edge are given the exact position of the box edge.",
+          "page": 5,
+          "quote": "we dynamically shift this visual to"
+        }
+      ],
+      "aid": "First the model plans: a box and a short description for every object.\n\nThen it paints, with one rule. A patch of the picture may read only the descriptions of the boxes it lies in. The patch for the cat does not read about the dog, so colors do not get mixed up.\n\nA patch on the edge of a box is half inside and half outside. It is told **where exactly the edge runs**.\n\nHow close is the result? Compare the painted box with the planned one. **IoU** is the shared area divided by the area both cover together. A box 90 wide that lands 30 too far right shares 60 of 120. That gives 0.5.",
+      "check": {
+        "kind": "number",
+        "prompt": "A box 100 wide lands 25 too far to the right. Shared width is 75, and both together cover 125. What is the IoU?",
+        "answer": 0.6,
+        "tolerance": 0.01,
+        "why": "75 ÷ 125 = 0.6.",
+        "hint": "Divide the shared part by the whole."
+      }
+    },
+    {
+      "id": "results",
+      "title": "Add the changes one at a time",
+      "minutes": 8,
+      "read": [
+        {
+          "label": "Table 6, what each change brings",
+          "page": 8,
+          "find": "Ablation on plan injection on COCO-MIG"
+        },
+        {
+          "label": "Table 3, moving and resizing objects",
+          "page": 7,
+          "find": "Quantitative results for fine-grained spatial and refer"
+        },
+        {
+          "label": "Table 5, better plans",
+          "page": 8,
+          "find": "Ablation Study on Reasoning and Planning Strategies"
+        }
+      ],
+      "claims": [
+        {
+          "text": "With a stronger model making the plan, the score rose further to 86.3.",
+          "page": 8,
+          "quote": "vates the mean score to 86.3"
+        }
+      ],
+      "aid": "All versions in this test got the same plan. Only the way of using it changed.\n\nWith the plan as text, a moved object reached an IoU of 0.182. When each box read its own description, it was 0.713. With exact edges on top it was 0.826.\n\nThe edges matter at the fine scale. On another test the box edges were off by 28.71 pixels without that step and by 6.69 with it.\n\nFor general picture edits the gain is modest, from 3.92 to 4.16 on average. One other model in the table scores 4.42.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Which change brought the larger part of the gain?",
+        "choices": [
+          [
+            "Letting each box read only its own description.",
+            true
+          ],
+          [
+            "Writing the plan as text.",
+            false
+          ],
+          [
+            "Using exact edges.",
+            false
+          ],
+          [
+            "Using a larger picture.",
+            false
+          ]
+        ],
+        "why": "It took the IoU from 0.182 to 0.713. Exact edges added the step to 0.826.",
+        "hint": "Compare the two steps."
+      },
+      "prediction": {
+        "prompt": "The model gets the right coordinates as text. Does it place the object well?",
+        "options": [
+          "No, it still misses.",
+          "Yes, the numbers are enough."
+        ],
+        "correct": 0,
+        "why": "With text alone the IoU was 0.182. The plan had to reach the right patches."
+      }
+    },
+    {
+      "id": "new",
+      "title": "Remember who makes the plan",
+      "minutes": 5,
+      "read": [
+        {
+          "label": "Limitations",
+          "page": 9,
+          "find": "Limitations and Future Work."
+        },
+        {
+          "label": "Section 4, where the examples come from",
+          "page": 5,
+          "find": "4. PreciseGen360K Dataset"
+        }
+      ],
+      "claims": [
+        {
+          "text": "A wrong plan leads to a wrong picture.",
+          "page": 9,
+          "quote": "as inaccuracies in the plan may affect the final"
+        },
+        {
+          "text": "Very complex scenes can still show errors.",
+          "page": 9,
+          "quote": "it may exhibit artifacts in extremely complex scenarios"
+        }
+      ],
+      "aid": "Tying descriptions to regions was known. New here are the exact edges, and that the model plans for itself. Neither change adds anything to learn, though the painting half was trained further on 360,000 examples.\n\nThe method follows the plan. It does not check it. If the box is in the wrong place, the object will be too, only more precisely.\n\nPart of the training pictures were made by another image model. And one rival without public code was rebuilt by the authors, so that comparison is their version of it.",
+      "check": {
+        "kind": "choice",
+        "prompt": "The plan puts the cup on the wrong side. What will the model do?",
+        "choices": [
+          [
+            "Paint it neatly on the wrong side.",
+            true
+          ],
+          [
+            "Notice and correct it.",
+            false
+          ],
+          [
+            "Refuse to paint.",
+            false
+          ],
+          [
+            "Leave out the cup.",
+            false
+          ]
+        ],
+        "why": "The method executes the plan. Checking it is left for future work.",
+        "hint": "Who checks the plan?"
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Try a new case from memory",
+      "minutes": 3,
+      "recall": true,
+      "aid": "",
+      "check": {
+        "kind": "number",
+        "prompt": "A box 70 wide lands 30 too far to the right. Shared width is 40, and both together cover 100. What is the IoU?",
+        "answer": 0.4,
+        "tolerance": 0.01,
+        "why": "40 ÷ 100 = 0.4.",
+        "hint": "Divide the shared part by the whole."
+      }
+    }
+  ]
+}

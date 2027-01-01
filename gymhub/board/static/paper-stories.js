@@ -1113,5 +1113,101 @@ const paperStories = {
     remove:"With the needle test alone, nearly every model looks perfect.",
     before:"Read the table from left to right and watch when the numbers start to fall.",
     math:["chains × (hops + 1)","hops + 1","(chains − 1) × (hops + 1)"],picture:"memory"
+  },
+  "skycua":{
+    version:"2612.48821v1", terms:["agent","teacher","latency"],
+    why:"Why does a careful agent miss a moving target?",
+    question:"Does every click need a reason?",
+    scene:"An agent has to download an invoice. It writes down what it sees, decides, and clicks. Then it starts writing again.",
+    snag:"Most clicks were obvious. The latency comes from the writing, and without the writing the agent makes worse choices.",
+    insight:"Let a teacher that thinks show what it is about to do. Train the fast agent to reach the same point without the words.",
+    bridge:"When the fast agent is unsure, the slow mode takes one step and hands back a short plan.",
+    remove:"Without the slow mode, a routine that goes wrong goes on going wrong.",
+    before:"Add up a task yourself: many quick clicks and a few slow ones.",
+    math:["4.5 × clicks","0.5 × clicks + 4 × hard","4 × (clicks − hard)"],picture:"shrink"
+  },
+  "youtu-vl-gui":{
+    version:"2612.48633v2", terms:["agent","state","return"],
+    why:"Why is pass or fail a poor teacher?",
+    question:"What can you learn from eight failed attempts?",
+    scene:"An agent should change one cell and save a copy. It tries eight times. Once it saves the copy and forgets the change. Once it does nothing at all.",
+    snag:"Pass or fail gives both a zero. The agent cannot tell that one attempt was closer.",
+    insight:"Look at the state of the files afterwards and score every part of the request.",
+    bridge:"Now the return of one attempt is higher than that of another, and the agent can learn from the difference.",
+    remove:"Without partial credit, most groups of long attempts end in a tie.",
+    before:"Try a task with four parts. Finish some of them and compare the two judges.",
+    math:["100","100 × done ÷ parts","100 if all parts are done, else 0"],picture:"shrink"
+  },
+  "precisegen":{
+    version:"2612.47191v1", terms:["attention","patch","IoU"],
+    why:"Why does a model ignore its own good plan?",
+    question:"Can a model paint exactly where it points?",
+    scene:"You ask a model to move a photo onto the right-hand page. It names the right box. Then it paints the photo too large and in the wrong place.",
+    snag:"The box is just a row of numbers to the part that paints. No patch of the picture knows that it is meant.",
+    insight:"Use attention as a signpost. Each patch reads only the description of the box it lies in.",
+    bridge:"Patches on the edge also learn where the edge runs, so the object stops in the right place.",
+    remove:"Give the numbers as plain text and the object lands somewhere else.",
+    before:"First see how a small shift changes the IoU.",
+    math:["width + shift","width − shift","shared ÷ together"],picture:"shrink"
+  },
+  "visualfd-27k":{
+    version:"2612.46430v1", terms:["state","causal","latency"],
+    why:"Why must the words be spoken before you can plan the interruption?",
+    question:"Can an assistant change its sentence halfway?",
+    scene:"Two people watch someone bake. One is talking about the oven when a glass comes down on the dough. They stop and ask about the glass.",
+    snag:"A script written in advance cannot know which words were out at that moment. Someone might answer a sentence that was never spoken.",
+    insight:"Keep it causal. Speak the sentence, see which words were heard when the glass came down, and plan only the rest.",
+    bridge:"The heard words become part of the shared state. Everything after them is open again.",
+    remove:"Without the timing, people in the data would react to things they have not seen or heard.",
+    before:"Pick a sentence and a moment. Count what can still change.",
+    math:["words","2 × seconds","words − heard"],picture:"memory"
+  },
+  "r-dit":{
+    version:"2612.48479v1", terms:["noise","state","budget"],
+    why:"Why go through the same layers twice?",
+    question:"Can a small model do the work of a large one?",
+    scene:"You are cleaning up a picture full of noise. You have seven tools, and the next workshop has twenty-eight.",
+    snag:"More cleaning steps stopped helping some time ago. And twenty-eight tools do not fit on your table.",
+    insight:"Use your seven tools, look at the state of the picture, and go through them again before the next step.",
+    bridge:"The tools are told which round it is. With a fixed budget, most rounds go to the late steps, where the details appear.",
+    remove:"Without the round number, every pass would do the same job again.",
+    before:"Compare what has to be stored with what has to be computed.",
+    math:["25 × layers × rounds","25 × layers","layers × rounds"],picture:"shrink"
+  },
+  "does-looping-shorten-reasoning":{
+    version:"2612.45939v1", terms:["token","baseline","benchmark"],
+    why:"Why is shorter reasoning not proof of better thinking?",
+    question:"Who earned the credit, the loop or the extra work?",
+    scene:"A model sends every token through its layers twice. It answers better and writes less. The loop must have taught it to think inside.",
+    snag:"The loop also doubled the computing in those layers. The baseline had less work done for each token, so the comparison was never fair.",
+    insight:"Build a third model. It computes just as much, and each round has layers of its own.",
+    bridge:"All three take the same tests. If reuse is the secret, the looped model should beat the third one.",
+    remove:"Without the third model, you would praise the loop for what the computing did.",
+    before:"The average length can fall for a simple reason. Try it with 100 questions.",
+    math:["(12 × right + 30 × wrong) ÷ 100","the same with more right answers","before − after"],picture:"memory"
+  },
+  "sketchinbetween":{
+    version:"2612.47616v1", terms:["trajectory","reference","attention"],
+    why:"Why is a straight line the wrong way to raise an arm?",
+    question:"What happens between two drawings?",
+    scene:"You have two drawings. In one the arm hangs down, in the other it points up. Thirty frames are missing.",
+    snag:"Move the hand in a straight line and the arm gets shorter on the way. The first drawing and the last are your only reference.",
+    insight:"Keep both ends fixed and bend the trajectory between them.",
+    bridge:"The frames are drawn along these paths. If a line breaks, the path learns from it. The paths also tell attention which parts to compare.",
+    remove:"Without the paths, the lines end up more than twice as far from where they should be.",
+    before:"Take one point and bend its path.",
+    math:["straight line + bend","100 × time","bend × sin(π × time)"],picture:"memory"
+  },
+  "visioncoder":{
+    version:"2612.48731v1", terms:["hinge","reference","success rate"],
+    why:"Why can a perfect picture be a bad model?",
+    question:"Does the lid turn, or does it only look that way?",
+    scene:"A model rebuilds a trash can from a video. In the picture it is perfect. Then gravity is switched on, and the lid falls to the floor.",
+    snag:"The model never noticed the hinge. Nobody had asked, because the picture matched the reference.",
+    insight:"Push the rebuilt object. Give points for the way it moves, and none at all if it falls apart.",
+    bridge:"After this training the success rate on robot tasks went up as well, although the model had never practiced with a robot.",
+    remove:"Pay for looks only, and the robot tasks get worse.",
+    before:"Give out some points yourself. See how far good looks can go.",
+    math:["(7 × looks + 11 × motion) ÷ 18","7 × looks ÷ 18","11 × motion ÷ 18"],picture:"memory"
   }
 };

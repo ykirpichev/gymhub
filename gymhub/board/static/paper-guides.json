@@ -3340,5 +3340,284 @@
       "10 Section 8, limitations": "8 Limitations",
       "9 Section 6, does longer training help?": "Effect of training context length."
     }
+  },
+  "2612.48821": {
+    "version": "2612.48821v1",
+    "page": 8,
+    "idea": "Act in one pass on routine steps, and think in words only when unsure or stuck.",
+    "title": "Web tasks finished, larger model",
+    "unit": "%",
+    "values": [
+      [
+        "Thinks before every click",
+        "54.26"
+      ],
+      [
+        "SkyCUA",
+        "62.77"
+      ]
+    ],
+    "result": "The larger model finished 62.77% of 282 web tasks, against 54.26% with thinking before every click. Model time fell from 134.0 to 32.8 seconds per task.",
+    "limit": "Thinking every time was better on browser games and puzzles. The times leave out waiting for the computer.",
+    "takeaway": "Spend thinking time on the steps that are uncertain.",
+    "focus": "27B completion rises from 54.26% to 62.77%",
+    "anchors": {
+      "1 Section 1, introduction": "1 Introduction",
+      "1 Figure 1, one click in one pass": "Action latency in computer use.",
+      "4 Section 3.1, two speeds in one model": "3.1 Unified Dual-Speed Architecture",
+      "5 Section 3.3, learning from a teacher that thinks": "3.3 Reasoning Internalization (Stage 3)",
+      "6 Section 3.4, asking for help": "One-step handoff.",
+      "8 Table 4, tasks with many steps": "Comparison on multi-step interactive benchmarks",
+      "7 Table 2, games and moving targets": "Reactive tasks and real-time games.",
+      "9 Table 6, finding one spot on a screen": "Single-screen grounding.",
+      "7 Section 4.1, how time is counted": "Evaluation protocol.",
+      "10 Section 5, open questions": "5 Discussion and Future Directions"
+    }
+  },
+  "2612.48633": {
+    "version": "2612.48633v2",
+    "page": 16,
+    "idea": "Score each part of a task, so that half-finished attempts still show which one was better.",
+    "title": "Tasks finished on a Mac",
+    "unit": "%",
+    "values": [
+      [
+        "The model it started from",
+        "67.0"
+      ],
+      [
+        "Youtu-VL-GUI",
+        "75.0"
+      ]
+    ],
+    "result": "With the screen alone it scored 75.0 on MacAgentBench. The model it was built from scored 67.0.",
+    "limit": "The authors ran both tests. On long tasks it scored 56.1 with partial credit and finished only 20 of 108 completely.",
+    "takeaway": "If every attempt fails, score the parts. Then you can still tell which attempt was better.",
+    "focus": "All Youtu-VL-GUI scores come from our own runs",
+    "anchors": {
+      "2 Section 1, introduction": "1 Introduction",
+      "3 Figure 2, screen only or with commands": "OSWorld scores.",
+      "6 Section 2.2, a fair judge": "Validating the judge.",
+      "7 Table 1, four ways a task can end": "Workbook rewards",
+      "12 Section 4.2, partial credit": "Binary rewards versus partial credit.",
+      "16 Table 4, desktop tasks": "Desktop control scores",
+      "17 Figure 11, how far it got": "Task progress on all 108 OSWorld 2.1 workflows",
+      "18 Table 5, office work and design": "Office and CAD scores",
+      "16 Section 6, where the numbers come from": "All Youtu-VL-GUI scores come from our own runs",
+      "20 Section 8, what is missing": "8 Conclusion and Outlook"
+    }
+  },
+  "2612.47191": {
+    "version": "2612.47191v1",
+    "page": 8,
+    "idea": "Plan a box for each object, and let only the patches inside that box read its description.",
+    "title": "Moved object, overlap with its target (IoU)",
+    "unit": "",
+    "values": [
+      [
+        "Plan as text",
+        "0.182"
+      ],
+      [
+        "Each box reads its own text",
+        "0.713"
+      ],
+      [
+        "With exact edges",
+        "0.826"
+      ]
+    ],
+    "result": "With the same plan, IoU was 0.182 as plain text, 0.713 when each box read its own description and 0.826 with exact edges.",
+    "limit": "The method follows the plan without checking it. Very complex scenes still show errors.",
+    "takeaway": "If a model knows the answer and does not use it, look at how the answer reaches the part that acts.",
+    "focus": "Ablation on plan injection on COCO-MIG",
+    "anchors": {
+      "2 Section 1, introduction": "1. Introduction",
+      "3 Figure 2, a good plan and a wrong picture": "The Capability Disconnect between Understanding and",
+      "4 Section 3.2, plan first": "3.2. Plan-and-Execute Paradigm",
+      "4 Section 3.3, each box reads its own text": "Region-Aware Routing Attention routes each object caption",
+      "5 Section 3.3, the exact edge": "Boundary-Aligned RoPE",
+      "8 Table 6, what each change brings": "Ablation on plan injection on COCO-MIG",
+      "7 Table 3, moving and resizing objects": "Quantitative results for fine-grained spatial and refer",
+      "8 Table 5, better plans": "Ablation Study on Reasoning and Planning Strategies",
+      "9 Limitations": "Limitations and Future Work.",
+      "5 Section 4, where the examples come from": "4. PreciseGen360K Dataset"
+    }
+  },
+  "2612.46430": {
+    "version": "2612.46430v1",
+    "page": 11,
+    "idea": "Turn each sentence into speech first. Then you know what was heard when something happens, and only the rest may change.",
+    "title": "Stops in time when interrupted",
+    "unit": "%",
+    "values": [
+      [
+        "Before training",
+        "29.09"
+      ],
+      [
+        "After training",
+        "50.91"
+      ]
+    ],
+    "result": "After training on the new data the assistant stopped in time in 50.91% of the interruptions, up from 29.09%.",
+    "limit": "The conversations are made by programs. Correcting itself worked in only 15.31% of the cases, and some answers came later than before.",
+    "takeaway": "What is said stays said. Plan only the part nobody has heard.",
+    "focus": "interruption success rising from 29.09% to 50.91%",
+    "anchors": {
+      "1 Section 1, introduction": "1 Introduction",
+      "2 Figure 1, two people watch the same video": "Visually grounded full-duplex dialogue across user personas.",
+      "6 Section 3.3, four steps": "3.3 Streaming Causal Vision",
+      "5 Figure 2, the whole process": "Overview of the VISUAL-FD framework.",
+      "11 Table 5, interrupting and revising": "Performance on VisualFD-Bench.",
+      "10 Section 5.2, how it was tested": "5.2 Visually Grounded Full-Duplex Interaction",
+      "12 Table 7, speech without video": "Cross-task generalization to speech-only interaction.",
+      "9 Section 4.3, checking the quality": "4.3 Quality Assessment",
+      "9 Section 4.2, what sets off an interruption": "Interruption Cues."
+    }
+  },
+  "2612.48479": {
+    "version": "2612.48479v1",
+    "page": 8,
+    "idea": "Within each cleaning step, send the picture through the same few layers several times.",
+    "title": "Picture quality (FID, lower is better)",
+    "unit": "",
+    "values": [
+      [
+        "7 layers, one round",
+        "4.18"
+      ],
+      [
+        "7 layers, four rounds",
+        "2.55"
+      ],
+      [
+        "28 layers",
+        "2.47"
+      ]
+    ],
+    "result": "Four rounds through 7 layers improved the FID from 4.18 to 2.55. A model with 28 layers, at about the same computing, reached 2.47.",
+    "limit": "It saves memory, not computing. The large model is still slightly better.",
+    "takeaway": "If memory is the limit, use the same layers again before you add new ones.",
+    "focus": "Increasing sampling depth does not improve the CFG-tuned baseline",
+    "anchors": {
+      "2 Section 1, introduction": "1. Introduction",
+      "1 Figure 1, three ways to spend computing": "Recursion depth is an additional scaling axis",
+      "5 Section 3.1, telling the layers which round it is": "3.1. Two-Dimensional Time Conditioning",
+      "5 Section 3.2, how much each round may change": "3.2. Recursive Modulation",
+      "6 Section 3.3, more rounds at the end": "3.3. Time-Adaptive Recursion",
+      "6 Table 1, steps, layers or rounds": "Comparison of three diffusion scaling axes",
+      "10 Table 3, memory and speed": "Efficiency comparison between R-DiT",
+      "10 Section 4.6, a model with one layer": "Scaling recursion in a single Transformer block.",
+      "12 Section 5, earlier work on loops": "Recursive Transformers.",
+      "10 Table 3, when memory is plentiful": "throughput becomes approximately equal when given more memory"
+    }
+  },
+  "2612.45939": {
+    "version": "2612.45939v1",
+    "page": 7,
+    "idea": "Compare a looped model with one that computes just as much and has separate layers.",
+    "title": "Average score on six tests, one 4B model",
+    "unit": "%",
+    "values": [
+      [
+        "No loop",
+        "23.42"
+      ],
+      [
+        "Loop, shared layers",
+        "30.20"
+      ],
+      [
+        "Same computing, separate layers",
+        "37.39"
+      ]
+    ],
+    "result": "The score rose from 23.42% to 30.20% with a loop, and to 37.39% with the same computing and separate layers.",
+    "limit": "All models were trained further on worked math solutions. Training from zero or with rewards was not tested.",
+    "takeaway": "When a change does two things, build the version that does only one of them.",
+    "focus": "Method 2 accuracy (Acc, %)",
+    "anchors": {
+      "1 Section 1, introduction": "1. Introduction",
+      "2 Section 1, the question": "Does parameter reuse itself improve reasoning accuracy",
+      "3 Section 4.1, untying a loop": "4.1. Method 1: Unrolling Pretrained Looped LLMs",
+      "4 Section 4.2, adding a loop or new layers": "4.2. Method 2: Loop Retrofitting vs. Untied Depth",
+      "6 Section 6.2, where the shortening comes from": "6.2. Where Does CoT Length Reduction Concentrate?",
+      "7 Table 2, adding a loop or new layers": "Method 2 accuracy (Acc, %)",
+      "6 Table 1, untying a loop": "Method 1 accuracy (Acc, %)",
+      "8 Figure 3, where the shortening comes from": "Paired four-quadrant length decomposition",
+      "8 Section 7, what a loop is good for": "7. Discussion",
+      "8 Section 7, limits": "Limitations."
+    }
+  },
+  "2612.47616": {
+    "version": "2612.47616v1",
+    "page": 7,
+    "idea": "Guess a path for each line first, as a straight line plus a bend that is zero at both ends.",
+    "title": "Distance from the real lines (lower is better)",
+    "unit": "",
+    "values": [
+      [
+        "No paths",
+        "53.55"
+      ],
+      [
+        "With guessed paths",
+        "21.73"
+      ]
+    ],
+    "result": "The distance from the real lines was 53.55 without paths and 21.73 with them.",
+    "limit": "On a second set of drawings older methods were closer. The survey differences were not statistically certain.",
+    "takeaway": "Hold on to what you know for certain, here the two ends, and learn only the rest.",
+    "focus": "Predicted trajectories reduce CD by59.42%rel",
+    "anchors": {
+      "2 Section 1, introduction": "1. Introduction",
+      "2 Figure 2, why it is hard": "Motivation of our work.",
+      "4 Section 3.1, guessing the paths": "3.1. Trajectory Predictor",
+      "5 Figure 4, straight line plus bend": "Overview of our trajectory predictor.",
+      "6 Section 3.3, learning from the picture": "3.3. Joint Bidirectional Training",
+      "9 Table 2, one part removed at a time": "Ablation study on the Synthetic Benchmark.",
+      "8 Table 1, two sets of drawings": "Quantitative comparisons on two datasets.",
+      "9 Section 5, what people said": "Results and analysis.",
+      "10 Section 5, how sure is the survey?": "none of the 135 comparisons reached statistical significance",
+      "11 Section 6, hard cases": "Emergence of new characters and objects."
+    }
+  },
+  "2612.48731": {
+    "version": "2612.48731v1",
+    "page": 12,
+    "idea": "Let the model rebuild an object as a program, and give points only if it holds together and moves correctly.",
+    "title": "Robot tasks solved in simulation",
+    "unit": "%",
+    "values": [
+      [
+        "Before this training",
+        "52.8"
+      ],
+      [
+        "Trained on looks",
+        "50.4"
+      ],
+      [
+        "Trained with physics",
+        "60.1"
+      ]
+    ],
+    "result": "Trained on looks alone it solved 50.4% of the robot tasks, and with physics 60.1%. Before this training it was 52.8%.",
+    "limit": "All robot tests were simulated. Large closed models solve far more, and tasks with many objects gained little.",
+    "takeaway": "Reward what you care about. A model that is paid for looks learns looks.",
+    "focus": "Ablation on RL reward design.",
+    "anchors": {
+      "2 Section 1, introduction": "1 Introduction",
+      "1 Figure 1, three ways to learn about the physical world": "Three paradigms for reinforcing physical understanding",
+      "5 Section 3.2, write, test, repair": "3.2 VisionCoder-Sim and the Iterative Coding Loop",
+      "5 Section 3.3, the points": "3.3 Physics-Gated Rule-Based Reward",
+      "6 Section 3.4, the training": "3.4 Two-Stage Self-Bootstrapped Training",
+      "12 Table 3, looks or physics": "Ablation on RL reward design.",
+      "7 Table 1, tests in other areas": "Main cross-domain transfer results.",
+      "10 Table 2, robot tasks": "Results on robotic manipulation benchmarks.",
+      "9 Section 4.4, what did not improve": "Tool-free spatial VQA: selective 3D internalization.",
+      "10 Section 4.5, limits with robots": "multi-object long-horizon kitchen tasks"
+    }
   }
 }
