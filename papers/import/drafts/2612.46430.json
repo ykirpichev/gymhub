@@ -1,0 +1,231 @@
+{
+  "short": "VisualFD-27k",
+  "topic": "audio",
+  "blurb": "You are explaining a recipe, and something new happens in the pan. People change their sentence halfway. Can an assistant learn to?",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "Change your mind in the middle of a sentence",
+      "minutes": 5,
+      "read": [
+        {
+          "label": "Section 1, introduction",
+          "page": 1,
+          "find": "1 Introduction"
+        },
+        {
+          "label": "Figure 1, two people watch the same video",
+          "page": 2,
+          "find": "Visually grounded full-duplex dialogue across user personas."
+        }
+      ],
+      "claims": [
+        {
+          "text": "If interruptions are planned in advance, someone may correct a sentence that has not been said yet.",
+          "page": 2,
+          "quote": "a pre-planned interruption may lead a user to correct a statement the assistant has yet to utter"
+        }
+      ],
+      "aid": "Two people watch a baking video. “These dough balls should go into the oven,” one begins. Then a glass presses them flat. “Wait, why press with a glass?”\n\nThat is **full duplex**: both can see, listen and speak at the same time. Most assistants wait for their turn.\n\nTo learn it, a model needs many examples in which speech and picture fit together to the second. Few exist in public. Writing a script first does not work well, because nobody knows yet which words will have been spoken when the glass comes down.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Why is a finished script a problem here?",
+        "choices": [
+          [
+            "It does not know what has been said when something happens.",
+            true
+          ],
+          [
+            "It is too short.",
+            false
+          ],
+          [
+            "It has no pictures.",
+            false
+          ],
+          [
+            "It uses two languages.",
+            false
+          ]
+        ],
+        "why": "The length of the spoken words decides what the listener has heard by then.",
+        "hint": "When does the glass come down?"
+      }
+    },
+    {
+      "id": "method",
+      "title": "Speak, look, and plan again",
+      "minutes": 9,
+      "read": [
+        {
+          "label": "Section 3.3, four steps",
+          "page": 6,
+          "find": "3.3 Streaming Causal Vision"
+        },
+        {
+          "label": "Figure 2, the whole process",
+          "page": 5,
+          "find": "Overview of the VISUAL-FD framework."
+        }
+      ],
+      "claims": [
+        {
+          "text": "Words already spoken stay. The rest may be planned again.",
+          "page": 6,
+          "quote": "we keep speech already delivered unchanged while allowing the unspoken continuation to be replanned"
+        },
+        {
+          "text": "A description of an event is shown only after the event has been seen.",
+          "page": 6,
+          "quote": "This prevents descriptions from revealing events that have yet to occur"
+        }
+      ],
+      "aid": "The conversations are made by programs, over real videos. Each sentence goes through four steps.\n\n**Plan** a sentence. **Turn it into speech**, which shows when each word is heard. At every new event, **look again**: go on, change the sentence, or interrupt? Then **keep** what was spoken and plan the rest anew.\n\nSay a sentence has 20 words, at 2 words per second. Something happens after 4 seconds. Eight words are out and cannot be taken back. Twelve can still change.\n\nThe result is 27,300 hours of Chinese and English conversation over 300,000 videos.",
+      "check": {
+        "kind": "number",
+        "prompt": "A sentence has 20 words, spoken at 2 words per second. Something happens after 6 seconds. How many words can still be changed?",
+        "answer": 8,
+        "tolerance": 0.01,
+        "why": "12 words are spoken, and 20 − 12 = 8 are left.",
+        "hint": "Count the spoken words first."
+      }
+    },
+    {
+      "id": "results",
+      "title": "See what got better and what got slower",
+      "minutes": 8,
+      "read": [
+        {
+          "label": "Table 5, interrupting and revising",
+          "page": 11,
+          "find": "Performance on VisualFD-Bench."
+        },
+        {
+          "label": "Section 5.2, how it was tested",
+          "page": 10,
+          "find": "5.2 Visually Grounded Full-Duplex Interaction"
+        },
+        {
+          "label": "Table 7, speech without video",
+          "page": 12,
+          "find": "Cross-task generalization to speech-only interaction."
+        }
+      ],
+      "claims": [
+        {
+          "text": "The model stopped in time in 50.91% of the interruptions, up from 29.09%.",
+          "page": 11,
+          "quote": "interruption success rising from 29.09% to 50.91%"
+        },
+        {
+          "text": "It corrected itself successfully in 15.31% of the cases, up from 8.16%.",
+          "page": 11,
+          "quote": "The successful revision rate nearly doubles from 8.16% to 15.31%"
+        }
+      ],
+      "aid": "The authors trained an open assistant, MiniCPM-o 4.5, on the new data.\n\nInterrupted by the user, it now stopped within 2.5 seconds in 50.91% of the cases. Before it was 29.09%. When the user changed a question halfway, it covered the new wish in 81% of the cases, up from 70%.\n\nCorrecting itself when the picture changes stays hard: 15.31%, up from 8.16%. Nearly double, and still about one in seven.\n\nIt also got slower in places. After a changed question the answer came after 3.18 seconds in place of 2.65.",
+      "check": {
+        "kind": "choice",
+        "prompt": "How often did the trained model correct itself when the picture changed?",
+        "choices": [
+          [
+            "About one time in seven.",
+            true
+          ],
+          [
+            "Almost always.",
+            false
+          ],
+          [
+            "About half the time.",
+            false
+          ],
+          [
+            "Never.",
+            false
+          ]
+        ],
+        "why": "15.31% is about one in seven. Before training it was 8.16%.",
+        "hint": "Turn the percentage into “one in …”."
+      },
+      "prediction": {
+        "prompt": "After training, does the assistant stop in time whenever you interrupt it?",
+        "options": [
+          "No, in about half the cases.",
+          "Yes, almost always."
+        ],
+        "correct": 0,
+        "why": "It was 50.91%, up from 29.09%. A clear gain with much left to do."
+      }
+    },
+    {
+      "id": "new",
+      "title": "Ask how real the conversations are",
+      "minutes": 5,
+      "read": [
+        {
+          "label": "Section 4.3, checking the quality",
+          "page": 9,
+          "find": "4.3 Quality Assessment"
+        },
+        {
+          "label": "Section 4.2, what sets off an interruption",
+          "page": 9,
+          "find": "Interruption Cues."
+        }
+      ],
+      "claims": [
+        {
+          "text": "Most interruptions in the data have to do with something seen.",
+          "page": 9,
+          "quote": "with 95.51% involving visual cues"
+        },
+        {
+          "text": "Replies matched the picture in 89.04% of the cases by machine rating and 81.00% by human rating.",
+          "page": 9,
+          "quote": "Visual factuality at reply onset Pass(%)"
+        }
+      ],
+      "aid": "Data for spoken interruptions existed, and so did data for video. This set joins them, and the timing follows from the speech itself.\n\nNo real people talk in it. Models wrote the words and computer voices spoke them. In the checks about one reply in five did not clearly fit the picture, if you go by the human ratings.\n\nAssistants that correct themselves are rare in the data as well: 1.50% of the conversations. That may be one reason why this stays hard. The paper does not test it.\n\nThe main test has 300 samples and was built by the same team.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Who speaks in these conversations?",
+        "choices": [
+          [
+            "Computer voices reading words written by models.",
+            true
+          ],
+          [
+            "Cooks from the videos.",
+            false
+          ],
+          [
+            "Paid actors.",
+            false
+          ],
+          [
+            "Users of an assistant.",
+            false
+          ]
+        ],
+        "why": "The videos are real. The conversations about them are made by programs.",
+        "hint": "Which part is real?"
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Try a new case from memory",
+      "minutes": 3,
+      "recall": true,
+      "aid": "",
+      "check": {
+        "kind": "number",
+        "prompt": "A sentence has 30 words, spoken at 2 words per second. Something happens after 10 seconds. How many words can still be changed?",
+        "answer": 10,
+        "tolerance": 0.01,
+        "why": "20 words are spoken, and 30 − 20 = 10 are left.",
+        "hint": "Count the spoken words first."
+      }
+    }
+  ]
+}

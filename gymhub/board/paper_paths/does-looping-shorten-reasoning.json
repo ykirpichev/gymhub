@@ -1,0 +1,235 @@
+{
+  "id": "does-looping-shorten-reasoning",
+  "title": "Does Looping Shorten Reasoning?",
+  "full": "Does Looping Really Reduce Chain-of-Thought Length in Reasoning LLMs?",
+  "authors": "Xiaoyang Chen, Zefeng He et al. · 2026",
+  "arxiv": "2612.45939",
+  "pdf": "https://arxiv.org/pdf/2612.45939",
+  "topic": "llm",
+  "blurb": "Models that reuse their layers give better and shorter answers. This paper asks whether the reuse deserves the credit.",
+  "claimsNote": "(as stated in the paper; quotes checked against the PDF, results not re-run by GymHub)",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "Two things changed at once",
+      "minutes": 5,
+      "read": [
+        [
+          "Section 1, introduction",
+          1
+        ],
+        [
+          "Section 1, the question",
+          2
+        ]
+      ],
+      "claims": [
+        [
+          "Shorter answers alone do not show that reusing layers is the cause.",
+          2,
+          "shorter average responses in looped models alone do not establish"
+        ]
+      ],
+      "aid": "Some new language models send each token through the same layers twice. Their makers report better answers and shorter reasoning. A popular explanation: the model now thinks inside, so it has less to write down.\n\nBut a loop changes two things. Layers are **reused**, and each token gets **more computing**. Which one helps?\n\nThink of a cook who tastes the soup twice with the same spoon. If the soup gets better, is it the spoon or the second tasting? To find out, let someone taste twice with two spoons.",
+      "check": {
+        "kind": "choice",
+        "prompt": "What should you compare to learn whether reuse helps?",
+        "why": "If the computing is equal, only the reuse differs.",
+        "choices": [
+          [
+            "A model before and after training.",
+            false
+          ],
+          [
+            "Two models with the same computing, one with reuse and one without.",
+            true
+          ],
+          [
+            "A looped model and a smaller one.",
+            false
+          ],
+          [
+            "Two looped models.",
+            false
+          ]
+        ],
+        "hint": "Keep everything the same except one thing."
+      }
+    },
+    {
+      "id": "method",
+      "title": "Give the other model the same computing",
+      "minutes": 9,
+      "read": [
+        [
+          "Section 4.1, untying a loop",
+          3
+        ],
+        [
+          "Section 4.2, adding a loop or new layers",
+          4
+        ],
+        [
+          "Section 6.2, where the shortening comes from",
+          6
+        ]
+      ],
+      "claims": [
+        [
+          "Right answers are much shorter than wrong ones, which often run until they are cut off.",
+          7,
+          "correct solutions average only 11.5K to 14.4K tokens, whereas incorrect responses frequently run until the 32K generation limit"
+        ]
+      ],
+      "aid": "Take a looped model and copy its shared layers, so that each round has **its own copy**. At first both give exactly the same answers and cost the same per token. Then both get the same training. The copies may now drift apart. The shared layers cannot.\n\nThe length needs care as well. A wrong answer often runs on until it is cut off. So a model that gets more right will also write less **on average**.\n\nSay right answers take 10 pages and wrong ones 30. With 4 of 10 right, the average is 22 pages. With 6 of 10 it is 18, and no single answer got shorter.",
+      "check": {
+        "kind": "number",
+        "prompt": "Right answers take 10 pages, wrong ones 30. A model gets 5 of 10 right. How many pages does it write on average?",
+        "why": "(5 × 10 + 5 × 30) ÷ 10 = 20.",
+        "answer": 20.0,
+        "tolerance": 0.01,
+        "hint": "Add up all the pages, then divide by 10."
+      }
+    },
+    {
+      "prediction": {
+        "prompt": "Same computing, once with shared and once with separate layers. Which model is more accurate?",
+        "options": [
+          "The one with separate layers.",
+          "The one with shared layers."
+        ],
+        "correct": 0,
+        "why": "Separate layers won all seven comparisons."
+      },
+      "id": "results",
+      "title": "Put the three models side by side",
+      "minutes": 8,
+      "read": [
+        [
+          "Table 2, adding a loop or new layers",
+          7
+        ],
+        [
+          "Table 1, untying a loop",
+          6
+        ],
+        [
+          "Figure 3, where the shortening comes from",
+          8
+        ]
+      ],
+      "claims": [
+        [
+          "Models with separate layers were more accurate in all seven comparisons.",
+          5,
+          "untied models outperform Shared in"
+        ],
+        [
+          "Most of the shortening came from answers that turned from wrong to right or back.",
+          2,
+          "accounts for 61.8% to 91.9% of the total drop"
+        ]
+      ],
+      "aid": "One 4-billion-parameter model scored 23.42% on average over six tests. With a loop it reached 30.20%. With the same computing and separate layers it reached 37.39%.\n\nThe lengths follow: 25,548 tokens, then 24,886, then 23,881. The model without reuse wrote least.\n\nAll seven pairs with equal computing went the same way on accuracy and on average length. The gaps were often small. In one pair the scores were 63.46% and 61.54%.\n\nSome shortening is real. On questions both models solved, a loop cut the answer by 7.7% to 19.0%. Separate layers did as well or better.",
+      "check": {
+        "kind": "choice",
+        "prompt": "What explains most of the shorter average?",
+        "why": "Changes between right and wrong made up 61.8% to 91.9% of the drop.",
+        "choices": [
+          [
+            "The model skipped questions.",
+            false
+          ],
+          [
+            "The questions got easier.",
+            false
+          ],
+          [
+            "Every answer was cut in half.",
+            false
+          ],
+          [
+            "More answers were right, and right answers are shorter.",
+            true
+          ]
+        ],
+        "hint": "Which answers are long?"
+      }
+    },
+    {
+      "id": "new",
+      "title": "Keep the loop for what it does well",
+      "minutes": 5,
+      "read": [
+        [
+          "Section 7, what a loop is good for",
+          8
+        ],
+        [
+          "Section 7, limits",
+          8
+        ]
+      ],
+      "claims": [
+        [
+          "Training with rewards was not tested.",
+          8,
+          "mains an important open direction"
+        ],
+        [
+          "A loop adds depth with less than 0.5% more parameters.",
+          8,
+          "added parameters, delivering higher reasoning accuracy"
+        ]
+      ],
+      "aid": "Earlier reports compared a model with a loop to one without. That mixes reuse with extra computing. The fair pairs are the contribution here.\n\nThe loop does not come out as useless. It gives better answers than the plain model at almost no extra memory. If memory is tight, that is a good deal. If it is not, separate layers do better.\n\nAll models here were trained further on worked solutions in mathematics, starting from pretrained models. Training from zero and training with rewards may turn out differently. The authors say so.",
+      "check": {
+        "kind": "choice",
+        "prompt": "When is a loop a good choice after this paper?",
+        "why": "It adds computing without adding many parameters. That saves memory.",
+        "choices": [
+          [
+            "Never.",
+            false
+          ],
+          [
+            "When computing is scarce.",
+            false
+          ],
+          [
+            "When there is little memory for more layers.",
+            true
+          ],
+          [
+            "When you want the shortest answers.",
+            false
+          ]
+        ],
+        "hint": "What does reuse save?"
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Try a new case from memory",
+      "minutes": 3,
+      "recall": true,
+      "aid": "",
+      "check": {
+        "kind": "number",
+        "prompt": "Right answers take 10 pages, wrong ones 30. A model gets 7 of 10 right. How many pages does it write on average?",
+        "why": "(7 × 10 + 3 × 30) ÷ 10 = 16.",
+        "answer": 16.0,
+        "tolerance": 0.01,
+        "hint": "Add up all the pages, then divide by 10."
+      }
+    }
+  ],
+  "submitted": "2026-12-29",
+  "tags": [
+    "ai-infra",
+    "evaluation"
+  ],
+  "drafted": {
+    "model": "Claude"
+  }
+}

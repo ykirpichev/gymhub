@@ -1,0 +1,239 @@
+{
+  "id": "yarn",
+  "title": "YaRN",
+  "full": "YaRN: Efficient Context Window Extension of Large Language Models",
+  "authors": "Bowen Peng, Jeffrey Quesnelle et al. · 2023",
+  "arxiv": "2309.00071",
+  "pdf": "https://arxiv.org/pdf/2309.00071",
+  "topic": "llm",
+  "blurb": "Squeezing all positions blurs the words next to each other. YaRN leaves the fast hands of the clock alone and slows only the slow ones.",
+  "claimsNote": "(as stated in the paper; quotes checked against the PDF, results not re-run by GymHub)",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "Stop blurring the neighbors",
+      "minutes": 5,
+      "read": [
+        [
+          "Section 1, introduction",
+          1
+        ],
+        [
+          "Section 3.1, what squeezing loses",
+          4
+        ]
+      ],
+      "claims": [
+        [
+          "Squeezing everything equally removes the fine detail in positions.",
+          4,
+          "it removes the high frequency components of RoPE"
+        ]
+      ],
+      "aid": "To read longer texts than it was trained on, a model can squeeze all places into its old range. That is Position Interpolation. It works, but words that stand side by side move very close together, and the model finds it harder to tell which came first.\n\nBeyond a stretch of about 8 the answers got worse, even after extra training.\n\nThink of a clock. The second hand tells moments apart. The hour hand tells morning from evening. If you slow down **all** the hands, you can cover a longer time, but you can no longer read the seconds.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Which hand do you need to tell two moments apart that are three seconds from each other?",
+        "why": "Fast hands show small differences. If you slow them down, near neighbors look alike.",
+        "choices": [
+          [
+            "The hour hand.",
+            false
+          ],
+          [
+            "The calendar.",
+            false
+          ],
+          [
+            "None of them.",
+            false
+          ],
+          [
+            "The second hand.",
+            true
+          ]
+        ],
+        "hint": "Which hand moves noticeably in three seconds?"
+      }
+    },
+    {
+      "id": "method",
+      "title": "Treat fast and slow parts differently",
+      "minutes": 9,
+      "read": [
+        [
+          "Section 3.2, which parts to change",
+          5
+        ],
+        [
+          "Section 2.2, what a wavelength is",
+          3
+        ],
+        [
+          "Section 3.3, a sharper focus",
+          6
+        ]
+      ],
+      "claims": [
+        [
+          "Parts that turn fast are left alone, because they show the order of near words.",
+          5,
+          "it is important to not touch the dimensions that only encode relative positional information"
+        ],
+        [
+          "The recommended limits for LLaMA are 1 and 32 turns within the old text length.",
+          5,
+          "for the Llama family of models, good values forα andβ areα= 1 andβ= 32"
+        ]
+      ],
+      "aid": "In RoPE, every pair of numbers is a hand that turns at its own speed. Count how often a hand goes around within the old text length.\n\nMore than 32 times: it is a fast hand, **leave it**. Less than once: it is a slow hand, **slow it down** by the full stretch. In between: do a bit of both.\n\nWith an old length of 2,048 tokens, a hand that needs 16 tokens for one turn goes around 128 times. It stays as it is. A hand that needs 8,192 tokens makes only a quarter turn, so it is slowed.\n\nYaRN also makes attention a little sharper, because in a longer text it is spread over more words.",
+      "check": {
+        "kind": "number",
+        "prompt": "The old length is 2,048 tokens. A hand needs 32 tokens for one turn. How many turns does it make?",
+        "why": "2,048 ÷ 32 = 64. That is more than 32, so the hand is left alone.",
+        "answer": 64.0,
+        "tolerance": 0.01,
+        "hint": "Divide the length by the tokens per turn."
+      }
+    },
+    {
+      "prediction": {
+        "prompt": "YaRN was trained on pieces of 64k tokens. Can the model use 128k?",
+        "options": [
+          "No, it must see 128k first.",
+          "Yes, if the stretch was set for it."
+        ],
+        "correct": 1,
+        "why": "The version set to a stretch of 32 worked at 128k after training on 64k pieces. The version set to 16 broke down there."
+      },
+      "id": "results",
+      "title": "Check the old skills after stretching",
+      "minutes": 8,
+      "read": [
+        [
+          "Table 2, five versions of one model",
+          9
+        ],
+        [
+          "Table 1, very long texts",
+          8
+        ],
+        [
+          "Table 4, training time",
+          9
+        ]
+      ],
+      "claims": [
+        [
+          "A model trained on pieces of 64k tokens could work with 128k.",
+          8,
+          "given only 64k context as training data"
+        ],
+        [
+          "Stretching from 64k to 128k cost 0.49% on average.",
+          9,
+          "there was on average a 0.49% drop in scores"
+        ]
+      ],
+      "aid": "The authors stretched LLaMA 7B by 16 and tested it on ordinary short tasks. On HellaSwag, which asks for the best ending of a story, the original scored 77.8. With all places squeezed it fell to 70.2. With YaRN it was 77.2.\n\nNot every task held up so well. On MMLU, a test of knowledge, the original had 35.7 and YaRN 30.0. The version without the sharper attention did better there, with 32.7.\n\nTraining is cheap. Stretching the 7B model to 32k took 128 GPU hours. The earlier method needed 640 for 16k.",
+      "check": {
+        "kind": "choice",
+        "prompt": "What is a fair summary of the short tasks?",
+        "why": "HellaSwag stayed near the original, 77.2 against 77.8. MMLU fell from 35.7 to 30.0.",
+        "choices": [
+          [
+            "All methods are equal.",
+            false
+          ],
+          [
+            "YaRN improves every score.",
+            false
+          ],
+          [
+            "YaRN destroys short tasks.",
+            false
+          ],
+          [
+            "YaRN keeps most skills, and some still suffer.",
+            true
+          ]
+        ],
+        "hint": "Look at two tasks, not one."
+      }
+    },
+    {
+      "id": "new",
+      "title": "Doubt “no downsides”",
+      "minutes": 5,
+      "read": [
+        [
+          "Section 5, conclusion",
+          10
+        ],
+        [
+          "Section 3.2, the settings",
+          5
+        ]
+      ],
+      "claims": [
+        [
+          "The limits between fast and slow were found by trial.",
+          5,
+          "The values of α and β should be tuned on a case-by-case basis"
+        ],
+        [
+          "The authors say the method has no downsides.",
+          10,
+          "act as a drop-in replacement to PI, with no downsides and minimal implementation effort"
+        ]
+      ],
+      "aid": "The idea of treating fast and slow parts differently grew in online forums. The paper writes it down, adds the sharper attention and tests everything together. Many open models have used it since.\n\nThe conclusion says “no downsides”. Compared with squeezing everything that is nearly right in these tests. Compared with the original model it is not, as MMLU shows.\n\nThe limits of 1 and 32 were found by trying, for LLaMA. Another model may need others. LongRoPE takes this up and lets a search find the settings.\n\nAlso, finding a hidden number in a long text is an easy test. RULER shows how much harder real use can be.",
+      "check": {
+        "kind": "choice",
+        "prompt": "You want to stretch a new kind of model. What should you not take for granted?",
+        "why": "The authors tuned these limits for LLaMA and say they depend on the case.",
+        "choices": [
+          [
+            "That fast parts show small distances.",
+            false
+          ],
+          [
+            "That longer texts need more memory.",
+            false
+          ],
+          [
+            "That its positions use RoPE angles that can be scaled.",
+            false
+          ],
+          [
+            "That the limits 1 and 32 fit it.",
+            true
+          ]
+        ],
+        "hint": "Which values were found by trial?"
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Try a new case from memory",
+      "minutes": 3,
+      "recall": true,
+      "aid": "",
+      "check": {
+        "kind": "number",
+        "prompt": "The old length is 4,096 tokens. A hand needs 64 tokens for one turn. How many turns does it make?",
+        "why": "4,096 ÷ 64 = 64.",
+        "answer": 64.0,
+        "tolerance": 0.01,
+        "hint": "Divide the length by the tokens per turn."
+      }
+    }
+  ],
+  "submitted": "2023-08-31",
+  "tags": [
+    "ai-infra"
+  ],
+  "drafted": {
+    "model": "Claude"
+  }
+}

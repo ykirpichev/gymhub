@@ -1,0 +1,221 @@
+{
+  "short": "WebsiteBench",
+  "topic": "evaluation",
+  "blurb": "Can an agent rebuild a website just by clicking around in it? The pages come easily. What happens after a click does not.",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "Rebuild a site you can only visit",
+      "minutes": 5,
+      "read": [
+        {
+          "label": "Section 1, introduction",
+          "page": 1,
+          "find": "1 INTRODUCTION"
+        },
+        {
+          "label": "Figure 1, the task",
+          "page": 2,
+          "find": "Overview of WEBSITEBENCH"
+        }
+      ],
+      "claims": [
+        {
+          "text": "The agent may use a browser. It never sees the source code.",
+          "page": 2,
+          "quote": "No source / HTML / API / JS / CSS"
+        }
+      ],
+      "aid": "Someone gives you the address of a website and says: build this. You can click, type and look. You cannot see any code.\n\nA page is easy to copy. The rules behind it are harder. What happens if two people book the same seat? Is your name still there after a restart? You find out only by trying.\n\nWebsiteBench gives agents 70 such sites and up to 16 hours for each. Then 46,916 hidden tests check the copy.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Which part of a website can you not learn from one screenshot?",
+        "choices": [
+          [
+            "What happens when you submit a wrong date.",
+            true
+          ],
+          [
+            "The color of the header.",
+            false
+          ],
+          [
+            "The text on a button.",
+            false
+          ],
+          [
+            "The number of menu items.",
+            false
+          ]
+        ],
+        "why": "You have to try it. The picture shows one moment, and the rule shows only when you act.",
+        "hint": "Which one needs an action?"
+      }
+    },
+    {
+      "id": "method",
+      "title": "Give credit only when all of it works",
+      "minutes": 8,
+      "read": [
+        {
+          "label": "Section 3.4, scoring",
+          "page": 6,
+          "find": "3.4 EVALUATION ANDSCORING"
+        },
+        {
+          "label": "Section 3.1, what the agent gets",
+          "page": 4,
+          "find": "3.1 TASKDEFINITION"
+        }
+      ],
+      "claims": [
+        {
+          "text": "A test passes only if the function works and every picture check reaches 0.99.",
+          "page": 6,
+          "quote": "only when its functional checks succeed and all specified visual checkpoints meet the similarity threshold"
+        }
+      ],
+      "aid": "There are three kinds of test. **Request** tests ask for one page and check the answer. **Browser** tests carry out a task with clicks and typing. **System** tests check the stored data and restarts.\n\nA test is all or nothing. The function has to work, and the screen has to match the original almost exactly.\n\nWith our own numbers: of 100 tests, 30 fail because something does not work. Another 10 work but look different. That leaves 60 that count.",
+      "check": {
+        "kind": "number",
+        "prompt": "Of 80 tests, 25 do not work. Another 15 work but look wrong. How many count?",
+        "answer": 40,
+        "tolerance": 0.01,
+        "why": "80 − 25 − 15 = 40.",
+        "hint": "Take away both kinds of failure."
+      }
+    },
+    {
+      "id": "results",
+      "title": "Split the score by kind of test",
+      "minutes": 8,
+      "read": [
+        {
+          "label": "Table 2, all eight agents",
+          "page": 8,
+          "find": "Reconstruction performance and resource usage"
+        },
+        {
+          "label": "Figure 5, seen but not built",
+          "page": 10,
+          "find": "Exploration and implementation gaps across all eight models"
+        },
+        {
+          "label": "Section 6.2, help from people",
+          "page": 12,
+          "find": "Effect of human exploration traces on Grok 4.6"
+        }
+      ],
+      "claims": [
+        {
+          "text": "Agents had explored 6,723 workflows that change something. In 6,028 of them the copy failed, or 89.7%.",
+          "page": 11,
+          "quote": "(6,028/6,723) of stateful workflows that agents interacted with on the reference site failed in submitted codebases"
+        },
+        {
+          "text": "With recordings of a person using the site, Grok 4.6 rose from 2.8% to 9.8% on 18 sites.",
+          "page": 12,
+          "quote": "raised the unweighted site-mean reconstruction score across the 18 paired runs from 2.8% to 9.8%"
+        }
+      ],
+      "aid": "The best agent, Claude Opus 5.5, passed 26.1% of all tests. The kinds differ a lot: 71.2% of page tests, 35.7% of data tests and only 21.8% of the tests that click through a task.\n\nPerhaps agents simply never found those tasks? Often they did. Of the tasks they had tried on the original that change something, 89.7% still failed in their copy. Seeing a feature was not enough to rebuild it.\n\nRecordings of a person using the site did help one agent, on 10 of 18 sites. It scored worse on 2 and the same on 6.",
+      "check": {
+        "kind": "choice",
+        "prompt": "An agent used the booking form on the original site. What did the study find most often?",
+        "choices": [
+          [
+            "Booking still failed in the copy.",
+            true
+          ],
+          [
+            "The copy was perfect.",
+            false
+          ],
+          [
+            "The agent refused to copy it.",
+            false
+          ],
+          [
+            "The form was missing from the original.",
+            false
+          ]
+        ],
+        "why": "89.7% of the explored tasks that change something failed in the copy.",
+        "hint": "Is trying a feature the same as rebuilding it?"
+      },
+      "prediction": {
+        "prompt": "An agent has tried a feature on the original site. Will it usually work in the copy?",
+        "options": [
+          "No, it usually fails.",
+          "Yes, once it has seen it."
+        ],
+        "correct": 0,
+        "why": "Of 6,723 such tasks, 6,028 failed in the copy. That is 89.7%."
+      }
+    },
+    {
+      "id": "new",
+      "title": "Ask what 26.1% leaves out",
+      "minutes": 5,
+      "read": [
+        {
+          "label": "Section 7, limitations",
+          "page": 13,
+          "find": "7 LIMITATIONS"
+        },
+        {
+          "label": "Section 6.3, stopping early",
+          "page": 12,
+          "find": "6.3 EARLYSTOPPINGWITHOUTSTATEFULVERIFICATION"
+        }
+      ],
+      "claims": [
+        {
+          "text": "The sites run locally with stand-ins for outside services.",
+          "page": 13,
+          "quote": "evaluates agents in local, stubbed environments through a single interface that strips JavaScript and CSS"
+        }
+      ],
+      "aid": "Earlier benchmarks often hand the agent a written specification or a screenshot. Here it has to discover the rules by using the site.\n\nThe score is strict. A page that works but looks slightly different counts as zero, so 26.1% does not mean the sites are three-quarters useless. Each agent also had one try per site.\n\nThe study with human recordings covers one agent and 18 sites. It suggests that better exploration helps. It does not show how much it would help the best agents.",
+      "check": {
+        "kind": "choice",
+        "prompt": "What would tell you whether better exploration helps the strongest agent?",
+        "choices": [
+          [
+            "Give that agent the same recordings and compare.",
+            true
+          ],
+          [
+            "Count its clicks.",
+            false
+          ],
+          [
+            "Give it a bigger screen.",
+            false
+          ],
+          [
+            "Test only page tests.",
+            false
+          ]
+        ],
+        "why": "The recordings were tried with one weaker agent. The same comparison is needed for the stronger one.",
+        "hint": "Change one thing, for that agent."
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Try a new case from memory",
+      "minutes": 3,
+      "recall": true,
+      "aid": "",
+      "check": {
+        "kind": "number",
+        "prompt": "Of 120 tests, 45 do not work. Another 15 work but look wrong. How many count?",
+        "answer": 60,
+        "tolerance": 0.01,
+        "why": "120 − 45 − 15 = 60.",
+        "hint": "Two kinds of failure."
+      }
+    }
+  ]
+}

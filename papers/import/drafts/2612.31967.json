@@ -1,0 +1,236 @@
+{
+  "short": "Organizational AGI",
+  "topic": "agents",
+  "blurb": "A team of agents works well until one of them is replaced. This survey asks what an organization needs so that its habits survive.",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "Replace one member of the team",
+      "minutes": 5,
+      "read": [
+        {
+          "label": "Section 1, introduction",
+          "page": 3,
+          "find": "1. Introduction"
+        },
+        {
+          "label": "Abstract, why teams break",
+          "page": 1,
+          "find": "replacing even one agent erases unwritten teamwork habits"
+        }
+      ],
+      "claims": [
+        {
+          "text": "Replacing a single agent can wipe out habits nobody wrote down.",
+          "page": 1,
+          "quote": "replacing even one agent erases unwritten teamwork habits"
+        }
+      ],
+      "aid": "Three agents have worked together for a week. One writes code, one tests it, one keeps the plan. They have learned to warn each other before touching a shared file.\n\nNow you replace the tester with a new agent. Nobody tells it about the warning. The next day two of them overwrite each other’s work.\n\nCompanies have the same problem with people, and they answer it with roles, records and rules. This paper surveys 210 systems and asks what agent teams can borrow from that.",
+      "check": {
+        "kind": "choice",
+        "prompt": "The new tester is just as capable as the old one. What is missing?",
+        "choices": [
+          [
+            "A rule the others know and never wrote down.",
+            true
+          ],
+          [
+            "A larger model.",
+            false
+          ],
+          [
+            "A faster computer.",
+            false
+          ],
+          [
+            "A new project.",
+            false
+          ]
+        ],
+        "why": "Skill came with the new agent. The team’s habit did not.",
+        "hint": "What did the old tester know?"
+      }
+    },
+    {
+      "id": "method",
+      "title": "Count every handoff",
+      "minutes": 8,
+      "read": [
+        {
+          "label": "Section 3.1, five levels of work",
+          "page": 7,
+          "find": "3.1. Organizational Work Levels"
+        },
+        {
+          "label": "Section 3.3, why chains break",
+          "page": 8,
+          "find": "serially dependent institutional workflows obey an exact weakest-link chain law"
+        },
+        {
+          "label": "Section 4.3.4, rules that last",
+          "page": 13,
+          "find": "4.3.4. Reusable Collaboration Rules"
+        }
+      ],
+      "claims": [
+        {
+          "text": "Work that passes through many hands is never more reliable than its weakest step.",
+          "page": 8,
+          "quote": "serially dependent institutional workflows obey an exact weakest-link chain law"
+        },
+        {
+          "text": "The survey sorts work into five levels, from a single piece to a lasting institution.",
+          "page": 7,
+          "quote": "across the five canonical units"
+        }
+      ],
+      "aid": "Work passed from one agent to the next is a chain. Every step must succeed, and so must every handoff. The chances **multiply**.\n\nSay each step works 90% of the time. After two steps you are at 81%. After ten, only about 35% of projects get through. A better plan does not help if a link in the middle is weak.\n\nThe authors therefore look for ways to make handoffs safe. One idea is a **rule that the system enforces**. A written note can be ignored. A rule that blocks a wrong action cannot.",
+      "check": {
+        "kind": "number",
+        "prompt": "Each step works 80% of the time. How many of 100 projects survive two steps in a row?",
+        "answer": 64,
+        "tolerance": 0.01,
+        "why": "0.8 × 0.8 = 0.64.",
+        "hint": "Multiply the two chances."
+      }
+    },
+    {
+      "id": "results",
+      "title": "Compare a note with a rule",
+      "minutes": 8,
+      "read": [
+        {
+          "label": "Table 4, after a member is replaced",
+          "page": 17,
+          "find": "post-turnover protocol binding representations"
+        },
+        {
+          "label": "Table 3, other paired studies",
+          "page": 16,
+          "find": "Within-study paired comparisons of structural adaptation"
+        },
+        {
+          "label": "Appendix, how sure is this?",
+          "page": 24,
+          "find": "executable protocols (41.2%) exceed readable text rules (34.6%)"
+        }
+      ],
+      "claims": [
+        {
+          "text": "Rules the system enforces reached 41.2%, against 34.6% for rules written as text.",
+          "page": 24,
+          "quote": "executable protocols (41.2%) exceed readable text rules (34.6%)"
+        }
+      ],
+      "aid": "The authors did not run this test. They report it from another study, called Relic.\n\nA team member was replaced by a newcomer. With no rules passed on, 25.4% of the tasks were completed. With rules written as text it was 34.6%. With rules the system enforces it was 41.2%.\n\nBoth kinds of rule helped. The step from text to enforced rules is less certain: its real size could be anywhere from 0.7 to 15.6 points.\n\nOther studies in the survey show how far there is to go. In one simulated company, 16.0% of runs survived for 132 months.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Which part of the result is less certain?",
+        "choices": [
+          [
+            "How much better enforced rules are than written ones.",
+            true
+          ],
+          [
+            "That any rules help.",
+            false
+          ],
+          [
+            "That a member was replaced.",
+            false
+          ],
+          [
+            "That tasks were counted.",
+            false
+          ]
+        ],
+        "why": "The gap between 34.6% and 41.2% has a wide range, from 0.7 to 15.6 points.",
+        "hint": "Look for the wide range."
+      },
+      "prediction": {
+        "prompt": "A newcomer gets the team’s rules as a text to read. Does that bring most of the benefit?",
+        "options": [
+          "Yes, more than half of it.",
+          "No, only enforced rules help."
+        ],
+        "correct": 0,
+        "why": "Text rules raised completed tasks from 25.4% to 34.6%. Enforcing them brought 41.2%."
+      }
+    },
+    {
+      "id": "new",
+      "title": "Treat it as a map",
+      "minutes": 5,
+      "read": [
+        {
+          "label": "Section 5.3, how far the results reach",
+          "page": 17,
+          "find": "conditional mechanism demonstrations rather than a universal domain-invariant ranking"
+        },
+        {
+          "label": "Section 8, conclusion",
+          "page": 21,
+          "find": "8. Conclusion"
+        },
+        {
+          "label": "Section 5.4, team size",
+          "page": 18,
+          "find": "under illustrative parameters"
+        }
+      ],
+      "claims": [
+        {
+          "text": "No system in the survey has all seven abilities the authors ask for.",
+          "page": 21,
+          "quote": "no integrated system yet satisfies all seven capability dimensions"
+        },
+        {
+          "text": "The results come from separate studies and do not form a ranking.",
+          "page": 17,
+          "quote": "conditional mechanism demonstrations rather than a universal domain-invariant ranking"
+        }
+      ],
+      "aid": "This paper argues for a goal and draws a map. It sorts existing work and suggests how to judge a system by two questions: how much does it do alone, and how well is it checked? It does not build or test a new system.\n\nThe numbers come from different studies with different tasks, so you cannot put them in one ranking. The curves about the best team size use made-up settings to show the shape.\n\nThe name promises a lot. By the authors’ own account, nobody has built such an organization yet.",
+      "check": {
+        "kind": "choice",
+        "prompt": "What can you take from this paper today?",
+        "choices": [
+          [
+            "Ideas to test in your own team of agents.",
+            true
+          ],
+          [
+            "A finished system to install.",
+            false
+          ],
+          [
+            "The best team size.",
+            false
+          ],
+          [
+            "A ranking of all agent systems.",
+            false
+          ]
+        ],
+        "why": "It offers a way to think and points to studies. You would have to test the ideas on your own work.",
+        "hint": "Did the authors build something?"
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Try a new case from memory",
+      "minutes": 3,
+      "recall": true,
+      "aid": "",
+      "check": {
+        "kind": "number",
+        "prompt": "Each step works 90% of the time. How many of 100 projects survive two steps in a row?",
+        "answer": 81,
+        "tolerance": 0.01,
+        "why": "0.9 × 0.9 = 0.81.",
+        "hint": "Multiply the two chances."
+      }
+    }
+  ]
+}

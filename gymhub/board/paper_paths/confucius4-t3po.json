@@ -1,0 +1,229 @@
+{
+  "id": "confucius4-t3po",
+  "title": "Confucius4-T3PO",
+  "full": "Confucius4-T3PO: simulTaneous Translation via pareTo Policy Optimization",
+  "authors": "Lixin Wu, Yunfei Liu et al. · 2026",
+  "arxiv": "2612.36232",
+  "pdf": "https://arxiv.org/pdf/2612.36232",
+  "topic": "llm",
+  "blurb": "An interpreter starts before the sentence is over. Wait too long and you fall behind. Start too soon and you cannot take it back.",
+  "claimsNote": "(as stated in the paper; quotes checked against the PDF, results not re-run by GymHub)",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "Speak before the sentence ends",
+      "minutes": 5,
+      "read": [
+        [
+          "Section 1, introduction",
+          1
+        ],
+        [
+          "Section 3.1, reading and writing",
+          3
+        ]
+      ],
+      "claims": [
+        [
+          "Waiting gives more context. Starting early risks a mistake that cannot be fixed.",
+          1,
+          "committing earlier reduces waiting but risks errors that cannot be revised"
+        ]
+      ],
+      "aid": "An interpreter hears “I did not say that she stole the money”. After four words it is unclear what was not said. Start now and the translation may be wrong. Wait and the listener falls behind.\n\nA model for live translation faces the same choice after every piece of text. **Read** more, or **write** a bit of translation. What it has written stays.\n\nThis model works from text to text. It does not listen to sound.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Why not simply wait until the sentence is over?",
+        "why": "Live translation has two goals, to be right and to be soon.",
+        "choices": [
+          [
+            "The model would forget the start.",
+            false
+          ],
+          [
+            "The listener would fall behind.",
+            true
+          ],
+          [
+            "Waiting makes the text shorter.",
+            false
+          ],
+          [
+            "Long sentences cannot be translated.",
+            false
+          ]
+        ],
+        "hint": "What is the other goal besides being right?"
+      }
+    },
+    {
+      "id": "method",
+      "title": "Reward good translations that are also quick",
+      "minutes": 9,
+      "read": [
+        [
+          "Section 5.2, ranking the tries",
+          10
+        ],
+        [
+          "Section 4.1.1, making the examples",
+          5
+        ],
+        [
+          "Section 6.1, how waiting is measured",
+          12
+        ]
+      ],
+      "claims": [
+        [
+          "Ranking alone can favor a bad translation just because it is very fast.",
+          10,
+          "Pareto ranking can favor poor but extremely fast translations"
+        ],
+        [
+          "So a try must also reach the middle quality of its group.",
+          10,
+          "introduces a median quality-floor rule on top of the standard dominance relation"
+        ]
+      ],
+      "aid": "First the model learns from examples cut into small pieces, so that it sees when to write.\n\nThen it translates the same text many times and compares its tries. One try beats another if it is better **and** at least as quick, or quicker **and** at least as good. This way nobody has to decide how many points of quality a word of waiting is worth.\n\nThere is a trap. A terrible translation that comes at once is never beaten on speed. So a try gets full credit only if its quality is at least in the middle of its group.\n\nWaiting is measured in words. If the model writes 6 times during a 24-word sentence, it reads 4 words per piece on average.",
+      "check": {
+        "kind": "number",
+        "prompt": "A sentence has 30 words. The model writes 5 times. How many words does it read per piece on average?",
+        "why": "30 ÷ 5 = 6.",
+        "answer": 6.0,
+        "tolerance": 0.01,
+        "hint": "Divide words by the number of times it writes."
+      }
+    },
+    {
+      "prediction": {
+        "prompt": "The new model waits less than half as long as EAST-8B. Is its translation worse?",
+        "options": [
+          "Yes, clearly.",
+          "No, slightly better."
+        ],
+        "correct": 1,
+        "why": "It scored 86.95 at 4.50 words. EAST-8B scored 85.48 at 10.29."
+      },
+      "id": "results",
+      "title": "Compare quality at the same wait",
+      "minutes": 8,
+      "read": [
+        [
+          "Table 1, against other systems",
+          14
+        ],
+        [
+          "Table 3, turning one knob",
+          15
+        ],
+        [
+          "Section 6.3, the knob",
+          13
+        ]
+      ],
+      "claims": [
+        [
+          "Making the model write sooner lowered quality in all seven tests.",
+          14,
+          "decreases COMET in all seven"
+        ]
+      ],
+      "aid": "On talks translated from English to Chinese the model scored 86.95 for quality and read 4.50 words per piece. EAST-8B, another open model, scored 85.48 and read 10.29 words. So the new model was better and waited less than half as long.\n\nOne setting makes it more or less patient. The hasty setting scored 85.65 at 2.82 words and the patient one 87.57 at 7.93.\n\nThat knob never gives something for nothing. In all seven tests, writing sooner cost quality.",
+      "check": {
+        "kind": "choice",
+        "prompt": "You turn the knob to make the model write sooner. What should you expect?",
+        "why": "In every test, less waiting came with lower quality.",
+        "choices": [
+          [
+            "A somewhat worse translation.",
+            true
+          ],
+          [
+            "No translation.",
+            false
+          ],
+          [
+            "A better translation.",
+            false
+          ],
+          [
+            "The same quality.",
+            false
+          ]
+        ],
+        "hint": "What does more context buy?"
+      }
+    },
+    {
+      "id": "new",
+      "title": "Check what was not timed",
+      "minutes": 5,
+      "read": [
+        [
+          "Section 1, comparing with speech systems",
+          2
+        ],
+        [
+          "Section 7, conclusion",
+          15
+        ]
+      ],
+      "claims": [
+        [
+          "Waiting is counted in words of the original, not in seconds.",
+          2,
+          "source-axis latency projections rather than wall-clock end-to-end latency"
+        ]
+      ],
+      "aid": "Balancing quality and speed by ranking was done before, and so was learning when to read and write. The paper combines them and adds the rule about middle quality.\n\nThe table also includes systems that listen to speech. They have a harder job, because they must first understand the sound. The comparison counts words, not seconds, so it does not tell you which system feels faster.\n\nThe claim that this training beats a simpler reward rests on curves from the training runs. A separate test at the end would be stronger.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Can you conclude that this model answers faster than a speech system?",
+        "why": "The table counts words waited. Time for computing and for recognizing speech is missing.",
+        "choices": [
+          [
+            "No, seconds were not compared.",
+            true
+          ],
+          [
+            "Yes, by half.",
+            false
+          ],
+          [
+            "Yes, text is always faster.",
+            false
+          ],
+          [
+            "Yes, it reads fewer words.",
+            false
+          ]
+        ],
+        "hint": "What unit is used for waiting?"
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Try a new case from memory",
+      "minutes": 3,
+      "recall": true,
+      "aid": "",
+      "check": {
+        "kind": "number",
+        "prompt": "A sentence has 40 words. The model writes 8 times. How many words does it read per piece on average?",
+        "why": "40 ÷ 8 = 5.",
+        "answer": 5.0,
+        "tolerance": 0.01,
+        "hint": "Divide words by the number of times it writes."
+      }
+    }
+  ],
+  "submitted": "2026-12-22",
+  "tags": [
+    "agents"
+  ],
+  "drafted": {
+    "model": "Claude"
+  }
+}

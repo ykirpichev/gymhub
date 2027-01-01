@@ -1,0 +1,231 @@
+{
+  "short": "Position Interpolation",
+  "topic": "llm",
+  "blurb": "A model was trained on 2,048 tokens and you need 8,192. The simplest repair is to squeeze the new places into the old range.",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "Go one step past the training length",
+      "minutes": 5,
+      "read": [
+        {
+          "label": "Section 1, introduction",
+          "page": 1,
+          "find": "This pre-set context window limit is frequently exceeded"
+        },
+        {
+          "label": "Section 2.2, what breaks",
+          "page": 3,
+          "find": "2.2 DIRECT EXTRAPOLATION"
+        }
+      ],
+      "claims": [
+        {
+          "text": "Past the training length the model breaks, even if the answer stands close by.",
+          "page": 3,
+          "quote": "even if the evidences are located at location 2900"
+        }
+      ],
+      "aid": "LLaMA was trained on texts of up to 2,048 tokens. Give it 4,000 and you would expect it to miss the beginning. What happens is worse. At token 3,000 it cannot even use something at token 2,900.\n\nThe reason is how it marks places. **RoPE** turns each word by an angle that depends on its place. Places above 2,048 give combinations of angles the model has never seen, and its attention goes wild.\n\nTraining a new model for long texts costs a fortune. Can the old one be repaired?",
+      "check": {
+        "kind": "choice",
+        "prompt": "The model fails at token 3,000 although the answer is 100 tokens back. What is the cause?",
+        "choices": [
+          [
+            "It never saw places above 2,048 in training.",
+            true
+          ],
+          [
+            "The answer is too far away.",
+            false
+          ],
+          [
+            "The text is too hard.",
+            false
+          ],
+          [
+            "The memory is full.",
+            false
+          ]
+        ],
+        "why": "100 tokens back is close. The unfamiliar place numbers cause the trouble.",
+        "hint": "How far is the answer?"
+      }
+    },
+    {
+      "id": "method",
+      "title": "Squeeze the ruler",
+      "minutes": 8,
+      "read": [
+        {
+          "label": "Figure 1, stretch or squeeze",
+          "page": 2,
+          "find": "An illustration of our Position Interpolation method"
+        },
+        {
+          "label": "Section 2.3, the method",
+          "page": 4,
+          "find": "PROPOSED APPROACH : POSITION INTERPOLATION (PI)"
+        },
+        {
+          "label": "Section 2.3, why it is stable",
+          "page": 5,
+          "find": "Interpolation bound"
+        }
+      ],
+      "claims": [
+        {
+          "text": "Places in the long text are scaled down to fit the range the model knows.",
+          "page": 4,
+          "quote": "we reduce position indices from [0,L′) to [0,L ) to match the original range"
+        },
+        {
+          "text": "Nothing is added to the model.",
+          "page": 5,
+          "quote": "does not introduce extra weight, or modify the model architecture in any way"
+        }
+      ],
+      "aid": "Say the model knows places 0 to 2,048 and your text has 8,192 tokens. That is four times as long. **Divide every place by 4.** Token 8,000 becomes place 2,000, which the model knows. Token 8,001 becomes 2,000.25.\n\nPlaces with fractions are fine, because RoPE can turn by any angle. The model has seen the angles for 2,000 and 2,001, and 2,000.25 lies between them. Reaching between known points is safer than reaching beyond them.\n\nNeighbors are now closer together than before. So the model gets a short extra training to adjust.",
+      "check": {
+        "kind": "number",
+        "prompt": "A model knows 2,048 places. You stretch it to 16,384, which is 8 times as many. Which place does token 8,000 get?",
+        "answer": 1000,
+        "tolerance": 0.01,
+        "why": "8,000 ÷ 8 = 1,000.",
+        "hint": "Divide by the stretch."
+      }
+    },
+    {
+      "id": "results",
+      "title": "Hide a number in a long text",
+      "minutes": 8,
+      "read": [
+        {
+          "label": "Table 4, how far it can reach",
+          "page": 9,
+          "find": "Table 4: Effective context window sizes after fine-tuning"
+        },
+        {
+          "label": "Table 1, long books",
+          "page": 7,
+          "find": "Table 1: Evaluation perplexity on PG19 dataset"
+        },
+        {
+          "label": "Table 5, the old skills",
+          "page": 10,
+          "find": "Table 5: Zero-shot performance on a subset of LLaMA Benchmarks"
+        }
+      ],
+      "claims": [
+        {
+          "text": "Ordinary extra training moved the reach only from 2,048 to 2,560, after more than 10,000 steps.",
+          "page": 9,
+          "quote": "from 2048 to 2560, even after fine-tuning for more than 10000 steps"
+        },
+        {
+          "text": "On the original short tasks the models stretched to 8,192 lost up to 2%.",
+          "page": 9,
+          "quote": "with a degradation of up to 2% on the benchmark tasks"
+        }
+      ],
+      "aid": "The test hides a five-digit number in a long, dull text and asks for it. How far back can the model find it?\n\nOrdinary extra training on longer texts got to 2560 tokens after 10,000 steps. With squeezed places the model reached the full 8192 after only 200 steps. The same worked up to 32,768.\n\n“Reach” is a mild measure here: the number has to be found in at least 20% of the tries.\n\nThere is a price for short texts. On one set of yes-or-no questions the score fell from 76.1 to 64.7 for the version stretched to 32,768.",
+      "check": {
+        "kind": "choice",
+        "prompt": "What did squeezing the places cost?",
+        "choices": [
+          [
+            "Some skill on short texts.",
+            true
+          ],
+          [
+            "A larger model.",
+            false
+          ],
+          [
+            "Twenty times more training.",
+            false
+          ],
+          [
+            "All skill on long texts.",
+            false
+          ]
+        ],
+        "why": "On BoolQ the most stretched version fell from 76.1 to 64.7.",
+        "hint": "Look at the original short tasks."
+      },
+      "prediction": {
+        "prompt": "Ordinary extra training ran for 10,000 steps on longer texts. Did the model reach 8,192 tokens?",
+        "options": [
+          "No, only 2,560.",
+          "Yes, it had enough practice."
+        ],
+        "correct": 0,
+        "why": "With squeezed places it took 200 steps. The place numbers were the obstacle, not the amount of practice."
+      }
+    },
+    {
+      "id": "new",
+      "title": "See what gets crowded",
+      "minutes": 5,
+      "read": [
+        {
+          "label": "Section 3.2, the small loss",
+          "page": 6,
+          "find": "forces position encodings in original context window to reside in a much narrower region"
+        },
+        {
+          "label": "Section 1, others had the idea too",
+          "page": 3,
+          "find": "Concurrent work."
+        }
+      ],
+      "claims": [
+        {
+          "text": "Squeezing pushes the old places into a narrower space.",
+          "page": 6,
+          "quote": "forces position encodings in original context window to reside in a much narrower region"
+        }
+      ],
+      "aid": "Others found the same trick at the same time, and the authors mention a blog post by kaiokendev. This paper adds tests with models of up to 65 billion parameters and a reason why it is stable.\n\nThe weak point is that **everything** is squeezed equally. Near neighbors, which used to be one place apart, may now be an eighth of a place apart. Word order in short phrases gets harder to see. The more you stretch, the worse it gets.\n\nThat is where YaRN and LongRoPE begin. Both ask which parts really need squeezing.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Which text suffers most when all places are squeezed by 16?",
+        "choices": [
+          [
+            "A short one where the exact word order matters.",
+            true
+          ],
+          [
+            "A long one with a repeated word.",
+            false
+          ],
+          [
+            "A list of random numbers.",
+            false
+          ],
+          [
+            "An empty one.",
+            false
+          ]
+        ],
+        "why": "Neighbors are now only a sixteenth of a place apart, so their order is harder to tell.",
+        "hint": "What happens to words that stand side by side?"
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Try a new case from memory",
+      "minutes": 3,
+      "recall": true,
+      "aid": "",
+      "check": {
+        "kind": "number",
+        "prompt": "A model knows 2,048 places. You stretch it to 8,192, which is 4 times as many. Which place does token 6,000 get?",
+        "answer": 1500,
+        "tolerance": 0.01,
+        "why": "6,000 ÷ 4 = 1,500.",
+        "hint": "Divide by the stretch."
+      }
+    }
+  ]
+}

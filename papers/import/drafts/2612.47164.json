@@ -1,0 +1,226 @@
+{
+  "short": "WoRV-0",
+  "topic": "robotics",
+  "blurb": "A robot sees something once and needs it later. Practice in simulation teaches a 9B model to remember, think and move.",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "Remember what you can no longer see",
+      "minutes": 5,
+      "read": [
+        {
+          "label": "Section 1, introduction",
+          "page": 3,
+          "find": "1 Introduction"
+        },
+        {
+          "label": "Section 3.2, memory",
+          "page": 5,
+          "find": "3.2 Reasoning and Memory"
+        }
+      ],
+      "claims": [
+        {
+          "text": "The model writes down facts it may need later, even after they are out of sight.",
+          "page": 5,
+          "quote": "WoRV-0 records facts that may inform later decisions"
+        }
+      ],
+      "aid": "A robot watches you hide a key under the left cup. Then a cloth covers the table. A minute later you ask for the key.\n\nThe camera now shows only a cloth. A robot that acts on the current picture has to guess.\n\nWoRV-0 is a language model with 9 billion parameters that controls robot arms by writing text. It looks at pictures, writes a short note about what matters, thinks, and then writes the next movement.",
+      "check": {
+        "kind": "choice",
+        "prompt": "The cups are covered. What does the robot need to find the key?",
+        "choices": [
+          [
+            "A note it made while it could still see.",
+            true
+          ],
+          [
+            "A sharper camera.",
+            false
+          ],
+          [
+            "A stronger arm.",
+            false
+          ],
+          [
+            "A shorter instruction.",
+            false
+          ]
+        ],
+        "why": "The current picture no longer holds the answer.",
+        "hint": "Is the answer still in the picture?"
+      }
+    },
+    {
+      "id": "method",
+      "title": "Plan the move and the next look",
+      "minutes": 8,
+      "read": [
+        {
+          "label": "Section 3.3, how a move is written",
+          "page": 5,
+          "find": "3.3 Adaptive Keypose"
+        },
+        {
+          "label": "Section 4.1, making the training examples",
+          "page": 6,
+          "find": "4.1 Generating Expert Demonstrations"
+        }
+      ],
+      "claims": [
+        {
+          "text": "Describing every tiny step in text is expensive. Asking the model again at every point is slow.",
+          "page": 5,
+          "quote": "Writing every control step in text makes long motions expensive to describe"
+        },
+        {
+          "text": "A command names the path, the arrival times and the latest time for the next look.",
+          "page": 5,
+          "quote": "The model specifies the path (a), arrival times (b) and the next observation deadline (c)"
+        }
+      ],
+      "aid": "One answer from the model can cover a whole movement: where to go, when to arrive and **when to look again**. Lifting a cup is safe, so the next look can wait. Sliding a key into a lock is not, so the robot looks soon.\n\nWith our own numbers: a move takes 6 seconds and the next look comes after 2. The first 2 seconds run as planned. The other 4 can still change.\n\nThe training examples come from a simulator. A program that knows the right answer acts them out, and the record includes what it saw, noted and decided.",
+      "check": {
+        "kind": "number",
+        "prompt": "A move takes 9 seconds. The robot looks again after 3. How many seconds of the plan can still change after that look?",
+        "answer": 6,
+        "tolerance": 0.01,
+        "why": "9 − 3 = 6.",
+        "hint": "Take away the part that has already run."
+      }
+    },
+    {
+      "id": "results",
+      "title": "Compare robots with equal practice",
+      "minutes": 8,
+      "read": [
+        {
+          "label": "Table 3, memory tasks",
+          "page": 9,
+          "find": "Table 3. RoboMMEtest success"
+        },
+        {
+          "label": "Table 4, thinking and acting",
+          "page": 9,
+          "find": "Table 4. Mind2Act WorldClean scores"
+        },
+        {
+          "label": "Table 6, time per task",
+          "page": 10,
+          "find": "Table 6. LIBERO-PRO inference"
+        }
+      ],
+      "claims": [
+        {
+          "text": "WoRV-0 solved 745 of 800 memory tasks, after 16K practice examples of that kind.",
+          "page": 9,
+          "quote": "solves 745 of 800 test episodes"
+        },
+        {
+          "text": "On tasks that need thinking and acting together it scored 17.7, against 56.7 for thinking alone.",
+          "page": 9,
+          "quote": "Overall Robot control VLMs WoRV-0 Val. 56.7 43.0 17.7 33.8"
+        }
+      ],
+      "aid": "On RoboMME, a set of memory tasks, WoRV-0 succeeded 93.1% of the time. GPT-6 Astra reached 92.1% without any practice on these tasks. PEAR, a robot model three times as large, reached 18.5%, also without practice.\n\nThat last gap says little, because WoRV-0 had practiced and PEAR had not. A fairer rival is LTM-π. It had as much practice and reached 87.5%.\n\nTasks that mix thinking and acting are still hard. There WoRV-0 scored 17.7, while on thinking alone it scored 56.7.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Which rival makes the fairest comparison on the memory tasks?",
+        "choices": [
+          [
+            "LTM-π, which had as much practice.",
+            true
+          ],
+          [
+            "PEAR, which is larger.",
+            false
+          ],
+          [
+            "GPT-6 Astra, which is well known.",
+            false
+          ],
+          [
+            "A robot without a camera.",
+            false
+          ]
+        ],
+        "why": "With equal practice the gap is 93.1% to 87.5%.",
+        "hint": "Who trained on the same kind of task?"
+      },
+      "prediction": {
+        "prompt": "WoRV-0 thinks well and moves well. Will it do as well when a task needs both at once?",
+        "options": [
+          "No, much worse.",
+          "Yes, about the same."
+        ],
+        "correct": 0,
+        "why": "It scored 56.7 on thinking, 43.0 on acting and 17.7 on tasks that need both."
+      }
+    },
+    {
+      "id": "new",
+      "title": "Leave the simulator in mind",
+      "minutes": 5,
+      "read": [
+        {
+          "label": "Section 6, limitations",
+          "page": 11,
+          "find": "6 Discussion and Limitations"
+        },
+        {
+          "label": "Section 5.4, moved objects",
+          "page": 10,
+          "find": "5.4 Can One Model Match Manipulation Specialists?"
+        }
+      ],
+      "claims": [
+        {
+          "text": "In one of the test worlds the simulator stops while the model thinks. The real world keeps moving.",
+          "page": 11,
+          "quote": "the simulator pauses while the model generates a response"
+        }
+      ],
+      "aid": "Letting a language model steer a robot through text was done before. New here are the training examples, which record what the expert remembered and decided, and commands that set the next time to look.\n\nAll three test worlds are simulated, and the model practiced in all three. No real robot was tested.\n\nTime matters too. In one of the worlds everything stops while the model thinks. A real ball would keep rolling.",
+      "check": {
+        "kind": "choice",
+        "prompt": "What is the most useful next test?",
+        "choices": [
+          [
+            "The same model on a real robot, with the clock running.",
+            true
+          ],
+          [
+            "More simulated practice tasks.",
+            false
+          ],
+          [
+            "A longer instruction.",
+            false
+          ],
+          [
+            "A larger picture.",
+            false
+          ]
+        ],
+        "why": "The open questions are whether it works outside the simulator and whether it thinks fast enough.",
+        "hint": "What has not been tried yet?"
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Try a new case from memory",
+      "minutes": 3,
+      "recall": true,
+      "aid": "",
+      "check": {
+        "kind": "number",
+        "prompt": "A move takes 8 seconds. The robot looks again after 3. How many seconds of the plan can still change after that look?",
+        "answer": 5,
+        "tolerance": 0.01,
+        "why": "8 − 3 = 5.",
+        "hint": "Take away the part that has already run."
+      }
+    }
+  ]
+}

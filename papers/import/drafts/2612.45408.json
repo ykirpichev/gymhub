@@ -1,0 +1,221 @@
+{
+  "short": "GWM-Elysium-v1",
+  "topic": "vision",
+  "blurb": "You change your mind in the middle of a live AI video. How does the picture follow without a visible jump?",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "Change your mind mid-video",
+      "minutes": 5,
+      "read": [
+        {
+          "label": "Section 1, introduction",
+          "page": 2,
+          "find": "1 Introduction"
+        },
+        {
+          "label": "Section 3.1, the planner",
+          "page": 7,
+          "find": "3.1 Omni Planner"
+        }
+      ],
+      "claims": [
+        {
+          "text": "Training that scores a fixed stretch of video can mix two different requests.",
+          "page": 2,
+          "quote": "A fixed scoring window can span two distinct instructions"
+        }
+      ],
+      "aid": "Imagine a video that is made while you watch. You type “now put on a red coat”, and the next moments should show it. The person must stay the same, and the movement should carry on.\n\nGWM-Elysium-v1 splits this into two jobs. A **planner** reads your request and keeps a record of what should still be true. A **renderer** makes the video and sound, one short chunk at a time.\n\nThe hard moment is the switch between two requests. This guide follows how the authors trained the renderer to handle it.",
+      "check": {
+        "kind": "choice",
+        "prompt": "You ask for a red coat halfway through. What should stay as it was?",
+        "choices": [
+          [
+            "The person, the place and the movement already under way.",
+            true
+          ],
+          [
+            "Nothing. It is a new video.",
+            false
+          ],
+          [
+            "Only the sound.",
+            false
+          ],
+          [
+            "The old coat.",
+            false
+          ]
+        ],
+        "why": "Only the coat was mentioned. Everything else is still in force.",
+        "hint": "What did you not ask to change?"
+      }
+    },
+    {
+      "id": "method",
+      "title": "Grade one request at a time",
+      "minutes": 9,
+      "read": [
+        {
+          "label": "Figure 10, scoring after a switch",
+          "page": 15,
+          "find": "Scoring an event after an instruction change"
+        },
+        {
+          "label": "Section 3.2.4, training in stages",
+          "page": 12,
+          "find": "3.2.4 Progressive Training"
+        }
+      ],
+      "claims": [
+        {
+          "text": "After a switch, the graders look at the new part together with the last frame before it.",
+          "page": 15,
+          "quote": "The teacher and critic score chunks 5–8 using the last frame of chunk 4 as the first-frame condition"
+        }
+      ],
+      "aid": "The renderer learns from a slower model, the teacher, and a second grader called the critic. Both look at a stretch of video the renderer has made.\n\nSay the stretch covers chunks 1 to 8 and you changed your request at chunk 5. Four chunks follow the old request and four follow the new one. Judging all eight by one request is unfair to the other half.\n\nSo the graders pick one part and judge it by its own request. For the second part they also see **the last frame before the switch**. Without that frame they cannot tell whether the movement carried on or jumped.",
+      "check": {
+        "kind": "number",
+        "prompt": "A graded stretch covers chunks 1 to 8. The new request starts at chunk 4. How many of those chunks still follow the old request?",
+        "answer": 3,
+        "tolerance": 0.01,
+        "why": "Chunks 1, 2 and 3 come before the switch.",
+        "hint": "Count the chunks before number 4."
+      }
+    },
+    {
+      "id": "results",
+      "title": "Look at the seams",
+      "minutes": 7,
+      "read": [
+        {
+          "label": "Table 10, three ways to grade",
+          "page": 28,
+          "find": "Table 10 Interleaved distillation on 238 sessions"
+        },
+        {
+          "label": "Section 4.4.2, results",
+          "page": 29,
+          "find": "Without the pre-switch frame, however, the seam detector flagged nearly every turn boundary"
+        },
+        {
+          "label": "Section 4.5, speed",
+          "page": 29,
+          "find": "4.5 Streaming Inference Efficiency"
+        }
+      ],
+      "claims": [
+        {
+          "text": "Across 238 sessions, visible breaks at a switch fell from 17.5% to 0.6%, and completed requests rose from 53% to 68%.",
+          "page": 3,
+          "quote": "this reduces the seam break rate from 17.5% to 0.6% and raises the content execution rate from 53% to 68%"
+        },
+        {
+          "text": "On two H200 machines a chunk took 442.3 ms, against 708.3 ms of playing time. Sound was not included.",
+          "page": 32,
+          "quote": "In video-only tests on two H200 nodes, the median interval between 17-frame chunks was 442.3ms, within the 708.3ms playback budget"
+        }
+      ],
+      "aid": "The authors counted how often a break showed at a switch, as a share between 0 and 1.\n\nGrading a fixed stretch gave 0.175. Grading one request at a time, without the last frame, was far worse: 0.997, a break at nearly every switch. Adding that single frame brought it down to 0.006.\n\nThe requests themselves were also carried out more often, 0.68 against 0.53.\n\nThe break detector is a simple rule about sudden changes between frames. Whether a request was carried out was judged by a language model.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Grading one request at a time made breaks far more common at first. What was missing?",
+        "choices": [
+          [
+            "A look at the frame just before the switch.",
+            true
+          ],
+          [
+            "A faster computer.",
+            false
+          ],
+          [
+            "A longer video.",
+            false
+          ],
+          [
+            "The old request.",
+            false
+          ]
+        ],
+        "why": "The graders saw only the new part, so nothing told them it should continue from somewhere.",
+        "hint": "What would you need to see to notice a jump?"
+      },
+      "prediction": {
+        "prompt": "If the graders judge only the new part of a video, will the switch look smoother?",
+        "options": [
+          "No, it will jump more often.",
+          "Yes, because the grading is fairer."
+        ],
+        "correct": 0,
+        "why": "Breaks went from 0.175 to 0.997. They fell to 0.006 only when the graders also saw the frame before the switch."
+      }
+    },
+    {
+      "id": "new",
+      "title": "Separate the parts of the claim",
+      "minutes": 5,
+      "read": [
+        {
+          "label": "Section 6, limitations",
+          "page": 32,
+          "find": "Limitations and Future Work"
+        },
+        {
+          "label": "Table 5, against other systems",
+          "page": 22,
+          "find": "Quantitative comparison of commercial systems"
+        }
+      ],
+      "claims": [
+        {
+          "text": "You cannot yet interrupt at any moment. Changes take effect at the next chunk.",
+          "page": 32,
+          "quote": "applies control updates at chunk boundaries and has yet to support full-duplex interaction"
+        }
+      ],
+      "aid": "Making video in small chunks and learning from a slower teacher are known methods. New here is grading each request on its own while showing the frame before the switch.\n\nThe paper also reports first places on several benchmarks. There the full system is tested, including a planner that rewrites the prompt. Those tables do not show how much the renderer adds by itself.\n\nThe speed figure needs two machines with eight H200 GPUs each, and it was measured with sound switched off.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Which result supports the grading idea most directly?",
+        "choices": [
+          [
+            "The table that changes only how the stretch is graded.",
+            true
+          ],
+          [
+            "First place on a public benchmark.",
+            false
+          ],
+          [
+            "The speed on two machines.",
+            false
+          ],
+          [
+            "The number of tasks it covers.",
+            false
+          ]
+        ],
+        "why": "In that table all three fast versions start from the same model and are tested on the same sessions.",
+        "hint": "Look for a comparison where one thing changes."
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Try a new case from memory",
+      "minutes": 3,
+      "recall": true,
+      "aid": "",
+      "check": {
+        "kind": "number",
+        "prompt": "A graded stretch covers chunks 1 to 10. The new request starts at chunk 4. How many chunks follow the new request?",
+        "answer": 7,
+        "tolerance": 0.01,
+        "why": "Chunks 4 to 10 are seven chunks.",
+        "hint": "Count from 4 up to and including 10."
+      }
+    }
+  ]
+}

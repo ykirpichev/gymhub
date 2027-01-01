@@ -1,0 +1,239 @@
+{
+  "id": "sketchinbetween",
+  "title": "SketchInbetween",
+  "full": "Learning Motion Correspondence for Generative Line-Art Inbetweening",
+  "authors": "Yinhan Zhang, Xuyi Yang et al. · 2026",
+  "arxiv": "2612.47616",
+  "pdf": "https://arxiv.org/pdf/2612.47616",
+  "topic": "vision",
+  "blurb": "An animator draws the first and the last pose. A model fills in the drawings between them, and the lines have to stay whole.",
+  "claimsNote": "(as stated in the paper; quotes checked against the PDF, results not re-run by GymHub)",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "Draw what happens in between",
+      "minutes": 5,
+      "read": [
+        [
+          "Section 1, introduction",
+          2
+        ],
+        [
+          "Figure 2, why it is hard",
+          2
+        ]
+      ],
+      "claims": [
+        [
+          "Key drawings show the poses. The drawings in between show how the action unfolds.",
+          2,
+          "while in-between drawings determine how the action unfolds"
+        ]
+      ],
+      "aid": "In the first drawing an arm hangs down. In the last one it is raised. Someone has to draw the frames in between, often dozens of them.\n\nThe simplest way moves every point in a straight line. But an arm swings around the shoulder. On a straight path it would shrink halfway and grow again.\n\nLine drawings make it harder. Most of the paper is empty, one line looks much like another, and a small error leaves a gap that everybody sees.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Why does a straight path look wrong for a raised arm?",
+        "why": "The hand swings around the shoulder. A straight line cuts the corner.",
+        "choices": [
+          [
+            "The last pose is missing.",
+            false
+          ],
+          [
+            "The drawing has no color.",
+            false
+          ],
+          [
+            "The arm is too heavy.",
+            false
+          ],
+          [
+            "The hand should move along a curve.",
+            true
+          ]
+        ],
+        "hint": "How does your own hand move?"
+      }
+    },
+    {
+      "id": "method",
+      "title": "Fix the ends and bend the path",
+      "minutes": 9,
+      "read": [
+        [
+          "Section 3.1, guessing the paths",
+          4
+        ],
+        [
+          "Figure 4, straight line plus bend",
+          5
+        ],
+        [
+          "Section 3.3, learning from the picture",
+          6
+        ]
+      ],
+      "claims": [
+        [
+          "The path always starts and ends where it should.",
+          5,
+          "learning a curved motion cannot displace the region-level endpoint"
+        ],
+        [
+          "Lines are carried over from both drawings, the first and the last.",
+          6,
+          "blend features from both drawings along each pre"
+        ]
+      ],
+      "aid": "The model picks points on the lines and finds where they end up. Then it guesses the path in two parts: **a straight line plus a bend**. The bend is zero at both ends, so the start and the end stay exact.\n\nIf a point goes from height 20 to height 40, the straight line puts it at 30 halfway. A bend of 12 lifts it to 42.\n\nA video model then draws the frames along these paths, using both drawings. Path and picture **learn together**. If a line breaks in the finished frame, the path is corrected too.\n\nThe same paths also show which parts of the frames belong together, so the model can skip half of the comparisons.",
+      "check": {
+        "kind": "number",
+        "prompt": "A point goes from height 10 to height 30. Halfway, the bend adds 8. At what height is the point?",
+        "why": "The straight line gives 20, and 20 + 8 = 28.",
+        "answer": 28.0,
+        "tolerance": 0.01,
+        "hint": "Find the middle of the straight line first."
+      }
+    },
+    {
+      "prediction": {
+        "prompt": "Two drawings, start and end. Does it help to guess the paths before drawing?",
+        "options": [
+          "Yes, a lot.",
+          "No, the video model knows them."
+        ],
+        "correct": 0,
+        "why": "Without paths the distance to the real lines was 53.55, with them 21.73."
+      },
+      "id": "results",
+      "title": "Take the paths away",
+      "minutes": 8,
+      "read": [
+        [
+          "Table 2, one part removed at a time",
+          9
+        ],
+        [
+          "Table 1, two sets of drawings",
+          8
+        ],
+        [
+          "Section 5, what people said",
+          9
+        ]
+      ],
+      "claims": [
+        [
+          "With the guessed paths the lines were much closer to the real ones.",
+          7,
+          "Predicted trajectories reduce CD by59.42%rel"
+        ],
+        [
+          "On the other set of drawings, an older method placed the lines more exactly.",
+          7,
+          "The graphics-based methods obtain lower Chamfer distances"
+        ]
+      ],
+      "aid": "The measure is how far the drawn lines are from the real ones. **Lower is better.**\n\nWithout paths the distance was 53.55. With paths it was 21.73. The next-best method on this set had 55.70.\n\nOn a second set, ML240, it looks different. There the new method got 46.13, and the older AnimeInbet 23.87. The new one was ahead in keeping the character the same from frame to frame.\n\nPeople rated the result 3.86 out of 5, and the best rival 2.73.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Did the new method place the lines best on both sets?",
+        "why": "On ML240 it had 46.13 and AnimeInbet 23.87. Lower is better.",
+        "choices": [
+          [
+            "Only without paths.",
+            false
+          ],
+          [
+            "No, on ML240 older methods were closer.",
+            true
+          ],
+          [
+            "No, on neither.",
+            false
+          ],
+          [
+            "Yes, on both.",
+            false
+          ]
+        ],
+        "hint": "Compare the two sets in Table 1."
+      }
+    },
+    {
+      "id": "new",
+      "title": "Read the small print of the survey",
+      "minutes": 5,
+      "read": [
+        [
+          "Section 5, how sure is the survey?",
+          10
+        ],
+        [
+          "Section 6, hard cases",
+          11
+        ]
+      ],
+      "claims": [
+        [
+          "After correcting for the many comparisons, none was statistically certain.",
+          10,
+          "none of the 135 comparisons reached statistical significance after Holm correction"
+        ],
+        [
+          "A new character who enters in between is hard to get right.",
+          11,
+          "A newly visible subject has limited correspon"
+        ]
+      ],
+      "aid": "Guiding a video model with paths was known. New is that the paths learn from the finished picture, and that the same paths save computing.\n\nThe survey had 11 rating sessions. All the averages favor the new method. After correcting for 135 comparisons, none of the differences is statistically certain.\n\nSkipping half of the comparisons is not entirely free either. The distance went from 21.73 to 28.22, and the rating from 3.86 to 3.68.\n\nIf someone walks in who is missing from the first drawing, the model has to invent them. Extra drawings in between help.",
+      "check": {
+        "kind": "choice",
+        "prompt": "The survey average is 3.86 against 2.73. What is missing?",
+        "why": "With 11 sessions and 135 comparisons, no difference passed the strict test.",
+        "choices": [
+          [
+            "A second drawing.",
+            false
+          ],
+          [
+            "A scale.",
+            false
+          ],
+          [
+            "Enough sessions to be statistically sure.",
+            true
+          ],
+          [
+            "A rating of the rival.",
+            false
+          ]
+        ],
+        "hint": "How many sessions were there?"
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Try a new case from memory",
+      "minutes": 3,
+      "recall": true,
+      "aid": "",
+      "check": {
+        "kind": "number",
+        "prompt": "A point goes from height 20 to height 60. Halfway, the bend adds 5. At what height is the point?",
+        "why": "The straight line gives 40, and 40 + 5 = 45.",
+        "answer": 45.0,
+        "tolerance": 0.01,
+        "hint": "Find the middle of the straight line first."
+      }
+    }
+  ],
+  "submitted": "2026-12-30",
+  "tags": [
+    "ai-infra"
+  ],
+  "drafted": {
+    "model": "Claude"
+  }
+}

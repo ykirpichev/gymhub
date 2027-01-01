@@ -1,0 +1,236 @@
+{
+  "short": "Youtu-VL-GUI",
+  "topic": "agents",
+  "blurb": "A small model works a computer the way you do, with screen, mouse and keyboard. It learned from tasks that were only half done.",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "Work with the screen alone",
+      "minutes": 5,
+      "read": [
+        {
+          "label": "Section 1, introduction",
+          "page": 2,
+          "find": "1 Introduction"
+        },
+        {
+          "label": "Figure 2, screen only or with commands",
+          "page": 3,
+          "find": "OSWorld scores."
+        }
+      ],
+      "claims": [
+        {
+          "text": "For five open agents, adding typed commands raised the score by 7.1 to 37.1 points.",
+          "page": 2,
+          "quote": "reported Hybrid scores exceed GUI-only scores by 7.1 to 37.1 points"
+        }
+      ],
+      "aid": "There are two ways to let an agent use a computer. It can type commands, or it can look at the screen and use the mouse.\n\nCommands are exact and easy to check. But many programs offer none. The screen works everywhere a person can work, and you can watch and step in.\n\nIt is also harder. Many open agents score well partly because they may use commands as well. The best results with the screen alone came mostly from huge models. This paper tries it with a small one that uses 3 billion of its 35 billion parameters at a time.",
+      "check": {
+        "kind": "choice",
+        "prompt": "What is the advantage of using only the screen?",
+        "choices": [
+          [
+            "It works with programs that offer no commands.",
+            true
+          ],
+          [
+            "It is always more accurate.",
+            false
+          ],
+          [
+            "It needs no model.",
+            false
+          ],
+          [
+            "It is easier to check.",
+            false
+          ]
+        ],
+        "why": "Any program a person can use has a screen. Not every program has commands.",
+        "hint": "Think of a program without commands."
+      }
+    },
+    {
+      "id": "method",
+      "title": "Give credit for part of the work",
+      "minutes": 9,
+      "read": [
+        {
+          "label": "Section 2.2, a fair judge",
+          "page": 6,
+          "find": "Validating the judge."
+        },
+        {
+          "label": "Table 1, four ways a task can end",
+          "page": 7,
+          "find": "Workbook rewards"
+        },
+        {
+          "label": "Section 4.2, partial credit",
+          "page": 12,
+          "find": "Binary rewards versus partial credit."
+        }
+      ],
+      "claims": [
+        {
+          "text": "Changing the original file gives zero, whatever else went well.",
+          "page": 7,
+          "quote": "Keeping the original intact is mandatory, so violating it sets the reward to zero"
+        },
+        {
+          "text": "With partial credit, 87.4% of the groups of attempts could be told apart. With pass or fail it was 34.6%.",
+          "page": 12,
+          "quote": "Scores differ in 2,903 groups (34.6%) with binary rewards and in 7,330 groups (87.4%) with partial credit"
+        }
+      ],
+      "aid": "“Set cell B2 to 12, save a copy as April.xlsx, and leave the original alone.” A program can check each part of this afterwards.\n\nThe agent practices by trying a task eight times and comparing. If only perfect attempts count, all eight often get zero, and there is nothing to compare.\n\nSo each part earns **credit**. A copy without the edit gets half. With 3 of 4 parts done you have 75%. One rule is strict: touch the original and everything is lost.\n\nIn long tasks a judge also marks which step went wrong. A good click early on is not blamed for a mistake at the end.",
+      "check": {
+        "kind": "number",
+        "prompt": "A task has 8 parts of equal value. The agent gets 6 right and breaks no strict rule. What percentage of the credit does it earn?",
+        "answer": 75,
+        "tolerance": 0.01,
+        "why": "6 ÷ 8 = 0.75.",
+        "hint": "Divide the parts done by all parts."
+      }
+    },
+    {
+      "id": "results",
+      "title": "Compare it with where it started",
+      "minutes": 8,
+      "read": [
+        {
+          "label": "Table 4, desktop tasks",
+          "page": 16,
+          "find": "Desktop control scores"
+        },
+        {
+          "label": "Figure 11, how far it got",
+          "page": 17,
+          "find": "Task progress on all 108 OSWorld 2.1 workflows"
+        },
+        {
+          "label": "Table 5, office work and design",
+          "page": 18,
+          "find": "Office and CAD scores"
+        }
+      ],
+      "claims": [
+        {
+          "text": "On a Mac it finished 507 of 676 tasks.",
+          "page": 17,
+          "quote": "completes 507 of 676 task instances on MacAgent"
+        },
+        {
+          "text": "On long tasks it earned some credit on 93 of 108 and at least half on 65.",
+          "page": 17,
+          "quote": "The agent earns nonzero credit on 93 of the 108 workflows and reaches at least half credit on 65"
+        }
+      ],
+      "aid": "On one set of Mac tasks the model finished 75.0%. The model it was built from finished 67.0%. That was the best result among the open models compared. Windows gave 67.5%, where a much larger open model reached 71.9%.\n\nLong tasks show the limits. On 108 workflows with a median of 148.5 turns it scored 56.1 with partial credit. It finished only 20 of them completely.\n\nFor 3D design the score was 11.0. That was high for the group and is still low.",
+      "check": {
+        "kind": "choice",
+        "prompt": "The score on long tasks is 56.1. Does the agent finish about half of them?",
+        "choices": [
+          [
+            "No, it fully finished 20 of 108.",
+            true
+          ],
+          [
+            "Yes, 56 of 100.",
+            false
+          ],
+          [
+            "Yes, 65 of 108.",
+            false
+          ],
+          [
+            "No, it finished none.",
+            false
+          ]
+        ],
+        "why": "The score counts partial work. Full credit came on 20 of the 108 tasks.",
+        "hint": "What does partial credit include?"
+      },
+      "prediction": {
+        "prompt": "The agent scores 56.1 on long tasks. Did it finish more than half?",
+        "options": [
+          "No, far fewer.",
+          "Yes, a little more than half."
+        ],
+        "correct": 0,
+        "why": "Part of a task earns credit too. It finished 20 of 108."
+      }
+    },
+    {
+      "id": "new",
+      "title": "Mind who did the measuring",
+      "minutes": 5,
+      "read": [
+        {
+          "label": "Section 6, where the numbers come from",
+          "page": 16,
+          "find": "All Youtu-VL-GUI scores come from our own runs"
+        },
+        {
+          "label": "Section 8, what is missing",
+          "page": 20,
+          "find": "8 Conclusion and Outlook"
+        }
+      ],
+      "claims": [
+        {
+          "text": "The team ran all tests of its own model itself.",
+          "page": 16,
+          "quote": "All Youtu-VL-GUI scores come from our own runs"
+        },
+        {
+          "text": "It often does much of a long task without finishing it.",
+          "page": 20,
+          "quote": "the agent often completes a large share of intermediate subgoals without finishing the entire task"
+        }
+      ],
+      "aid": "Agents that use only the screen existed, and so did partial credit. What stands out is the care with the tasks: every judge is tested on results that are slightly wrong before it may judge anything.\n\nThe authors measured their own model, and also several of the others when no official number was available. Settings can differ between sources.\n\nPractice on live desktops works only where a program can check the result. “Make this slide look nicer” is not covered.\n\nCode and model were promised, not yet released, when the paper appeared.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Which task fits this kind of training?",
+        "choices": [
+          [
+            "Put the total in cell C10 and save.",
+            true
+          ],
+          [
+            "Make the poster prettier.",
+            false
+          ],
+          [
+            "Find a name everyone likes.",
+            false
+          ],
+          [
+            "Write a moving letter.",
+            false
+          ]
+        ],
+        "why": "A program can look into the file and check the number.",
+        "hint": "Which result can a program check?"
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Try a new case from memory",
+      "minutes": 3,
+      "recall": true,
+      "aid": "",
+      "check": {
+        "kind": "number",
+        "prompt": "A task has 5 parts of equal value. The agent gets 2 right and breaks no strict rule. What percentage of the credit does it earn?",
+        "answer": 40,
+        "tolerance": 0.01,
+        "why": "2 ÷ 5 = 0.4.",
+        "hint": "Divide the parts done by all parts."
+      }
+    }
+  ]
+}

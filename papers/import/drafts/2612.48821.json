@@ -1,0 +1,236 @@
+{
+  "short": "SkyCUA",
+  "topic": "agents",
+  "blurb": "An agent that thinks before every click is careful and slow. This one clicks at once and stops to think only when it is stuck.",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "Count the seconds before each click",
+      "minutes": 5,
+      "read": [
+        {
+          "label": "Section 1, introduction",
+          "page": 1,
+          "find": "1 Introduction"
+        },
+        {
+          "label": "Figure 1, one click in one pass",
+          "page": 1,
+          "find": "Action latency in computer use."
+        }
+      ],
+      "claims": [
+        {
+          "text": "With thinking switched off, the larger model finished 40.78% of the web tasks. With thinking it finished 54.26%.",
+          "page": 1,
+          "quote": "cuts WebArena-282 completion from 54.26% to 40.78%"
+        }
+      ],
+      "aid": "You ask an agent to download the March invoice. It looks at the screen, writes a paragraph about what it sees, and clicks. Then it writes another paragraph for the next click.\n\nMost of these clicks are routine. The writing costs more time than the work, and a moving target is gone before the paragraph ends.\n\nSwitching the thinking off makes the agent fast, and worse. On one set of web tasks it finished 40.78% in place of 54.26%. Can it keep the good decisions without writing them out?",
+      "check": {
+        "kind": "choice",
+        "prompt": "Why not simply switch the thinking off?",
+        "choices": [
+          [
+            "The agent finishes fewer tasks.",
+            true
+          ],
+          [
+            "It clicks more slowly.",
+            false
+          ],
+          [
+            "It can no longer see the screen.",
+            false
+          ],
+          [
+            "It needs a second computer.",
+            false
+          ]
+        ],
+        "why": "Completion fell from 54.26% to 40.78%. Some steps do need thought.",
+        "hint": "Look at the two percentages."
+      }
+    },
+    {
+      "id": "method",
+      "title": "Click fast, think when stuck",
+      "minutes": 9,
+      "read": [
+        {
+          "label": "Section 3.1, two speeds in one model",
+          "page": 4,
+          "find": "3.1 Unified Dual-Speed Architecture"
+        },
+        {
+          "label": "Section 3.3, learning from a teacher that thinks",
+          "page": 5,
+          "find": "3.3 Reasoning Internalization (Stage 3)"
+        },
+        {
+          "label": "Section 3.4, asking for help",
+          "page": 6,
+          "find": "One-step handoff."
+        }
+      ],
+      "claims": [
+        {
+          "text": "The fast part learns from the teacher’s state just before it acts, without reading the teacher’s reasons.",
+          "page": 5,
+          "quote": "extract its hidden state"
+        },
+        {
+          "text": "When the fast part is unsure or makes no progress, the slow part takes over for one step.",
+          "page": 6,
+          "quote": "it invokes the slow policy for one step"
+        }
+      ],
+      "aid": "One model works at two speeds. The **fast** mode picks an action and a place on the screen in a single pass. It writes nothing.\n\nIt learns from a **teacher**, the same model with time to think. The teacher reads a reason and is about to act. The fast mode is trained to reach the same inner state without the reason.\n\nSome steps stay hard. If the fast mode is unsure, or nothing moves forward, the **slow** mode takes one step and may leave a short plan. Then the fast mode goes on.\n\nSay a fast click takes half a second and thinking takes 4 more. Ten clicks with 2 hard ones cost 5 + 8 = 13 seconds.",
+      "check": {
+        "kind": "number",
+        "prompt": "Every click takes 0.5 seconds. Thinking adds 4 seconds. A task has 20 clicks, and 3 of them need thought. How many seconds in all?",
+        "answer": 22,
+        "tolerance": 0.01,
+        "why": "20 × 0.5 = 10, and 3 × 4 = 12. Together 22.",
+        "hint": "Add up the clicks first, then the thinking."
+      }
+    },
+    {
+      "id": "results",
+      "title": "Look for the tasks where thinking wins",
+      "minutes": 8,
+      "read": [
+        {
+          "label": "Table 4, tasks with many steps",
+          "page": 8,
+          "find": "Comparison on multi-step interactive benchmarks"
+        },
+        {
+          "label": "Table 2, games and moving targets",
+          "page": 7,
+          "find": "Reactive tasks and real-time games."
+        },
+        {
+          "label": "Table 6, finding one spot on a screen",
+          "page": 9,
+          "find": "Single-screen grounding."
+        }
+      ],
+      "claims": [
+        {
+          "text": "On web tasks the larger model went from 54.26% to 62.77%, and its time per task from 134.0 to 32.8 seconds.",
+          "page": 8,
+          "quote": "27B completion rises from 54.26% to 62.77% while model time falls from 134.0 to 32.8 seconds"
+        },
+        {
+          "text": "On browser games and puzzles thinking before every step was better at both sizes.",
+          "page": 10,
+          "quote": "WebGames-22 favors native reasoning at both scales"
+        }
+      ],
+      "aid": "On 282 web tasks the larger model finished 62.77%. Thinking before every click gave 54.26%. Time in the model fell from 134.0 to 32.8 seconds per task.\n\nIt was faster in all eight comparisons and better in six. The two losses are both on browser games and puzzles. There the larger model scored 54.55%, against 63.64% with thinking.\n\nReal-time games are mixed too. The models beat another fast agent, Skydive, at clicking targets. In one arena test Skydive scored 807.3 and the best SkyCUA 76.7.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Where did thinking before every step still win?",
+        "choices": [
+          [
+            "On browser games and puzzles.",
+            true
+          ],
+          [
+            "On web tasks.",
+            false
+          ],
+          [
+            "On desktop tasks.",
+            false
+          ],
+          [
+            "On mobile pages.",
+            false
+          ]
+        ],
+        "why": "At both sizes the game and puzzle scores were lower with SkyCUA.",
+        "hint": "Look for the minus signs in Table 4."
+      },
+      "prediction": {
+        "prompt": "Can an agent get faster and finish more web tasks at once?",
+        "options": [
+          "Yes, here it did.",
+          "No, speed always costs quality."
+        ],
+        "correct": 0,
+        "why": "On the web tasks it rose from 54.26% to 62.77% and took about a quarter of the time."
+      }
+    },
+    {
+      "id": "new",
+      "title": "Check what the clock leaves out",
+      "minutes": 5,
+      "read": [
+        {
+          "label": "Section 4.1, how time is counted",
+          "page": 7,
+          "find": "Evaluation protocol."
+        },
+        {
+          "label": "Section 5, open questions",
+          "page": 10,
+          "find": "5 Discussion and Future Directions"
+        }
+      ],
+      "claims": [
+        {
+          "text": "The time covers the model only. Waiting for the computer is not counted.",
+          "page": 7,
+          "quote": "exclude environment delays from model time"
+        },
+        {
+          "text": "How an agent can decide by itself when to think is still open.",
+          "page": 10,
+          "quote": "understand how agents can autonomously determine when to reason"
+        }
+      ],
+      "aid": "Fast agents and agents that ask a larger model for help both existed. Here both speeds share one frozen model, and the slow part steps in for a single action.\n\nThe times count the model only. Pages that load slowly still load slowly, so your task will not be four times as fast from start to finish.\n\nSpeed also has a price for single clicks. On one test with tiny targets the smaller model dropped by 10.25 points.\n\nThe arcade scores come from one round per game. Read them as a demonstration.",
+      "check": {
+        "kind": "choice",
+        "prompt": "The model is four times as fast. Is the whole task?",
+        "choices": [
+          [
+            "Not necessarily, pages still need time to load.",
+            true
+          ],
+          [
+            "Yes, always.",
+            false
+          ],
+          [
+            "Yes, if it is a web task.",
+            false
+          ],
+          [
+            "No, it is slower.",
+            false
+          ]
+        ],
+        "why": "The paper leaves waiting for the computer out of its times.",
+        "hint": "What did the clock measure?"
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Try a new case from memory",
+      "minutes": 3,
+      "recall": true,
+      "aid": "",
+      "check": {
+        "kind": "number",
+        "prompt": "Every click takes 0.5 seconds. Thinking adds 4 seconds. A task has 30 clicks, and 2 of them need thought. How many seconds in all?",
+        "answer": 23,
+        "tolerance": 0.01,
+        "why": "30 × 0.5 = 15, and 2 × 4 = 8. Together 23.",
+        "hint": "Add up the clicks first, then the thinking."
+      }
+    }
+  ]
+}

@@ -1,0 +1,239 @@
+{
+  "id": "ruler",
+  "title": "RULER",
+  "full": "RULER: What's the Real Context Size of Your Long-Context Language Models?",
+  "authors": "Cheng-Ping Hsieh, Simeng Sun et al. · 2024",
+  "arxiv": "2404.06654",
+  "pdf": "https://arxiv.org/pdf/2404.06654",
+  "topic": "evaluation",
+  "blurb": "The label says 128K tokens. How much of that can the model really use? RULER measures, and finding one hidden number is not enough.",
+  "claimsNote": "(as stated in the paper; quotes checked against the PDF, results not re-run by GymHub)",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "Doubt the number on the label",
+      "minutes": 5,
+      "read": [
+        [
+          "Section 1, introduction",
+          1
+        ],
+        [
+          "Table 1, other long tests",
+          2
+        ]
+      ],
+      "claims": [
+        [
+          "Finding one hidden fact tests only a shallow kind of understanding.",
+          1,
+          "this simple retrieval-based test is indicative of only a superficial form of long-context understanding"
+        ]
+      ],
+      "aid": "A model claims to read 128K tokens. How would you check?\n\nThe usual test hides one sentence in a long text and asks for it. It is called **a needle in a haystack**. Most models pass almost perfectly.\n\nBut searching is the easy part. Real work means following a thread through many pages, counting, or ignoring things that look nearly right. RULER adds tasks like these and makes them as long as you want.",
+      "check": {
+        "kind": "choice",
+        "prompt": "A model finds one hidden sentence in 100 pages. What do you know?",
+        "why": "The test checks one skill. The others need their own tests.",
+        "choices": [
+          [
+            "It can count words in them.",
+            false
+          ],
+          [
+            "It can follow a story through them.",
+            false
+          ],
+          [
+            "It can search for one item.",
+            true
+          ],
+          [
+            "It understands all 100 pages.",
+            false
+          ]
+        ],
+        "hint": "What did the task ask for?"
+      }
+    },
+    {
+      "id": "method",
+      "title": "Make the haystack fight back",
+      "minutes": 9,
+      "read": [
+        [
+          "Section 3.1, harder needles",
+          4
+        ],
+        [
+          "Section 3.2, follow the thread",
+          5
+        ],
+        [
+          "Section 4, how long is long enough?",
+          6
+        ]
+      ],
+      "claims": [
+        [
+          "One task passes a value from name to name and asks for all the names that hold it.",
+          5,
+          "The objective is to return all variable names pointing to the same value V"
+        ],
+        [
+          "A length counts as usable if the model beats what Llama2-7B does at 4K.",
+          6,
+          "We use the performance of Llama2-7b model at the 4K context length as the threshold"
+        ]
+      ],
+      "aid": "There are 13 tasks in four groups. **Search**, with several needles or false ones. **Follow**, where a value is handed on. **Count**, for example the most common words. And **answer questions** with many useless pages mixed in.\n\nHere is the one about following. Somewhere it says X1 = 12345. Much later, X2 = X1. Later still, X3 = X2. Which names hold 12345? You need all three. Other chains with other values are there to mislead.\n\nThe texts are made by a program, so any length is possible and memorized knowledge helps less.",
+      "check": {
+        "kind": "number",
+        "prompt": "There are 3 chains with 4 names each. You are asked about one of them. How many names belong to the other chains?",
+        "why": "The other 2 chains have 4 names each.",
+        "answer": 8.0,
+        "tolerance": 0.01,
+        "hint": "Leave out the chain you were asked about."
+      }
+    },
+    {
+      "prediction": {
+        "prompt": "A model finds a hidden sentence almost perfectly at 128K tokens. Will it do well on the other tasks at that length?",
+        "options": [
+          "Yes, it can read that far.",
+          "Usually not."
+        ],
+        "correct": 1,
+        "why": "Nearly all 17 models passed the simple test, and almost all fell below the bar before the length they claimed."
+      },
+      "id": "results",
+      "title": "Read the row from left to right",
+      "minutes": 8,
+      "read": [
+        [
+          "Table 3, 17 models",
+          7
+        ],
+        [
+          "Section 5, how models fail",
+          8
+        ],
+        [
+          "Section 4, main results",
+          6
+        ]
+      ],
+      "claims": [
+        [
+          "All models claimed at least 32K tokens. Only half handled that length well.",
+          1,
+          "only half of them can maintain satisfactory performance at the length of 32K"
+        ],
+        [
+          "At 128K one model mostly copied an example instead of doing the task.",
+          8,
+          "Over 80% of Yi’s output in the CWE task at 128K is simply a string copied from the one-shot example"
+        ]
+      ],
+      "aid": "GPT-4 scored 96.6 with texts of 4K tokens and 81.2 at 128K. It claimed 128K. Measured by RULER’s bar of 85.6, its usable length was 64K.\n\nMixtral-8x22B fell further, from 95.6 to 31.7. But 128K is beyond the 64K it claimed. Gemini-1.5-Pro barely moved, from 96.7 to 94.4.\n\nNearly all of these models had passed the simple needle test. They failed in other ways: they took a false needle, listed only some of the answers, or copied an example.\n\nThese are models from 2024. Newer ones will score differently, and the method still works.",
+      "check": {
+        "kind": "choice",
+        "prompt": "A model claims 128K tokens and its usable length is 64K. What does that mean?",
+        "why": "It still accepts 128K tokens. The results there are worse than Llama2-7B with 4K tokens.",
+        "choices": [
+          [
+            "Above 64K it fell below the bar.",
+            true
+          ],
+          [
+            "Its maker measured in words.",
+            false
+          ],
+          [
+            "It forgets everything after 64K.",
+            false
+          ],
+          [
+            "It refuses longer texts.",
+            false
+          ]
+        ],
+        "hint": "What is the bar?"
+      }
+    },
+    {
+      "id": "new",
+      "title": "Remember what a ruler cannot measure",
+      "minutes": 5,
+      "read": [
+        [
+          "Section 8, limitations",
+          10
+        ],
+        [
+          "Section 6, does longer training help?",
+          9
+        ]
+      ],
+      "claims": [
+        [
+          "The authors could not check whether the tasks stand for real work.",
+          10,
+          "prevents us from verifying the validity of these proxies"
+        ],
+        [
+          "They say RULER should not replace more realistic tests.",
+          10,
+          "it should not be preferred over more realistic settings"
+        ]
+      ],
+      "aid": "Long tests existed before. RULER’s strength is that length and difficulty can be set separately, so you can see when a model starts to fail.\n\nThe tasks are artificial. Nobody counts made-up words for a living, and the authors say they could not check how well the tasks predict real use.\n\nThe bar is a choice too. With another reference model, 64K might become 32K or 128K.\n\nThis closes the circle with RoPE, YaRN and LongRoPE. They make a model **accept** longer texts. RULER asks if it can **use** them. Longer training did not always help here.",
+      "check": {
+        "kind": "choice",
+        "prompt": "You need a model for long contracts. How should you use RULER?",
+        "why": "It finds weak models quickly. Whether a good one can handle your contracts needs its own test.",
+        "choices": [
+          [
+            "Only for short contracts.",
+            false
+          ],
+          [
+            "As a first check, followed by tests on your own contracts.",
+            true
+          ],
+          [
+            "Not at all.",
+            false
+          ],
+          [
+            "As the only test.",
+            false
+          ]
+        ],
+        "hint": "What do the authors say about real tasks?"
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Try a new case from memory",
+      "minutes": 3,
+      "recall": true,
+      "aid": "",
+      "check": {
+        "kind": "number",
+        "prompt": "There are 5 chains with 3 names each. You are asked about one of them. How many names belong to the other chains?",
+        "why": "The other 4 chains have 3 names each.",
+        "answer": 12.0,
+        "tolerance": 0.01,
+        "hint": "Leave out the chain you were asked about."
+      }
+    }
+  ],
+  "submitted": "2024-04-09",
+  "tags": [
+    "llm"
+  ],
+  "drafted": {
+    "model": "Claude"
+  }
+}

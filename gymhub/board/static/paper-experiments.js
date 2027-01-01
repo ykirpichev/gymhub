@@ -674,5 +674,335 @@ const paperExperiments = {
     calculate:(n,k)=>[6*n,6*Math.min(n,k+1),6*n-6*Math.min(n,k+1)],
     python:"kept = 6 * min(pieces, recent + 1)\nprint(6 * pieces, kept, 6 * pieces - kept)",
     steps:"Store every piece from both cameras.|Store the first piece and the latest few.|Subtract. The stored part stops growing while the video goes on."
+  },
+  // GWM-Elysium-v1
+  "2612.45408": {
+    page:15, title:"Whose request is being graded?",
+    concept:"The graders look at one stretch of video, counted in chunks from 1. You changed your request partway through.",
+    inputs:[["size","Chunks in the stretch",[6,8,10],8],["change","First chunk of the new request",[2,5,6],5]],
+    rows:["Chunks in the stretch","Follow the old request","Follow the new request"],
+    calculate:(s,c)=>[s,c-1,s-c+1],
+    python:"old = change - 1\nprint(size, old, size - old)",
+    steps:"Count every chunk the graders see.|Chunks before the switch belong to the old request.|The rest belong to the new one. Grade each group by its own request."
+  },
+  // 3DGameAgentBench
+  "2612.41291": {
+    page:6, title:"Which games are really finished?",
+    concept:"100 games come back from an agent. You test the last request first, then the earlier rules. The numbers are ours.",
+    inputs:[["passed","Pass the last request",[20,40,60],40],["broken","Of those, break an earlier rule",[0,8,15],15]],
+    rows:["Look finished","Break an earlier rule","Really finished"],
+    calculate:(p,b)=>[p,b,p-b],
+    python:"finished = passed - broken\nprint(passed, broken, finished)",
+    steps:"Keep the games that pass every test of the last request.|Test the rules from earlier requests that still apply.|Only the games that pass both are finished."
+  },
+  // WebsiteBench
+  "2612.39766": {
+    page:6, title:"Does this test count?",
+    concept:"100 hidden tests run against the copy. Some features do not work. Others work, but the screen does not match. The numbers are ours.",
+    inputs:[["broken","Do not work",[10,30,60],30],["ugly","Work but look wrong",[0,10,30],10]],
+    rows:["All tests","No credit","Full credit"],
+    calculate:(b,u)=>[100,b+u,100-b-u],
+    python:"lost = broken + ugly\nprint(100, lost, 100 - lost)",
+    steps:"Run every hidden test.|Either kind of failure costs the whole test.|What is left counts. There is no half credit."
+  },
+  // MemoraX W1
+  "2612.37536": {
+    page:15, title:"How much space do shorter notes save?",
+    concept:"An assistant keeps notes of 40 tokens each. The short version keeps only part of every note. The numbers are ours.",
+    inputs:[["notes","Notes kept",[100,500,1000],500],["share","Size of a short note, %",[30,48,100],48]],
+    rows:["Full notes, tokens","Short notes, tokens","Tokens saved"],
+    calculate:(n,p)=>[40*n,Math.round(40*n*p/100),40*n-Math.round(40*n*p/100)],
+    python:"full = 40 * notes\nshort = round(full * share / 100)\nprint(full, short, full - short)",
+    steps:"Multiply the number of notes by 40 tokens.|Keep only the chosen share.|Subtract to see what you saved. The open question is whether the answers survive."
+  },
+  // YiMu
+  "2612.45409": {
+    page:5, title:"How long does your instruction wait?",
+    concept:"The character is in the middle of a chunk when you speak. Your instruction starts with the next one. Divide frames by 24 to get seconds.",
+    inputs:[["size","Frames in a chunk",[17,34,68],17],["shown","Frames already shown",[0,5,12],5]],
+    rows:["Frames in the chunk","Already shown","Still to wait"],
+    calculate:(s,p)=>[s,p,s-p],
+    python:"wait = size - shown\nprint(size, shown, wait)",
+    steps:"One chunk is made as a unit.|Some of it has already played.|You wait for the rest. Shorter chunks react sooner."
+  },
+  // WoRV-0
+  "2612.47164": {
+    page:5, title:"How much of the plan can still change?",
+    concept:"The robot plans one long move and sets a time for its next look. After that look it can correct the rest. The numbers are ours.",
+    inputs:[["move","Length of the move, s",[4,6,8],6],["look","Next look after, s",[1,2,4],2]],
+    rows:["Planned move","Runs before the look","Can still change"],
+    calculate:(m,l)=>[m,l,m-l],
+    python:"open_part = move - look\nprint(move, look, open_part)",
+    steps:"Plan the whole move in one answer.|This part runs without another look.|After the look, the model can change the rest. Look sooner when the task is delicate."
+  },
+  // Uspace
+  "2612.41456": {
+    page:3, title:"How far is the chair from the door?",
+    concept:"You start at the door and walk straight ahead. The model knows how far you have come and how far away the chair looks. The numbers are ours.",
+    inputs:[["walked","Meters walked",[0,2,4],2],["ahead","Chair is ahead by, m",[1,3,5],3]],
+    rows:["Door to chair","You have walked","Chair is ahead by"],
+    calculate:(w,a)=>[w+a,w,a],
+    python:"total = walked + ahead\nprint(total, walked, ahead)",
+    steps:"Add both distances to place the chair in the room.|The camera position gives the first part.|The depth in the picture gives the second part."
+  },
+  // OneFlow
+  "2612.37079": {
+    page:4, title:"How many passes does the robot need?",
+    concept:"Each plan takes several cleaning steps. The usual way repeats all of them for every decision. OneFlow does so only the first time.",
+    inputs:[["steps","Steps per plan",[2,5,10],10],["decisions","Decisions made",[1,5,20],20]],
+    rows:["Usual way, passes","OneFlow, passes","Passes saved"],
+    calculate:(s,d)=>[s*d,s+d-1,s*d-s-d+1],
+    python:"usual = steps * decisions\none = steps + decisions - 1\nprint(usual, one, usual - one)",
+    steps:"Repeat every step for every decision.|Do all steps once, then one pass per decision.|Subtract. With a single decision nothing is saved. Each OneFlow pass handles several plans, so it is heavier."
+  },
+  // OmniALE
+  "2612.48994": {
+    page:6, title:"Where did the points go?",
+    concept:"An agent adds sound to a silent film. Timing is worth 15 points and the sounds 70. The mix is worth 15, and in this example it earns nothing.",
+    inputs:[["timing","Points for timing",[0,6,15],6],["sounds","Points for the sounds",[20,44,70],44]],
+    rows:["Points possible","Points earned","Points lost"],
+    calculate:(t,s)=>[100,t+s,100-t-s],
+    python:"earned = timing + sounds + 0\nprint(100, earned, 100 - earned)",
+    steps:"Three parts add up to 100.|Add timing and sounds. The mix adds 0.|The rest is lost. If the project had failed the gate, all 100 would be."
+  },
+  // Agents That Rewrite Weights
+  "2612.44245": {
+    page:3, title:"Is it bad at math, or just not finishing?",
+    concept:"A model gets 100 questions. An answer that is cut off counts as wrong. The numbers are ours.",
+    inputs:[["cut","Answers cut off",[10,30,90],90],["skill","Right when it finishes, %",[50,70,80],70]],
+    rows:["Questions","Finished answers","Right answers"],
+    calculate:(c,s)=>[100,100-c,(100-c)*s/100],
+    python:"finished = 100 - cut\nright = finished * skill / 100\nprint(100, finished, right)",
+    steps:"Ask every question.|Leave out the answers that were cut off.|Some of the finished ones are right. Change only the first input and the score moves while the skill stays the same."
+  },
+  // ReSink
+  "2612.32186": {
+    page:3, title:"How many notes can a server drop?",
+    concept:"The server keeps notes on the newest words only. The running summary still covers the rest. The numbers are ours.",
+    inputs:[["words","Words so far",[1000,4000,16000],4000],["window","Newest words kept",[200,500,1000],500]],
+    rows:["Words read","Notes dropped","Notes kept"],
+    calculate:(w,k)=>[w,w-k,k],
+    python:"dropped = words - window\nprint(words, dropped, window)",
+    steps:"Without deleting, there is one set of notes per word.|Drop everything older than the window.|What stays has a fixed size. Its first word is the one ReSink repairs."
+  },
+  // LLaDA3.0-Live
+  "2612.44721": {
+    page:3, title:"How many guessed words survive?",
+    concept:"The model guesses several tokens (words or parts of words) at once, then checks them. It keeps the guesses up to the first wrong one. The numbers are ours.",
+    inputs:[["guessed","Words guessed",[4,6,8],6],["right","Right before the first mistake",[1,3,4],4]],
+    rows:["Guessed","Kept","Thrown away"],
+    calculate:(g,r)=>[g,r,g-r],
+    python:"wasted = guessed - right\nprint(guessed, right, wasted)",
+    steps:"Guess several words in one pass.|Check them together and keep the matching start.|Drop the rest. The check also gives the next correct word for free."
+  },
+  // Omni-Agent
+  "2612.35524": {
+    page:10, title:"Does the file size fit a square grid?",
+    concept:"A file has no label. One check is its size: a square grid needs side × side numbers. The largest grid here, with 2 bytes per number, is the paper’s example.",
+    inputs:[["side","Side of the grid",[100,1201,3601],3601],["size","Bytes per number",[1,2,4],2]],
+    rows:["Bytes in the file","Numbers in the grid","Bytes in one row"],
+    calculate:(s,b)=>[s*s*b,s*s,s*b],
+    python:"numbers = side * side\nprint(numbers * size, numbers, side * size)",
+    steps:"Multiply everything to get the file size.|A square grid holds side × side numbers.|One row is side × bytes long. If the size fits, look at the values too: neighbors should be close."
+  },
+  // Reelvolve
+  "2612.45391": {
+    page:6, title:"Which changes survive?",
+    concept:"The program starts with 70 points. Each round suggests one change. It is kept only if it helps. The numbers are ours.",
+    inputs:[["first","First change, points",[-2,1,4],4],["second","Second change, points",[-2,0,3],-2]],
+    rows:["Score at the end","Score at the start","Points gained"],
+    calculate:(a,b)=>[70+Math.max(a,0)+Math.max(b,0),70,Math.max(a,0)+Math.max(b,0)],
+    python:"gain = max(first, 0) + max(second, 0)\nprint(70 + gain, 70, gain)",
+    steps:"Add the helpful changes to the start.|This is the program before learning.|A harmful change adds nothing, because it is thrown away. The lesson is still written down."
+  },
+  // DiGPro
+  "2612.32044": {
+    page:5, title:"How much of the push is left?",
+    concept:"A training push has a part along the common direction and a part that is new. The common part is weakened by its share of the energy. The numbers are ours.",
+    inputs:[["common","Common part",[1,3,6],3],["other","The rest",[1,2,3],1]],
+    rows:["Common part before","Common part after","Share removed, %"],
+    calculate:(c,o)=>{const a=c*c/(c*c+o*o);return [c,Math.round(100*c*(1-a))/100,Math.round(1000*a)/10]},
+    python:"share = common**2 / (common**2 + other**2)\nprint(common, round(common * (1 - share), 2), round(100 * share, 1))",
+    steps:"Measure the part of the push that keeps coming back.|Weaken it by its share of the energy.|The more it dominates, the more is removed. The rest of the push stays as it was."
+  },
+  // Organizational AGI
+  "2612.31967": {
+    page:8, title:"How many projects get through every step?",
+    concept:"100 projects pass through a chain of steps. Each step must succeed, handoff included. The numbers are ours.",
+    inputs:[["steps","Steps in the chain",[2,5,10],5],["works","Each step works, %",[80,90,99],90]],
+    rows:["Projects started","Finished","Lost on the way"],
+    calculate:(n,p)=>{const f=Math.round(1000*Math.pow(p/100,n))/10;return [100,f,Math.round(10*(100-f))/10]},
+    python:"finished = round(100 * (works / 100) ** steps, 1)\nprint(100, finished, round(100 - finished, 1))",
+    steps:"Start with 100 projects.|Multiply by the success rate once per step.|The rest is lost. A long chain needs very reliable steps."
+  },
+  // LYNIC
+  "2612.47620": {
+    page:9, title:"What does a score of 0.8 mean?",
+    concept:"Pair every long-stay patient with every other patient. At a score of 0.8 the model gives the long-stay patient the higher risk in 80% of the pairs. The numbers are ours.",
+    inputs:[["longer","Long-stay patients",[1,2,4],2],["others","Other patients",[5,10,20],10]],
+    rows:["Pairs","Ordered correctly","Ordered wrongly"],
+    calculate:(l,o)=>[l*o,l*o*8/10,l*o*2/10],
+    python:"pairs = longer * others\nprint(pairs, pairs * 8 / 10, pairs * 2 / 10)",
+    steps:"Multiply to count the pairs.|Take 80% of them.|The rest are in the wrong order. The score is about order. It does not say how likely a long stay is."
+  },
+  // Agent-Venus
+  "2612.39625": {
+    page:19, title:"How much of the training is about safety?",
+    concept:"The last stage mixes safety lessons with ordinary tasks, 16 parts in all. The paper uses 1 part safety. The other choices and the totals are ours.",
+    inputs:[["total","Training text, million tokens",[160,320,800],160],["parts","Parts safety, of 16",[1,4,8],1]],
+    rows:["All text","Safety lessons","Ordinary tasks"],
+    calculate:(t,p)=>[t,t*p/16,t-t*p/16],
+    python:"safety = total * parts / 16\nprint(total, safety, total - safety)",
+    steps:"Start with all the training text.|Take the safety parts.|The rest repeats ordinary tasks, so that the model does not lose its skills."
+  },
+  // Angle-Scheduled Muon
+  "2612.34357": {
+    page:5, title:"What happens when the weights grow?",
+    concept:"At the start the weights have a size of 100. Muon’s step length stays as it was then. The new method scales the step with the weights. The numbers are ours.",
+    inputs:[["turn","Turn you want, %",[1,2,4],2],["growth","Weights have grown to, times",[1,2,4],4]],
+    rows:["New method’s turn, %","Muon’s turn, %","New method’s step length"],
+    calculate:(t,g)=>[t,t/g,t*g],
+    python:"length = turn * growth\nprint(turn, turn / growth, length)",
+    steps:"The new method keeps the turn you asked for.|Muon keeps its length, so the turn shrinks as the weights grow.|To keep the turn, the step must grow with the weights."
+  },
+  // Confucius4-T3PO
+  "2612.36232": {
+    page:12, title:"How long does the listener wait?",
+    concept:"The model reads some words, writes a piece of translation, and goes on. Fewer pieces mean longer waits. The numbers are ours.",
+    inputs:[["words","Words in the sentence",[12,24,48],24],["pieces","Times it writes",[2,3,6],6]],
+    rows:["Words in the sentence","Words read per piece","Times it writes"],
+    calculate:(w,p)=>[w,w/p,p],
+    python:"wait = words / pieces\nprint(words, wait, pieces)",
+    steps:"Take the whole sentence.|Divide by the number of pieces to get the average wait.|More pieces mean shorter waits, and less context for each one."
+  },
+  // RoFormer
+  "2104.09864": {
+    page:4, title:"What is left when you compare two turned words?",
+    concept:"Each place turns a word by 10 degrees. The second word stands some places after the first. The numbers are ours.",
+    inputs:[["place","Place of the first word",[1,10,100],10],["gap","Places between them",[1,3,8],3]],
+    rows:["Turn of the second word","Turn of the first word","Difference"],
+    calculate:(p,g)=>[10*(p+g),10*p,10*g],
+    python:"second = 10 * (place + gap)\nfirst = 10 * place\nprint(second, first, second - first)",
+    steps:"Turn the second word by its own place.|Turn the first word by its place.|Subtract. Move both words along the text and the difference stays the same."
+  },
+  // Position Interpolation
+  "2306.15595": {
+    page:4, title:"Where does a far token land?",
+    concept:"The model was trained on places 0 to 2,048. Divide each place by the stretch to bring it back into that range. The tokens are our examples.",
+    inputs:[["token","Token number",[800,2000,8000],8000],["stretch","Stretch, times",[2,4,8],4]],
+    rows:["Token number","Place the model sees","Moved back by"],
+    calculate:(t,s)=>[t,t/s,t-t/s],
+    python:"place = token / stretch\nprint(token, place, token - place)",
+    steps:"Take the token’s number in the long text.|Divide by the stretch. If the result is above 2,048, the stretch is too small.|This is how far the token moved. Early tokens move too, and that costs a little."
+  },
+  // YaRN
+  "2309.00071": {
+    page:5, title:"Which hands does YaRN slow down?",
+    concept:"The old context window is 2,048 tokens. A hand that turns more than 32 times keeps its speed. One that turns less than once is slowed fully. In between, YaRN mixes the two.",
+    inputs:[["period","Tokens for one turn",[16,512,8192],512],["stretch","Stretch, times",[2,4,10],4]],
+    rows:["Speed before, %","Speed with YaRN, %","Speed if all are squeezed, %"],
+    calculate:(p,s)=>{const g=Math.min(1,Math.max(0,(2048/p-1)/31));return [100,Math.round(10*(100*(1-g)/s+100*g))/10,100/s]},
+    python:"keep = min(1, max(0, (2048 / period - 1) / 31))\nspeed = 100 * (1 - keep) / stretch + 100 * keep\nprint(100, round(speed, 1), 100 / stretch)",
+    steps:"Every hand starts at its full speed.|Count the turns in 2,048 tokens, then keep, slow or mix.|Squeezing everything slows all hands alike, the fast ones too."
+  },
+  // LongRoPE
+  "2402.13753": {
+    page:6, title:"How do two moves reach 2 million tokens?",
+    concept:"The model starts at 4 thousand tokens. It is stretched once and trained, then stretched again without training. The paper uses 64 and 8.",
+    inputs:[["first","First stretch, times",[16,32,64],64],["second","Second stretch, times",[2,4,8],8]],
+    rows:["Final length, thousand tokens","Longest training text, thousand","Start, thousand"],
+    calculate:(a,b)=>[4*a*b,4*a,4],
+    python:"trained = 4 * first\nprint(trained * second, trained, 4)",
+    steps:"Multiply by both stretches.|Training happens only up to here.|This is the original model. The second move is the cheap one, because it needs no long training texts."
+  },
+  // RULER
+  "2404.06654": {
+    page:5, title:"How many names could mislead you?",
+    concept:"Each chain starts with a value and hands it on. You must list every name in one chain and ignore the others. The settings are ours.",
+    inputs:[["chains","Chains in the text",[1,2,4],2],["hops","Times a value is handed on",[2,4,10],4]],
+    rows:["All names","Names you must find","Names to ignore"],
+    calculate:(c,h)=>[c*(h+1),h+1,(c-1)*(h+1)],
+    python:"wanted = hops + 1\nprint(chains * wanted, wanted, (chains - 1) * wanted)",
+    steps:"Count every name in the text.|One chain has its first name plus one for each time the value is handed on.|The other chains are there to mislead. More of them make the task harder at the same length."
+  },
+  // SkyCUA
+  "2612.48821": {
+    page:6, title:"How long does the task take?",
+    concept:"Every click takes half a second. Thinking adds 4 seconds of latency. One agent thinks each time, the other only on the hard clicks. The numbers are ours.",
+    inputs:[["clicks","Clicks in the task",[10,20,40],20],["hard","Clicks that need thought",[0,2,5],2]],
+    rows:["Always think, seconds","Think when stuck, seconds","Seconds saved"],
+    calculate:(n,h)=>[4.5*n,0.5*n+4*h,4*(n-h)],
+    python:"always = 4.5 * clicks\nsometimes = 0.5 * clicks + 4 * hard\nprint(always, sometimes, always - sometimes)",
+    steps:"Every click costs 4.5 seconds if the agent always thinks.|Otherwise only the hard clicks cost the extra 4 seconds.|Subtract. The more routine the task, the more you save."
+  },
+  // Youtu-VL-GUI
+  "2612.48633": {
+    page:7, title:"What is a half-finished task worth?",
+    concept:"An agent completes some parts of a task, each worth the same. One judge gives pass or fail, the other partial credit. Breaking a strict rule gives zero. The numbers are ours.",
+    inputs:[["parts","Parts in the task",[4,5,10],4],["done","Parts done correctly",[1,2,4],2]],
+    rows:["All parts done, %","Partial credit, %","Pass or fail, %"],
+    calculate:(p,d)=>[100,Math.round(1000*d/p)/10,d===p?100:0],
+    python:"strict = 100 if done == parts else 0\npartial = round(100 * done / parts, 1)\nprint(100, partial, strict)",
+    steps:"A perfect attempt earns everything.|Partial credit divides the parts done by all parts.|Pass or fail looks for a perfect result only. Set both to 4 to see when the judges agree."
+  },
+  // PreciseGen
+  "2612.47191": {
+    page:5, title:"How well does the box fit?",
+    concept:"The plan gives a box. The painted object has the same size and lands a little too far right. IoU compares the shared area with everything the two boxes cover. The numbers are ours.",
+    inputs:[["width","Width of the box",[100,200,400],100],["shift","Too far right by",[10,20,50],20]],
+    rows:["Width covered together","Shared width","IoU"],
+    calculate:(w,s)=>[w+s,w-s,Math.round(100*(w-s)/(w+s))/100],
+    python:"shared = width - shift\ntogether = width + shift\nprint(together, shared, round(shared / together, 2))",
+    steps:"Together the boxes cover more than one box.|The shared part shrinks by the shift.|Divide. The same miss hurts a small box more than a large one."
+  },
+  // VisualFD-27k
+  "2612.46430": {
+    page:6, title:"Which words can still change?",
+    concept:"A speaker says 2 words per second. Then something happens in the video. Words that were heard stay in the shared state of the conversation. The numbers are ours.",
+    inputs:[["words","Words in the sentence",[10,20,30],20],["seconds","Seconds until something happens",[1,3,5],3]],
+    rows:["Words in the sentence","Already heard","Can still change"],
+    calculate:(w,s)=>[w,2*s,w-2*s],
+    python:"heard = 2 * seconds\nprint(words, heard, words - heard)",
+    steps:"Start with the whole sentence.|Multiply the seconds by 2 words.|Subtract to see what is still open. The later the event, the less can change."
+  },
+  // R-DiT
+  "2612.48479": {
+    page:5, title:"What do you store, and what do you compute?",
+    concept:"Each step removes some noise. The picture goes through the stored layers once per round. Every layer holds 25 million parameters. The numbers are ours.",
+    inputs:[["layers","Layers stored",[1,7,14],7],["rounds","Rounds per step",[1,2,4],4]],
+    rows:["Stored without reuse, million","Stored with reuse, million","Layer passes per step"],
+    calculate:(l,r)=>[25*l*r,25*l,l*r],
+    python:"passes = layers * rounds\nprint(25 * passes, 25 * layers, passes)",
+    steps:"Without reuse every pass needs its own layer.|With reuse only the separate layers are stored. This number does not change with the rounds.|Multiply layers by rounds. The computing is the same either way."
+  },
+  // Does Looping Shorten Reasoning?
+  "2612.45939": {
+    page:6, title:"Why does the average get shorter?",
+    concept:"A model answers 100 benchmark questions. A right answer takes 12 thousand tokens, a wrong one 30 thousand. Now it gets more of them right. The numbers are ours.",
+    inputs:[["before","Right answers before",[20,30,40],20],["extra","More right answers",[0,10,30],10]],
+    rows:["Average before, thousand tokens","Average after, thousand tokens","Shorter by, thousand"],
+    calculate:(b,e)=>{const f=n=>(12*n+30*(100-n))/100, r=x=>Math.round(10*x)/10;return [r(f(b)),r(f(b+e)),r(f(b)-f(b+e))]},
+    python:"def average(right):\n    return (12 * right + 30 * (100 - right)) / 100\nprint(round(average(before), 1), round(average(before + extra), 1), round(average(before) - average(before + extra), 1))",
+    steps:"Average over right and wrong answers.|Do it again with more right answers.|Subtract. The average falls, and every right answer is as long as before."
+  },
+  // SketchInbetween
+  "2612.47616": {
+    page:5, title:"Where is the point now?",
+    concept:"A point rises from height 0 to height 100. Its trajectory is a straight line plus a bend that is largest halfway. The numbers are ours.",
+    inputs:[["time","Time, % of the way",[25,50,100],50],["bend","Height of the bend",[0,20,40],20]],
+    rows:["Height now","From the straight line","From the bend"],
+    calculate:(t,b)=>{const c=Math.round(10*b*Math.sin(Math.PI*t/100))/10;return [Math.round(10*(t+c))/10,t,c]},
+    python:"import math\nextra = round(bend * math.sin(math.pi * time / 100), 1)\nprint(round(time + extra, 1), time, extra)",
+    steps:"Add the straight line and the bend.|The straight line rises evenly with time.|The bend is largest halfway. At 100% it is gone, and the point arrives exactly where it should."
+  },
+  // VisionCoder
+  "2612.48731": {
+    page:6, title:"How many points does the object get?",
+    concept:"Looks count 7 parts of 18 and motion 11. Both are compared with a hidden reference object. If a hinge comes off, everything is lost. The quality numbers are ours.",
+    inputs:[["looks","Looks right, %",[50,80,100],80],["motion","Moves right, %",[0,50,100],50]],
+    rows:["Points in all, %","From looks, %","From motion, %"],
+    calculate:(l,m)=>{const r=x=>Math.round(10*x)/10;return [r((7*l+11*m)/18),r(7*l/18),r(11*m/18)]},
+    python:"from_looks = 7 * looks / 18\nfrom_motion = 11 * motion / 18\nprint(round(from_looks + from_motion, 1), round(from_looks, 1), round(from_motion, 1))",
+    steps:"Add both parts. If a hinge comes off, all of it is lost.|Looks alone can earn at most 7 of 18 parts.|Motion can earn 11 of 18. Try perfect looks with no motion."
   }
 };

@@ -1,0 +1,240 @@
+{
+  "id": "visioncoder",
+  "title": "VisionCoder",
+  "full": "VisionCoder: Reinforcing Physical Understanding by Reconstructing the World as Executable Code",
+  "authors": "Hongcheng Gao, Zelin Zheng et al. · 2026",
+  "arxiv": "2612.48731",
+  "pdf": "https://arxiv.org/pdf/2612.48731",
+  "topic": "robotics",
+  "blurb": "A model watches a video of a cabinet and rebuilds it as a program. If the door falls off in the simulation, it gets no points.",
+  "claimsNote": "(as stated in the paper; quotes checked against the PDF, results not re-run by GymHub)",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "Look right and fall apart",
+      "minutes": 5,
+      "read": [
+        [
+          "Section 1, introduction",
+          2
+        ],
+        [
+          "Figure 1, three ways to learn about the physical world",
+          1
+        ]
+      ],
+      "claims": [
+        [
+          "Mistakes that a picture hides show up as soon as the object is simulated.",
+          2,
+          "a detached lid falls, an interpenetrating cover jams, and a reversed hinge resists applied force"
+        ]
+      ],
+      "aid": "A model sees a trash can with a lid and describes it well. Does it know that the lid turns on a hinge?\n\nYou could ask questions, but an answer moves nothing. You could train a robot, but then the model learns about that robot and its tasks.\n\nVisionCoder takes another way. The model watches a video of an object being turned and pushed. Then it writes a **program that builds the object** in a simulator. There gravity does the checking. A lid that is not attached falls down.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Why run the program in a simulator?",
+        "why": "A still picture can hide a loose lid. Gravity cannot be fooled.",
+        "choices": [
+          [
+            "To find a name for the object.",
+            false
+          ],
+          [
+            "To train a robot arm.",
+            false
+          ],
+          [
+            "To see if the object holds together and moves correctly.",
+            true
+          ],
+          [
+            "To make a nicer picture.",
+            false
+          ]
+        ],
+        "hint": "What happens to a lid that is not attached?"
+      }
+    },
+    {
+      "id": "method",
+      "title": "First it must hold, then it earns points",
+      "minutes": 9,
+      "read": [
+        [
+          "Section 3.2, write, test, repair",
+          5
+        ],
+        [
+          "Section 3.3, the points",
+          5
+        ],
+        [
+          "Section 3.4, the training",
+          6
+        ]
+      ],
+      "claims": [
+        [
+          "An object that fails a physical check gets nothing at all.",
+          5,
+          "physically infeasible submission receives zero reward"
+        ],
+        [
+          "How the parts move and respond makes up 61.1% of the points.",
+          6,
+          "Articulation and force-response behavior thus carry 61.1% of the total score"
+        ]
+      ],
+      "aid": "The model writes a program, runs it, looks at the result and repairs it. At the end the object is pushed and compared with the original.\n\nFirst come six **checks**. Does it stand? Do the parts stay attached? One failure means zero points.\n\nThen size, shape, joints and motion are scored. Joints and motion count for more than half, so a good-looking object with a stuck door does not get far.\n\nSay looks are worth 4 points and motion 6. Perfect looks with half of the motion right give 4 + 3 = 7. If a part falls off, it is 0.",
+      "check": {
+        "kind": "number",
+        "prompt": "Looks are worth 4 points, motion 6. A model gets half of the points for looks and all of them for motion, and nothing falls off. How many points?",
+        "why": "2 + 6 = 8.",
+        "answer": 8.0,
+        "tolerance": 0.01,
+        "hint": "Add the two parts."
+      }
+    },
+    {
+      "prediction": {
+        "prompt": "A model learns to rebuild objects so that they look right. Does that help it with robot tasks?",
+        "options": [
+          "Yes, looks are enough.",
+          "No, here it got worse."
+        ],
+        "correct": 1,
+        "why": "It fell from 52.8% to 50.4%. With physics in the score it rose to 60.1%."
+      },
+      "id": "results",
+      "title": "Train on looks only, then compare",
+      "minutes": 8,
+      "read": [
+        [
+          "Table 3, looks or physics",
+          12
+        ],
+        [
+          "Table 1, tests in other areas",
+          7
+        ],
+        [
+          "Table 2, robot tasks",
+          10
+        ]
+      ],
+      "claims": [
+        [
+          "Trained with physics it did 9.7 points better on robot tasks than trained on looks.",
+          12,
+          "+9.7 points on RoboTwin 2.0"
+        ],
+        [
+          "Much larger closed models are still far ahead.",
+          10,
+          "a substantial gap persists relative to frontier proprietary models"
+        ]
+      ],
+      "aid": "The same model was then given robot tasks in simulation, without any robot training. Before this last stage of training it solved 52.8%.\n\nTrained only to match **looks**, it fell to 50.4%. Trained with **physics**, it rose to 60.1%. The original model had 54.9%.\n\nFor making web pages from pictures, looks were enough: 0.960 against 0.956.\n\nOther gains are smaller. On questions about space it went from 30.3% to 33.7%. On hard kitchen tasks it solved 11.1%, up from 9.5%. The best closed model in the table solved 63.4%.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Where did training on looks alone do harm?",
+        "why": "It went from 52.8% to 50.4%. With physics it reached 60.1%.",
+        "choices": [
+          [
+            "Nowhere.",
+            false
+          ],
+          [
+            "On web pages.",
+            false
+          ],
+          [
+            "On robot tasks.",
+            true
+          ],
+          [
+            "On questions about space.",
+            false
+          ]
+        ],
+        "hint": "Find the column that goes down."
+      }
+    },
+    {
+      "id": "new",
+      "title": "Keep the word “physical” in proportion",
+      "minutes": 5,
+      "read": [
+        [
+          "Section 4.4, what did not improve",
+          9
+        ],
+        [
+          "Section 4.5, limits with robots",
+          10
+        ]
+      ],
+      "claims": [
+        [
+          "Kitchen tasks with many objects gained less.",
+          10,
+          "benefit less from single-object pretraining than object-focused suites"
+        ],
+        [
+          "The robot tests were simulated.",
+          13,
+          "three simulated robotic manipulation suites"
+        ]
+      ],
+      "aid": "Writing programs that rebuild objects was known. Here the simulator gives the points, and the model is then tested on things it was not trained for.\n\nThe result about looks is the strongest one. Same start, same number of training steps, same objects. Only the points differ.\n\nA few limits. All the robots were simulated. Training used one object at a time, and a kitchen has many. Some skills did not move: counting objects stayed about the same, and ordering events got slightly worse.\n\nThe model also needs objects with a digital original to compare with.",
+      "check": {
+        "kind": "choice",
+        "prompt": "What was the same in the comparison of looks and physics?",
+        "why": "Only the way of giving points was changed, so the difference comes from there.",
+        "choices": [
+          [
+            "The points given.",
+            false
+          ],
+          [
+            "The start, the objects and the amount of training.",
+            true
+          ],
+          [
+            "The final score.",
+            false
+          ],
+          [
+            "The robot.",
+            false
+          ]
+        ],
+        "hint": "What did the authors change?"
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Try a new case from memory",
+      "minutes": 3,
+      "recall": true,
+      "aid": "",
+      "check": {
+        "kind": "number",
+        "prompt": "Looks are worth 4 points, motion 6. A model gets all the points for looks and a third of them for motion, and nothing falls off. How many points?",
+        "why": "4 + 2 = 6.",
+        "answer": 6.0,
+        "tolerance": 0.01,
+        "hint": "Add the two parts."
+      }
+    }
+  ],
+  "submitted": "2026-12-30",
+  "tags": [
+    "vision",
+    "llm"
+  ],
+  "drafted": {
+    "model": "Claude"
+  }
+}

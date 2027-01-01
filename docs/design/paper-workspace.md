@@ -2,7 +2,7 @@
 
 Paper links and **Continue reading** open the **Reading companion** for every paper in the catalog, including new imports and guest visits. The last selected chapter is remembered per account and PDF version in this browser. Older links such as `#/papers/flash-attention/understand/problem` also open the companion. Links to notebook entries and later exercises still open their targets.
 
-Choose **Guide** to work through five questions on any of the 70 bundled papers. For imported papers, any opening prediction appears when you choose **Guide**. Each **Next** button records progress. The two checks are optional. **Finish reading** reveals practice or related papers.
+Choose **Guide** to work through five questions on any of the 103 bundled papers. For imported papers, any opening prediction appears when you choose **Guide**. Each **Next** button records progress. The two checks are optional. **Finish reading** reveals practice or related papers.
 
 The opening describes a concrete problem. The next question works through one example with adjustable inputs. Try `#/papers/superart/understand/method` to rotate a hinge or `#/papers/streamjit/understand/method` to explore duplicate alerts. Follow the calculations one at a time and try the optional question with a changed input. The guide remembers your settings. **Reset** restores the starting example.
 

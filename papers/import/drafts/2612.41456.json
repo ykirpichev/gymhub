@@ -1,0 +1,231 @@
+{
+  "short": "Uspace",
+  "topic": "vision",
+  "blurb": "A model watches a video of a room and answers questions about it. Does it help to make it measure distances too?",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "Know where the chair is",
+      "minutes": 5,
+      "read": [
+        {
+          "label": "Section 1, introduction",
+          "page": 1,
+          "find": "1. Introduction"
+        },
+        {
+          "label": "Section 3.1, one frame at a time",
+          "page": 3,
+          "find": "3.1. Streaming Formulation"
+        }
+      ],
+      "claims": [
+        {
+          "text": "Models that answer questions give little or no geometry, or borrow it from a separate 3D module.",
+          "page": 1,
+          "quote": "output no or only partial geometry, or rely on a separate 3D module"
+        }
+      ],
+      "aid": "You walk through a flat with your phone camera on and ask: is the lamp to the left of the door? To answer, you need more than the names of things. You need to know where they are.\n\nModels that build 3D maps can measure, and they do not talk. Models that talk often do not measure.\n\nUspace does both in one model. It looks at each frame once, in order, and never peeks at later ones.",
+      "check": {
+        "kind": "choice",
+        "prompt": "The lamp and the door were never in the same frame. What does the model need?",
+        "choices": [
+          [
+            "Where the camera was for each frame.",
+            true
+          ],
+          [
+            "A longer question.",
+            false
+          ],
+          [
+            "The names of both objects.",
+            false
+          ],
+          [
+            "A brighter picture.",
+            false
+          ]
+        ],
+        "why": "Knowing the camera’s position lets you put both objects on one map.",
+        "hint": "How would you join two photos into one map?"
+      }
+    },
+    {
+      "id": "method",
+      "title": "Learn to measure along the way",
+      "minutes": 9,
+      "read": [
+        {
+          "label": "Section 3.2, distance and camera",
+          "page": 3,
+          "find": "3.2. Geometry Prediction Heads"
+        },
+        {
+          "label": "Section 3.3, linking frames",
+          "page": 3,
+          "find": "3.3. StreamLink"
+        },
+        {
+          "label": "Section 3.4, when to speak",
+          "page": 4,
+          "find": "3.4. Streaming Dialogue"
+        }
+      ],
+      "claims": [
+        {
+          "text": "For every frame the model predicts a distance for each point and the position of the camera.",
+          "page": 3,
+          "quote": "decodes per-frame dense depth and camera pose from the MLLM’s own hidden states"
+        },
+        {
+          "text": "StreamLink connects a new frame to earlier ones before the language part sees it.",
+          "page": 3,
+          "quote": "links each incoming frame to past frames before its tokens enter the LLM"
+        }
+      ],
+      "aid": "Two extra outputs are added to an ordinary picture-and-language model. One gives the **distance** to every point in the frame. The other gives the **position of the camera**.\n\nTogether they place things. If you have walked 2 meters into the room and the chair is 3 meters ahead of you, it stands 5 meters from the door.\n\nA small part called StreamLink compares each new frame with the first one and with a few recent ones. This keeps the distances steady from frame to frame.",
+      "check": {
+        "kind": "number",
+        "prompt": "You start at the door and walk 4 meters straight ahead. A table is 2.5 meters in front of you. How far is it from the door?",
+        "answer": 6.5,
+        "tolerance": 0.01,
+        "why": "4 + 2.5 = 6.5.",
+        "hint": "Add your own movement to the distance you see."
+      }
+    },
+    {
+      "id": "results",
+      "title": "Take the measuring away",
+      "minutes": 8,
+      "read": [
+        {
+          "label": "Table 2, spatial questions",
+          "page": 6,
+          "find": "Table 2. Spatial understanding."
+        },
+        {
+          "label": "Table 5, with and without geometry",
+          "page": 7,
+          "find": "Table 5. Ablation on geometry supervision"
+        },
+        {
+          "label": "Table 1, maps and camera",
+          "page": 5,
+          "find": "Table 1. Depth, point map, and camera pose estimation"
+        }
+      ],
+      "claims": [
+        {
+          "text": "Trained with geometry, the model beats one trained on language alone by 8.1 points.",
+          "page": 7,
+          "quote": "forms a model fine-tuned on language alone"
+        },
+        {
+          "text": "It gave the answer at the right moment 96.1% of the time. An earlier model managed 68.5%.",
+          "page": 6,
+          "quote": "answers at the right moment far more often, with an answer-timing accuracy"
+        }
+      ],
+      "aid": "VSI-Bench asks questions about rooms seen on video. A model trained on a million language examples scored 66.1. With the same examples plus the measuring tasks, Uspace scored 74.2.\n\nThe measured distances are never fed back to the language part. So the gain comes from what the model learned while practicing to measure.\n\nTiming is a second test. Asked about something not yet visible, a good model waits. Uspace answered at the right moment 96.1% of the time and Stream3D-VLM 68.5%.\n\nAs a map maker it matches CUT3R, which also works frame by frame. VGGT, which sees all frames at once, still tracks the camera better.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Which comparison shows that practicing to measure helps with questions?",
+        "choices": [
+          [
+            "The same language examples, with and without the measuring tasks.",
+            true
+          ],
+          [
+            "Uspace against VGGT.",
+            false
+          ],
+          [
+            "The number of frames per second.",
+            false
+          ],
+          [
+            "The size of the model.",
+            false
+          ]
+        ],
+        "why": "Only the measuring tasks were added, and the score went from 66.1 to 74.2.",
+        "hint": "Where does only one thing change?"
+      },
+      "prediction": {
+        "prompt": "The measured distances are never shown to the language part. Can practicing to measure still improve its answers?",
+        "options": [
+          "Yes.",
+          "No, it never sees them."
+        ],
+        "correct": 0,
+        "why": "The score rose from 66.1 to 74.2. The model learned something useful while it practiced."
+      }
+    },
+    {
+      "id": "new",
+      "title": "Watch for the long walk",
+      "minutes": 5,
+      "read": [
+        {
+          "label": "Limitations",
+          "page": 9,
+          "find": "Limitations.The KV cache of the full-attention layers still grows"
+        },
+        {
+          "label": "Figure 5, speed and memory",
+          "page": 8,
+          "find": "Figure 5. Efficiency along a stream"
+        }
+      ],
+      "claims": [
+        {
+          "text": "Memory keeps growing with the video, and large changes of view cause the most errors.",
+          "page": 9,
+          "quote": "relative pose across very large viewpoint changes remains the main source of error"
+        }
+      ],
+      "aid": "Earlier systems attached a 3D model from outside or predicted only part of the geometry. Uspace predicts distance and camera position itself, frame by frame.\n\nIt runs at about 33 ms per frame on one GPU. Its memory still grows as the video gets longer.\n\nThe weak spot is a sudden change of view. If you turn a corner and look back from the other side, little of the picture matches, and the camera position drifts.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Which walk is hardest for Uspace?",
+        "choices": [
+          [
+            "One that comes back to the room from the opposite side.",
+            true
+          ],
+          [
+            "A slow walk along one wall.",
+            false
+          ],
+          [
+            "A short walk in daylight.",
+            false
+          ],
+          [
+            "Standing still.",
+            false
+          ]
+        ],
+        "why": "Very different views of the same place are the main source of error.",
+        "hint": "When do two pictures of a room share the least?"
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Try a new case from memory",
+      "minutes": 3,
+      "recall": true,
+      "aid": "",
+      "check": {
+        "kind": "number",
+        "prompt": "You start at the window and walk 3 meters straight ahead. A shelf is 1.5 meters in front of you. How far is it from the window?",
+        "answer": 4.5,
+        "tolerance": 0.01,
+        "why": "3 + 1.5 = 4.5.",
+        "hint": "Add your own movement to the distance you see."
+      }
+    }
+  ]
+}
